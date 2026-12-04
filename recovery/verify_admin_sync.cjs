@@ -1,6 +1,6 @@
 const { createClient } = require('@supabase/supabase-js');
 
-const SUPABASE_URL = 'https://sfgbftkteezptmvjgxrs.supabase.co';
+const SUPABASE_URL = process.env.SUPABASE_URL || 'https://htjmuzogayyufewirvlp.supabase.co';
 const ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InNmZ2JmdGt0ZWV6cHRtdmpneHJzIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTE4MTMzMTMsImV4cCI6MjEwNzM4OTMxM30.g-Y7uXBpRBC3GTDyq93vAsTeFnrfQPfUEePn5Rn2GS0';
 
 async function verifyAdminPanelSync() {
