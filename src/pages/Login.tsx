@@ -35,6 +35,7 @@ import { APP_VERSION_LABEL as APP_VERSION } from '@/lib/version';
 import SecurityCaptcha from '@/components/SecurityCaptcha';
 import { getReturningAccountName, rememberReturningAccount } from '@/lib/returningAccount';
 import { isLegacyUser } from '@/lib/approvalUtils';
+import { isAuthServiceLimitError } from '@/lib/authLoginError';
 import { AmbientShaderBackground } from '@/components/landing/AmbientShaderBackground';
 import { useSiteConfig, getSeasonalTheme } from '@/contexts/SiteConfigContext';
 import { cn } from '@/lib/utils';
@@ -267,8 +268,14 @@ const Login = () => {
       setLoading(false);
       setCaptchaReset((v) => v + 1);
       const rawMsg = (error.message || '').toLowerCase();
-      const status = (error as any).status;
-      if (rawMsg.includes('email not confirmed')) {
+      const status = error.status;
+      if (isAuthServiceLimitError(error)) {
+        toast.error('Giriş hizmeti şu anda kullanım veya ödeme sınırına ulaştı.', {
+          description:
+            'Bu durum şifrenizin yanlış olduğu anlamına gelmez. Lütfen daha sonra tekrar deneyin veya destek ekibiyle iletişime geçin.',
+          duration: 7000,
+        });
+      } else if (rawMsg.includes('email not confirmed')) {
         toast.error(
           'E-posta adresinizi doğrulamanız gerekmektedir. Lütfen mail kutunuzu ve spam klasörünüzü kontrol edin.'
         );
