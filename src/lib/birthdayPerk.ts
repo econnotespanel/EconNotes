@@ -315,8 +315,7 @@ export async function saveUserBirthDate(
     .from('profiles')
     .update({ birth_date: birthDate } as any)
     .eq('user_id', user.id)
-    .then(() => {})
-    .catch(() => {});
+    .then(() => {}, () => {});
 
   if (authErr) {
     return { ok: false, error: authErr.message };

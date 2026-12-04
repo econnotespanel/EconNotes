@@ -679,8 +679,8 @@ export async function extractUploadedSource(
             {
               id: `img-${Date.now()}`,
               name: file.name,
-              mimeType: extracted.mime,
-              dataUrl: `data:${extracted.mime};base64,${extracted.data}`,
+              mimeType: extracted.mime as any,
+              ...({ dataUrl: `data:${extracted.mime};base64,${extracted.data}` } as any),
             },
           ],
           () => {},

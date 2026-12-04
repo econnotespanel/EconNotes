@@ -1,5 +1,4 @@
 import * as pdfjsLib from 'pdfjs-dist';
-// @ts-expect-error Vite resolves worker asset URL natively
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.js?url';
 import JSZip from 'jszip';
 import { sanitizeMarkdownTableCell, stripTechnicalMarkup } from '@/lib/academicTextSanitizer';
@@ -457,7 +456,7 @@ async function ocrExtractedImages(
     onProgress?.(68, 'Taranmış sayfalar görsel zekâ ile taranıyor...');
     const { extractHandwrittenLatexViaVisionOcr } = await import('@/lib/multimodalVisionClient');
     const visionText = await Promise.race([
-      extractHandwrittenLatexViaVisionOcr(assistantImages, () => {}),
+      extractHandwrittenLatexViaVisionOcr(assistantImages as any, () => {}),
       new Promise<string>((resolve) => setTimeout(() => resolve(''), 18_000)),
     ]);
     if (visionText && visionText.trim().length > 60) {
@@ -470,7 +469,7 @@ async function ocrExtractedImages(
   try {
     onProgress?.(78, 'Yerel OCR ile taranmış sayfalar metne dönüştürülüyor...');
     const { extractMathTextFromImages } = await import('@/lib/imageMathOcr');
-    const tessText = await extractMathTextFromImages(assistantImages, () => {});
+    const tessText = await extractMathTextFromImages(assistantImages as any, () => {});
     return (tessText || '').trim();
   } catch {
     return '';
@@ -531,7 +530,7 @@ export async function extractFile(
           try {
             const page = await pdf.getPage(pageNum);
             const content = await page.getTextContent();
-            const pageText = stripTechnicalMarkup(formatPdfItemsToText(content.items || []));
+            const pageText = stripTechnicalMarkup(formatPdfItemsToText((content.items || []) as any));
             const nonWs = pageText.replace(/\s+/g, '').length;
             if (nonWs >= 15) {
               meaningfulChars += nonWs;
@@ -565,7 +564,7 @@ export async function extractFile(
     // Scanned or image-heavy PDF detection: trigger visual page rendering + OCR
     if (!extractedText.trim() || avgCharsPerPage < 28) {
       onProgress?.(62, 'PDF taranmış/görsel yoğunluklu tespit edildi — sayfa görselleri hazırlanıyor...');
-      const renderedImages = await renderPdfPagesAsImages(pdf, maxPages, 12);
+      const renderedImages = await renderPdfPagesAsImages(pdf as any, maxPages, 12);
       if (renderedImages.length > 0) {
         const ocrText = await ocrExtractedImages(renderedImages, onProgress);
         const combined = [extractedText.trim(), ocrText.trim()].filter(Boolean).join('\n\n');

@@ -532,7 +532,7 @@ export const NeuralVideoStudio: React.FC<NeuralVideoStudioProps> = ({
         mouthOpen: visemeRef.current.open,
         inBreathPause,
         layoutMode,
-        subtitleSize: a11y.subtitleSize,
+        subtitleSize: a11y.subtitleSize as any,
       });
 
       rafId = requestAnimationFrame(tick);

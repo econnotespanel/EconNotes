@@ -546,7 +546,7 @@ export function inferVisualTheme(text: string): VisualTheme {
   });
 
   if (
-    bestTheme === 'history' &&
+    (bestTheme as string) === 'history' &&
     scores.economics >= 4 &&
     !/selçuklu|osmanlı|bizans|moğol|imparatorluk|sultan|ikta|tımar|miri|kervansaray|hanedan/.test(t)
   ) {

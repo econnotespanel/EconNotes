@@ -2294,7 +2294,7 @@ const AdminPanel = () => {
                       size="sm"
                       variant="outline"
                       className="mr-2"
-                      onClick={() => downloadLectureSummaryPdf({
+                      onClick={() => downloadLectureSummaryPdf({ ...({} as any),
                         title: studyDetail.title,
                         course: studyDetail.course,
                         createdAt: new Date(studyDetail.created_at).toLocaleDateString('tr-TR'),

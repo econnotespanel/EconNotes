@@ -5,7 +5,8 @@ type ActivityAction =
   | 'announcement_created' | 'announcement_deleted'
   | 'profile_updated' | 'password_changed' | 'avatar_updated'
   | 'user_registered' | 'user_login' | 'user_logout'
-  | 'penalty_issued' | 'user_deleted';
+  | 'penalty_issued' | 'user_deleted'
+  | 'note_revision_requested' | 'user_approved' | 'user_rejected';
 
 export const logActivity = async (
   userId: string,
