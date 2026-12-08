@@ -5,12 +5,6 @@ import { componentTagger } from "lovable-tagger";
 
 // https://vitejs.dev/config/
 export default defineConfig(({ mode }) => ({
-  // Authoritative EconNotes auth/database project (public URL + publishable key only).
-  define: {
-    "import.meta.env.VITE_SUPABASE_URL": JSON.stringify("https://sfgbftkteezptmvjgxrs.supabase.co"),
-    "import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY": JSON.stringify("sb_publishable_WbOoJ6-nwrvf_INk0sBpsA_kiNJCeFI"),
-    "import.meta.env.VITE_SUPABASE_PROJECT_ID": JSON.stringify("sfgbftkteezptmvjgxrs"),
-  },
   server: {
     host: "::",
     port: 8080,
