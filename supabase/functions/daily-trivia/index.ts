@@ -632,79 +632,6 @@ function sanitizeQuestions(questions: StoredTriviaQuestion[]): SanitizedTriviaQu
   }));
 }
 
-async function addUserPointsAtomic(
-  admin: ReturnType<typeof createClient>,
-  userId: string,
-  amount: number,
-  reason: string,
-  transactionId: string,
-  attemptId: string,
-  metadata: Record<string, unknown>,
-): Promise<{ points: number; alreadyCredited: boolean }> {
-  // Primary path: atomic single-transaction credit_xp_atomic RPC
-  const { data: rpcData, error: rpcErr } = await admin.rpc('credit_xp_atomic', {
-    _user_id: userId,
-    _amount: amount,
-    _reason: reason,
-    _source: 'daily_trivia',
-    _transaction_id: transactionId,
-    _source_ref: attemptId,
-    _metadata: metadata,
-  });
-
-  if (!rpcErr && rpcData) {
-    const row = Array.isArray(rpcData) ? rpcData[0] : rpcData;
-    if (row && typeof row.points === 'number') {
-      return {
-        points: Number(row.points),
-        alreadyCredited: Boolean(row.already_credited),
-      };
-    }
-  }
-
-  // Fallback if credit_xp_atomic migration isn't applied yet (idempotent by reason)
-  const { data: existingEv } = await admin
-    .from('point_events')
-    .select('id')
-    .eq('user_id', userId)
-    .eq('reason', reason)
-    .limit(1)
-    .maybeSingle();
-
-  const { data: existing } = await admin
-    .from('user_points')
-    .select('points')
-    .eq('user_id', userId)
-    .maybeSingle();
-
-  const current = Number((existing as { points?: number } | null)?.points ?? 0);
-  if (existingEv) {
-    return { points: current, alreadyCredited: true };
-  }
-
-  const nextPoints = current + amount;
-  const nowIso = new Date().toISOString();
-
-  await admin.from('point_events').insert({
-    user_id: userId,
-    amount,
-    reason,
-  });
-
-  if (existing) {
-    await admin
-      .from('user_points')
-      .update({ points: nextPoints, updated_at: nowIso })
-      .eq('user_id', userId);
-  } else {
-    await admin
-      .from('user_points')
-      .insert({ user_id: userId, points: nextPoints, updated_at: nowIso });
-  }
-
-  return { points: nextPoints, alreadyCredited: false };
-}
-
 async function cancelAttemptAndRevokeRewards(
   admin: ReturnType<typeof createClient>,
   attempt: Record<string, any>,
@@ -741,75 +668,11 @@ async function cancelAttemptAndRevokeRewards(
     };
   }
 
-  const nowIso = new Date().toISOString();
-  const userId = String(attempt.user_id);
-  const quizDate = String(attempt.quiz_date);
-
-  const { data: triviaEvents } = await admin
-    .from('point_events')
-    .select('id, amount')
-    .eq('user_id', userId)
-    .like('reason', `daily_trivia:${quizDate}:%`);
-
-  let xpRevoked = 0;
-  let newUserPointsTotal: number | null = null;
-
-  if (Array.isArray(triviaEvents) && triviaEvents.length > 0) {
-    xpRevoked = triviaEvents.reduce(
-      (sum, row) => sum + Math.max(0, Number((row as { amount?: number }).amount) || 0),
-      0,
-    );
-    const eventIds = triviaEvents.map((row) => (row as { id: string }).id);
-    await admin.from('point_events').delete().in('id', eventIds);
-
-    if (xpRevoked > 0) {
-      const { data: ptsRow } = await admin
-        .from('user_points')
-        .select('points')
-        .eq('user_id', userId)
-        .maybeSingle();
-      const currentPts = Number((ptsRow as { points?: number } | null)?.points ?? 0);
-      newUserPointsTotal = Math.max(0, currentPts - xpRevoked);
-      if (ptsRow) {
-        await admin
-          .from('user_points')
-          .update({ points: newUserPointsTotal, updated_at: nowIso })
-          .eq('user_id', userId);
-      }
-    }
-  }
-
-  const { data: updated } = await admin
-    .from('daily_trivia_attempts')
-    .update({
-      status: 'cancelled',
-      cancelled_at: nowIso,
-      cancel_reason: reason,
-      xp_earned: 0,
-      grand_prize_awarded: false,
-      unlimited_expires_at: null,
-      leave_started_at: null,
-    })
-    .eq('id', attempt.id)
-    .in('status', ['in_progress', 'grace_period'])
-    .select('*')
-    .maybeSingle();
-
-  return {
-    attempt: updated || {
-      ...attempt,
-      status: 'cancelled',
-      cancelled_at: nowIso,
-      cancel_reason: reason,
-      xp_earned: 0,
-      grand_prize_awarded: false,
-      unlimited_expires_at: null,
-      leave_started_at: null,
-      grace_expires_at: null,
-    },
-    xpRevoked,
-    newUserPointsTotal,
-  };
+  console.error('daily-trivia trivia_cancel_attempt RPC failed:', {
+    code: rpcErr?.code ?? null,
+    message: rpcErr?.message ?? 'empty RPC response',
+  });
+  throw new RequestError('Yarışma iptal işlemi sunucuda doğrulanamadı.', 503);
 }
 
 function getCancelMessage(reason: string | null | undefined): string {
@@ -1077,99 +940,7 @@ Deno.serve(async (req) => {
         return buildFinishPayload(attempt as Record<string, any>, livePoints);
       }
 
-      // Fallback path if new RPC hasn't been deployed yet
-      const { questions: fullSet } = await ensureUserDailyQuizSet(admin, String(att.user_id), String(att.quiz_date));
-      const { data: rows } = await admin
-        .from('daily_trivia_answers')
-        .select('question_index, selected_option')
-        .eq('attempt_id', att.id)
-        .order('question_index', { ascending: true });
-
-      const graded = (rows || []).map((r) => {
-        const idx = Number((r as { question_index: number }).question_index);
-        const sel = Number((r as { selected_option: number }).selected_option);
-        return { idx, ok: Boolean(fullSet[idx]) && sel === fullSet[idx].correctIndex };
-      });
-      const correctRows = graded.filter((g) => g.ok);
-      const correct = correctRows.length;
-      const xp = correct * XP_PER_CORRECT;
-      const perfect = correct === TOTAL_QUESTIONS;
-      const nowIso = new Date().toISOString();
-      const unlimited = perfect ? new Date(Date.now() + GRAND_PRIZE_DURATION_MS).toISOString() : null;
-      const txId = `trivia:${att.id}`;
-
-      const { data: claimed } = await admin
-        .from('daily_trivia_attempts')
-        .update({
-          status: timedOut && graded.length === 0 ? 'expired' : 'completed',
-          completed_at: nowIso,
-          answered_count: graded.length,
-          correct_count: correct,
-          xp_earned: timedOut && graded.length === 0 ? 0 : xp,
-          grand_prize_awarded: perfect,
-          unlimited_expires_at: unlimited,
-          leave_started_at: null,
-          cancel_reason: timedOut ? 'time_expired' : null,
-        })
-        .eq('id', att.id)
-        .in('status', ['in_progress', 'grace_period'])
-        .select('*')
-        .maybeSingle();
-
-      if (!claimed) {
-        const { data: fresh } = await admin
-          .from('daily_trivia_attempts')
-          .select('*')
-          .eq('id', att.id)
-          .single();
-        attempt = (fresh as Record<string, any>) || att;
-        return buildFinishPayload(attempt as Record<string, any>, livePoints);
-      }
-
-      attempt = claimed as Record<string, any>;
-
-      if (correctRows.length > 0 && attempt.status === 'completed') {
-        await admin
-          .from('daily_trivia_answers')
-          .update({ xp_awarded: XP_PER_CORRECT })
-          .eq('attempt_id', att.id)
-          .in(
-            'question_index',
-            correctRows.map((g) => g.idx),
-          );
-      }
-      if (xp > 0 && attempt.status === 'completed') {
-        const creditRes = await addUserPointsAtomic(
-          admin,
-          String(att.user_id),
-          xp,
-          `daily_trivia:${att.quiz_date}:final`,
-          txId,
-          String(att.id),
-          { quiz_date: att.quiz_date, correct_count: correct, grand_prize: perfect },
-        );
-        livePoints = creditRes.points;
-      }
-
-      if (perfect && unlimited) {
-        await admin.from('profiles').update({ trivia_unlimited_until: unlimited }).eq('user_id', att.user_id);
-        try {
-          const { data: authUserRes } = await admin.auth.admin.getUserById(String(att.user_id));
-          const existingMeta = (authUserRes?.user?.user_metadata || {}) as Record<string, unknown>;
-          const prevPerfect = Number(existingMeta.trivia_perfect_wins || 0);
-          await admin.auth.admin.updateUserById(String(att.user_id), {
-            user_metadata: {
-              ...existingMeta,
-              trivia_unlimited_until: unlimited,
-              trivia_perfect_wins: prevPerfect + 1,
-            },
-          });
-        } catch (metaErr) {
-          console.warn('daily-trivia user_metadata update warning:', metaErr);
-        }
-      }
-
-      return buildFinishPayload(attempt as Record<string, any>, livePoints);
+      throw new RequestError('Yarışma sonucu atomik sunucu işlemiyle doğrulanamadı; XP verilmedi.', 503);
     };
 
     // ==================== ACTION: STATUS (Strictly Read-Only w.r.t. grace_period!) ====================

@@ -1,9 +1,6 @@
 import type { User } from '@supabase/supabase-js';
 import { supabase, SUPABASE_PUBLISHABLE_KEY, SUPABASE_URL } from '@/integrations/supabase/client';
-import {
-  recordFallbackLeaveLocally,
-  runDailyTriviaSupabaseEngine,
-} from '@/lib/dailyTriviaFallbackEngine';
+import { recordFallbackLeaveLocally } from '@/lib/dailyTriviaFallbackEngine';
 
 export type TriviaCategory =
   | 'Tarih'
@@ -368,10 +365,12 @@ export function resetDailyTriviaTransportState(): void {
 export async function invokeDailyTrivia<T>(
   body: Record<string, unknown>,
 ): Promise<{ data: T | null; error: string | null; status?: number; raw?: Record<string, unknown> }> {
-  // If we already confirmed during this session that the dedicated Edge Function is not deployed yet,
-  // route directly to the live Supabase Auth + PostgreSQL engine without triggering redundant 404s.
   if (edgeUnavailableInSession) {
-    return runDailyTriviaSupabaseEngine<T>(body);
+    return {
+      data: null,
+      error: 'Bilgi Yarışması sunucu doğrulaması kullanılamıyor; bu oturum için XP verilmeyecek.',
+      status: 503,
+    };
   }
 
   let token = await getAccessToken(false);
@@ -415,15 +414,18 @@ export async function invokeDailyTrivia<T>(
       }
     }
 
-    // Edge Function not deployed (404 NOT_FOUND) or DB migration pending (503) ->
-    // seamlessly engage the live Supabase Auth + PostgreSQL backend engine.
     if (
       resp.status === 404 ||
       parsed.code === 'NOT_FOUND' ||
       (resp.status === 503 && parsed.migrationPending)
     ) {
       edgeUnavailableInSession = true;
-      return runDailyTriviaSupabaseEngine<T>(body);
+      return {
+        data: null,
+        error: 'Bilgi Yarışması sunucu doğrulaması kullanılamıyor; bu oturum için XP verilmeyecek.',
+        status: resp.status,
+        raw: parsed,
+      };
     }
 
     if (!resp.ok) {
@@ -437,14 +439,11 @@ export async function invokeDailyTrivia<T>(
 
     return { data: parsed as unknown as T, error: null, status: resp.status, raw: parsed };
   } catch {
-    // When a Supabase Edge Function is not deployed yet, browsers block the 404 OPTIONS preflight
-    // and reject fetch() with TypeError("Failed to fetch"). Verify real connectivity against live
-    // Supabase Auth & PostgreSQL before reporting an offline error!
-    const fallbackRes = await runDailyTriviaSupabaseEngine<T>(body);
-    if (!fallbackRes.error || fallbackRes.status === 401 || fallbackRes.status === 409) {
-      edgeUnavailableInSession = true;
-    }
-    return fallbackRes;
+    return {
+      data: null,
+      error: 'Bilgi Yarışması sunucusuna ulaşılamadı; cevaplar ve XP sunucuda doğrulanmadı.',
+      status: 503,
+    };
   }
 }
 
@@ -461,8 +460,6 @@ export function sendDailyTriviaBeacon(
     recordFallbackLeaveLocally(userId, typeof body.reason === 'string' ? body.reason : 'left_screen');
   }
   if (edgeUnavailableInSession) {
-    // Also persist grace_period asynchronously to Supabase Auth metadata so reloads/other tabs see it immediately
-    void runDailyTriviaSupabaseEngine(body).catch(() => {});
     return;
   }
   if (!accessToken) return;

@@ -21,6 +21,12 @@ export interface LeaderboardRow {
   rank: number;
 }
 
+export interface AwardPointsResult {
+  points: number;
+  awarded: number;
+  alreadyAwarded: boolean;
+}
+
 /** Reads the signed-in user's point balance and the live global leaderboard from Supabase. */
 export const usePoints = (leaderboardLimit = 10) => {
   const { user } = useAuth();
@@ -94,16 +100,44 @@ export const usePoints = (leaderboardLimit = 10) => {
   return { points, leaderboard, loading, refresh };
 };
 
-/** Awards points for an in-app action. Fails silently — points are a bonus. */
-export const awardPoints = async (reason: string, amount: number) => {
+/** Requests a server-validated, idempotent gamification reward. */
+export const awardPoints = async (
+  reason: string,
+  amount: number,
+  requestId: string,
+): Promise<AwardPointsResult | null> => {
   try {
-    const { data, error } = await (supabase as any).rpc('award_points', { _reason: reason, _amount: amount });
-    if (error) return null;
-    if (typeof window !== 'undefined' && data != null) {
+    const { data, error } = await supabase.rpc('claim_gamification_reward_v2', {
+      _reason: reason,
+      _amount: amount,
+      _request_id: requestId,
+    });
+    if (error) {
+      console.error('Puan ödülü alınamadı:', error);
+      return null;
+    }
+
+    const row = Array.isArray(data) ? data[0] : data;
+    if (
+      !row ||
+      typeof row.points !== 'number' ||
+      typeof row.awarded !== 'number' ||
+      typeof row.already_awarded !== 'boolean'
+    ) {
+      console.error('Puan ödülü yanıtı geçersiz:', data);
+      return null;
+    }
+
+    if (typeof window !== 'undefined') {
       window.dispatchEvent(new CustomEvent('econnotes:points-updated'));
     }
-    return data as number | null;
-  } catch {
+    return {
+      points: row.points,
+      awarded: row.awarded,
+      alreadyAwarded: row.already_awarded,
+    };
+  } catch (error) {
+    console.error('Puan ödülü isteği başarısız:', error);
     return null;
   }
 };

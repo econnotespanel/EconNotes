@@ -246,7 +246,7 @@ describe('Daily Trivia Exam System (15-Min Timer, Free Navigation, Answer Change
     expect(used.size).toBe(14 * 15);
   });
 
-  it('recovers automatically when Edge Function returns 404/CORS error and starts a 15-minute server-timed run', async () => {
+  it('fails closed when the validating Edge Function is unavailable', async () => {
     vi.stubGlobal(
       'fetch',
       vi.fn(async () => {
@@ -255,25 +255,8 @@ describe('Daily Trivia Exam System (15-Min Timer, Free Navigation, Answer Change
     );
 
     const statusRes = await invokeDailyTrivia<TriviaStatusResponse>({ action: 'status' });
-    expect(statusRes.error).toBeNull();
-    expect(statusRes.data?.totalQuestions).toBe(15);
-    expect(statusRes.data?.xpPerCorrect).toBe(25);
-    expect(statusRes.data?.maxXp).toBe(375);
-    expect(statusRes.data?.userPoints).toBe(100);
-    expect(statusRes.data?.attempt).toBeNull();
-
-    const startRes = await invokeDailyTrivia<TriviaStartResponse>({ action: 'start' });
-    expect(startRes.error).toBeNull();
-    expect(startRes.data?.questions).toHaveLength(15);
-    expect(startRes.data?.attempt.status).toBe('in_progress');
-    expect(startRes.data?.attempt.timeLimitSec).toBe(900);
-    expect(startRes.data?.attempt.deadlineAt).toBeTruthy();
-
-    const diffMs =
-      Date.parse(startRes.data!.attempt.deadlineAt!) - Date.parse(startRes.data!.attempt.startedAt);
-    expect(diffMs).toBe(TRIVIA_TIME_LIMIT_MS);
-    // Ensure answer keys are never exposed in client questions
-    expect((startRes.data?.questions[0] as unknown as Record<string, unknown>).correctIndex).toBeUndefined();
+    expect(statusRes.error).toContain('sunucusuna ulaşılamadı');
+    expect(statusRes.data).toBeNull();
   });
 
   it('still reports real offline error when Supabase Auth itself is unreachable', async () => {
@@ -338,9 +321,10 @@ describe('Daily Trivia Exam System (15-Min Timer, Free Navigation, Answer Change
     expect(fin.data?.correctCount).toBe(2);
     expect(fin.data?.wrongCount).toBe(1);
     expect(fin.data?.blankCount).toBe(12);
-    expect(fin.data?.xpEarned).toBe(50);
+    expect(fin.data?.xpEarned).toBe(0);
+    expect(fin.data?.attempt.xpCredited).toBe(false);
     expect(fin.data?.grandPrizeAwarded).toBe(false);
-    expect(mockState.points).toBe(150);
+    expect(mockState.points).toBe(100);
 
     // Calling finish a second time must be idempotent and never double-credit XP
     const fin2 = await runDailyTriviaSupabaseEngine<TriviaFinishResponse>({
@@ -348,11 +332,11 @@ describe('Daily Trivia Exam System (15-Min Timer, Free Navigation, Answer Change
       timedOut: false,
     });
     expect(fin2.error).toBeNull();
-    expect(fin2.data?.xpEarned).toBe(50);
-    expect(mockState.points).toBe(150);
+    expect(fin2.data?.xpEarned).toBe(0);
+    expect(mockState.points).toBe(100);
   });
 
-  it('awards 350 XP for 14/15 without grand prize and blocks second daily play', async () => {
+  it('does not credit unverified fallback results and blocks second daily play', async () => {
     const startRes = await runDailyTriviaSupabaseEngine<TriviaStartResponse>({ action: 'start' });
     expect(startRes.data).not.toBeNull();
 
@@ -360,7 +344,6 @@ describe('Daily Trivia Exam System (15-Min Timer, Free Navigation, Answer Change
     const dupStart = await runDailyTriviaSupabaseEngine<TriviaStartResponse>({ action: 'start' });
     expect(dupStart.status).toBe(409);
 
-    const { dateStr } = getIstanbulDateParts(new Date());
     const stored = mockState.userMeta.daily_trivia_state as { questionIds: string[] };
     const bankMap = new Map(ALL_CURATED_TRIVIA_BANK.map((q) => [q.id, q]));
 
@@ -383,15 +366,15 @@ describe('Daily Trivia Exam System (15-Min Timer, Free Navigation, Answer Change
     expect(finRes.data?.correctCount).toBe(14);
     expect(finRes.data?.wrongCount).toBe(1);
     expect(finRes.data?.blankCount).toBe(0);
-    expect(finRes.data?.xpEarned).toBe(14 * TRIVIA_XP_PER_CORRECT);
+    expect(finRes.data?.xpEarned).toBe(0);
+    expect(finRes.data?.attempt.xpCredited).toBe(false);
     expect(finRes.data?.grandPrizeAwarded).toBe(false);
     expect(finRes.data?.unlimitedExpiresAt).toBeNull();
-    expect(mockState.points).toBe(100 + 350);
-    expect(mockState.rpcCalls).toHaveLength(14);
-    expect(mockState.rpcCalls[0].reason).toBe(`mission_trivia_${dateStr.replace(/-/g, '')}_q01`);
+    expect(mockState.points).toBe(100);
+    expect(mockState.rpcCalls).toHaveLength(0);
   });
 
-  it('awards 375 XP + 2-hour unlimited note access grand prize on 15/15 perfect score', async () => {
+  it('does not award unverified perfect-score XP or access privileges', async () => {
     await runDailyTriviaSupabaseEngine<TriviaStartResponse>({ action: 'start' });
     const stored = mockState.userMeta.daily_trivia_state as { questionIds: string[] };
     const bankMap = new Map(ALL_CURATED_TRIVIA_BANK.map((q) => [q.id, q]));
@@ -414,14 +397,12 @@ describe('Daily Trivia Exam System (15-Min Timer, Free Navigation, Answer Change
     expect(finRes.data?.correctCount).toBe(15);
     expect(finRes.data?.wrongCount).toBe(0);
     expect(finRes.data?.blankCount).toBe(0);
-    expect(finRes.data?.xpEarned).toBe(375);
-    expect(finRes.data?.grandPrizeAwarded).toBe(true);
-    expect(finRes.data?.unlimitedExpiresAt).toBeTruthy();
-    const diffMs = Date.parse(finRes.data!.unlimitedExpiresAt!) - Date.now();
-    expect(diffMs).toBeGreaterThan(119 * 60 * 1000);
-    expect(diffMs).toBeLessThanOrEqual(121 * 60 * 1000);
-    expect(mockState.points).toBe(100 + 375);
-    expect(mockState.userMeta.trivia_perfect_wins).toBe(1);
+    expect(finRes.data?.xpEarned).toBe(0);
+    expect(finRes.data?.attempt.xpCredited).toBe(false);
+    expect(finRes.data?.grandPrizeAwarded).toBe(false);
+    expect(finRes.data?.unlimitedExpiresAt).toBeNull();
+    expect(mockState.points).toBe(100);
+    expect(mockState.rpcCalls).toHaveLength(0);
   });
 
   it('auto-finalizes with saved answers when the 15-minute server timer expires (and never resets timer)', async () => {
@@ -466,8 +447,8 @@ describe('Daily Trivia Exam System (15-Min Timer, Free Navigation, Answer Change
     expect(lateAns.data?.final?.attempt.status).toBe('completed');
     expect(lateAns.data?.final?.correctCount).toBe(3);
     expect(lateAns.data?.final?.blankCount).toBe(12);
-    expect(lateAns.data?.final?.xpEarned).toBe(75);
-    expect(mockState.points).toBe(175);
+    expect(lateAns.data?.final?.xpEarned).toBe(0);
+    expect(mockState.points).toBe(100);
   });
 
   it('gives two different authenticated users completely non-overlapping 15-question tests on the same day', async () => {

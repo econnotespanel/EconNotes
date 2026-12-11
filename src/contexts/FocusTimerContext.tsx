@@ -85,8 +85,10 @@ export const FocusTimerProvider: React.FC<{ children: React.ReactNode }> = ({ ch
             : 'Günlük odak dakikan güncellendi ve puanın liderlik tablosuna işlendi.',
           duration: 7000,
         });
+      } else if (res.awardFailed) {
+        toast.error('Odak seansı bu cihazda tamamlandı; sunucu zaman doğrulaması olmadığı için XP verilmedi.');
       } else {
-        toast.success(`Tebrikler! ${preset.minutes} dakikalık odak seansını tamamladın!`, {
+        toast.info(`Odak seansı tamamlandı: ${preset.minutes} dakika.`, {
           description: sessionGoal || 'Kısa bir mola verip zihnini tazeleyebilirsin.',
           duration: 6000,
         });
