@@ -59,8 +59,21 @@ export const todayKey = (d = new Date()) =>
 
 export type MissionMetric = 'login' | 'attempt' | 'material' | 'note' | 'points';
 
+export const DAILY_MISSION_REWARDS = {
+  daily_login: 5,
+  one_attempt: 10,
+  two_attempts: 15,
+  one_material: 10,
+  two_materials: 15,
+  one_note: 20,
+  points_30: 10,
+  points_60: 20,
+} as const;
+
+export type DailyMissionKey = keyof typeof DAILY_MISSION_REWARDS;
+
 export interface MissionDef {
-  key: string;
+  key: DailyMissionKey;
   label: string;
   metric: MissionMetric;
   target: number;
@@ -68,14 +81,14 @@ export interface MissionDef {
 }
 
 const MISSION_POOL: MissionDef[] = [
-  { key: 'daily_login', label: 'Bugün panele giriş yap.', metric: 'login', target: 1, reward: 5 },
-  { key: 'one_attempt', label: 'Bugün 1 KPSS denemesi bitir.', metric: 'attempt', target: 1, reward: 10 },
-  { key: 'two_attempts', label: 'Bugün 2 deneme bitir.', metric: 'attempt', target: 2, reward: 15 },
-  { key: 'one_material', label: 'Bugün 1 yeni çalışma materyali üret.', metric: 'material', target: 1, reward: 10 },
-  { key: 'two_materials', label: 'Bugün 2 materyal üret (kart/özet/test).', metric: 'material', target: 2, reward: 15 },
-  { key: 'one_note', label: 'Bugün 1 ders notu paylaş.', metric: 'note', target: 1, reward: 20 },
-  { key: 'points_30', label: 'Bugün en az 30 puan topla.', metric: 'points', target: 30, reward: 10 },
-  { key: 'points_60', label: 'Bugün en az 60 puan topla.', metric: 'points', target: 60, reward: 20 },
+  { key: 'daily_login', label: 'Bugün panele giriş yap.', metric: 'login', target: 1, reward: DAILY_MISSION_REWARDS.daily_login },
+  { key: 'one_attempt', label: 'Bugün 1 KPSS denemesi bitir.', metric: 'attempt', target: 1, reward: DAILY_MISSION_REWARDS.one_attempt },
+  { key: 'two_attempts', label: 'Bugün 2 deneme bitir.', metric: 'attempt', target: 2, reward: DAILY_MISSION_REWARDS.two_attempts },
+  { key: 'one_material', label: 'Bugün 1 yeni çalışma materyali üret.', metric: 'material', target: 1, reward: DAILY_MISSION_REWARDS.one_material },
+  { key: 'two_materials', label: 'Bugün 2 materyal üret (kart/özet/test).', metric: 'material', target: 2, reward: DAILY_MISSION_REWARDS.two_materials },
+  { key: 'one_note', label: 'Bugün 1 ders notu paylaş.', metric: 'note', target: 1, reward: DAILY_MISSION_REWARDS.one_note },
+  { key: 'points_30', label: 'Bugün en az 30 puan topla.', metric: 'points', target: 30, reward: DAILY_MISSION_REWARDS.points_30 },
+  { key: 'points_60', label: 'Bugün en az 60 puan topla.', metric: 'points', target: 60, reward: DAILY_MISSION_REWARDS.points_60 },
 ];
 
 /** Deterministic weekly selection of 4 daily missions. */
@@ -93,4 +106,4 @@ export const missionsForWeek = (wk = weekKey()): MissionDef[] => {
   return picked;
 };
 
-export const missionReason = (key: string, day = todayKey()) => `mission:${key}:${day}`;
+export const missionReason = (key: DailyMissionKey, day = todayKey()) => `mission:${key}:${day}`;

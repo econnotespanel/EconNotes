@@ -181,6 +181,261 @@ export type Database = {
         }
         Relationships: []
       }
+      daily_trivia_answers: {
+        Row: {
+          answered_at: string
+          attempt_id: string
+          id: string
+          is_correct: boolean
+          question_index: number
+          quiz_date: string
+          selected_option: number
+          user_id: string
+          xp_awarded: number
+        }
+        ComputedFields: never
+        Insert: {
+          answered_at?: string
+          attempt_id: string
+          id?: string
+          is_correct: boolean
+          question_index: number
+          quiz_date: string
+          selected_option: number
+          user_id: string
+          xp_awarded?: number
+        }
+        Update: {
+          answered_at?: string
+          attempt_id?: string
+          id?: string
+          is_correct?: boolean
+          question_index?: number
+          quiz_date?: string
+          selected_option?: number
+          user_id?: string
+          xp_awarded?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "daily_trivia_answers_attempt_id_fkey"
+            columns: ["attempt_id"]
+            isOneToOne: false
+            referencedRelation: "daily_trivia_attempts"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      daily_trivia_attempts: {
+        Row: {
+          answered_count: number
+          cancel_reason: string | null
+          cancelled_at: string | null
+          completed_at: string | null
+          correct_count: number
+          current_index: number
+          expires_at: string
+          grace_expires_at: string | null
+          grand_prize_awarded: boolean
+          id: string
+          last_activity_at: string
+          last_heartbeat_at: string | null
+          leave_count: number
+          leave_started_at: string | null
+          quiz_date: string
+          reward_transaction_id: string | null
+          session_token: string
+          started_at: string
+          status: string
+          unlimited_expires_at: string | null
+          user_id: string
+          xp_credited: boolean
+          xp_credited_at: string | null
+          xp_earned: number
+        }
+        ComputedFields: never
+        Insert: {
+          answered_count?: number
+          cancel_reason?: string | null
+          cancelled_at?: string | null
+          completed_at?: string | null
+          correct_count?: number
+          current_index?: number
+          expires_at?: string
+          grace_expires_at?: string | null
+          grand_prize_awarded?: boolean
+          id?: string
+          last_activity_at?: string
+          last_heartbeat_at?: string | null
+          leave_count?: number
+          leave_started_at?: string | null
+          quiz_date: string
+          reward_transaction_id?: string | null
+          session_token?: string
+          started_at?: string
+          status?: string
+          unlimited_expires_at?: string | null
+          user_id: string
+          xp_credited?: boolean
+          xp_credited_at?: string | null
+          xp_earned?: number
+        }
+        Update: {
+          answered_count?: number
+          cancel_reason?: string | null
+          cancelled_at?: string | null
+          completed_at?: string | null
+          correct_count?: number
+          current_index?: number
+          expires_at?: string
+          grace_expires_at?: string | null
+          grand_prize_awarded?: boolean
+          id?: string
+          last_activity_at?: string
+          last_heartbeat_at?: string | null
+          leave_count?: number
+          leave_started_at?: string | null
+          quiz_date?: string
+          reward_transaction_id?: string | null
+          session_token?: string
+          started_at?: string
+          status?: string
+          unlimited_expires_at?: string | null
+          user_id?: string
+          xp_credited?: boolean
+          xp_credited_at?: string | null
+          xp_earned?: number
+        }
+        Relationships: []
+      }
+      daily_trivia_daily_assignments: {
+        Row: {
+          assigned_user_id: string
+          category: string
+          concept_key: string | null
+          created_at: string
+          question_hash: string
+          quiz_date: string
+        }
+        ComputedFields: never
+        Insert: {
+          assigned_user_id: string
+          category?: string
+          concept_key?: string | null
+          created_at?: string
+          question_hash: string
+          quiz_date: string
+        }
+        Update: {
+          assigned_user_id?: string
+          category?: string
+          concept_key?: string | null
+          created_at?: string
+          question_hash?: string
+          quiz_date?: string
+        }
+        Relationships: []
+      }
+      daily_trivia_sets: {
+        Row: {
+          created_at: string
+          questions: NonNullable<Json>
+          quiz_date: string
+          source_mode: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          questions: NonNullable<Json>
+          quiz_date: string
+          source_mode?: string
+        }
+        Update: {
+          created_at?: string
+          questions?: NonNullable<Json>
+          quiz_date?: string
+          source_mode?: string
+        }
+        Relationships: []
+      }
+      daily_trivia_used_questions: {
+        Row: {
+          category: string
+          created_at: string
+          question_hash: string
+          quiz_date: string
+        }
+        ComputedFields: never
+        Insert: {
+          category?: string
+          created_at?: string
+          question_hash: string
+          quiz_date: string
+        }
+        Update: {
+          category?: string
+          created_at?: string
+          question_hash?: string
+          quiz_date?: string
+        }
+        Relationships: []
+      }
+      daily_trivia_user_history: {
+        Row: {
+          category: string
+          concept_key: string | null
+          created_at: string
+          question_hash: string
+          quiz_date: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          category?: string
+          concept_key?: string | null
+          created_at?: string
+          question_hash: string
+          quiz_date: string
+          user_id: string
+        }
+        Update: {
+          category?: string
+          concept_key?: string | null
+          created_at?: string
+          question_hash?: string
+          quiz_date?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
+      daily_trivia_user_sets: {
+        Row: {
+          created_at: string
+          question_hashes: string[]
+          questions: NonNullable<Json>
+          quiz_date: string
+          source_mode: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          question_hashes?: string[]
+          questions: NonNullable<Json>
+          quiz_date: string
+          source_mode?: string
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          question_hashes?: string[]
+          questions?: NonNullable<Json>
+          quiz_date?: string
+          source_mode?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
       friend_requests: {
         Row: {
           created_at: string
@@ -432,6 +687,58 @@ export type Database = {
         }
         Relationships: []
       }
+      lucky_wheel_spins: {
+        Row: {
+          client_request_id: string | null
+          created_at: string
+          daily_period: string
+          id: string
+          points_after: number | null
+          quota_bonus_added: number
+          reward_amount: number
+          reward_type: string
+          segment_id: string
+          transaction_id: string
+          unlimited_expires_at: string | null
+          user_id: string
+          xp_awarded: number
+          xp_credited: boolean
+        }
+        ComputedFields: never
+        Insert: {
+          client_request_id?: string | null
+          created_at?: string
+          daily_period: string
+          id?: string
+          points_after?: number | null
+          quota_bonus_added?: number
+          reward_amount: number
+          reward_type: string
+          segment_id: string
+          transaction_id: string
+          unlimited_expires_at?: string | null
+          user_id: string
+          xp_awarded?: number
+          xp_credited?: boolean
+        }
+        Update: {
+          client_request_id?: string | null
+          created_at?: string
+          daily_period?: string
+          id?: string
+          points_after?: number | null
+          quota_bonus_added?: number
+          reward_amount?: number
+          reward_type?: string
+          segment_id?: string
+          transaction_id?: string
+          unlimited_expires_at?: string | null
+          user_id?: string
+          xp_awarded?: number
+          xp_credited?: boolean
+        }
+        Relationships: []
+      }
       member_directory: {
         Row: {
           avatar_url: string | null
@@ -543,6 +850,36 @@ export type Database = {
           user_id?: string
         }
         Relationships: []
+      }
+      note_password_unlocks: {
+        Row: {
+          created_at: string
+          expires_at: string
+          note_id: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          expires_at: string
+          note_id: string
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          expires_at?: string
+          note_id?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "note_password_unlocks_note_id_fkey"
+            columns: ["note_id"]
+            isOneToOne: false
+            referencedRelation: "notes"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       note_views: {
         Row: {
@@ -691,6 +1028,7 @@ export type Database = {
           created_at: string
           id: string
           reason: string
+          transaction_id: string | null
           user_id: string
         }
         ComputedFields: never
@@ -699,6 +1037,7 @@ export type Database = {
           created_at?: string
           id?: string
           reason: string
+          transaction_id?: string | null
           user_id: string
         }
         Update: {
@@ -706,6 +1045,7 @@ export type Database = {
           created_at?: string
           id?: string
           reason?: string
+          transaction_id?: string | null
           user_id?: string
         }
         Relationships: []
@@ -716,6 +1056,7 @@ export type Database = {
           approved_at: string | null
           approved_by: string | null
           avatar_url: string | null
+          birth_date: string | null
           created_at: string
           department: string
           full_name: string
@@ -724,9 +1065,12 @@ export type Database = {
           id: string
           last_login: string | null
           manual_download_quota: number | null
+          trivia_unlimited_until: string | null
           university: string
           updated_at: string
           user_id: string
+          wheel_bonus_quota: number
+          wheel_unlimited_until: string | null
         }
         ComputedFields: never
         Insert: {
@@ -734,6 +1078,7 @@ export type Database = {
           approved_at?: string | null
           approved_by?: string | null
           avatar_url?: string | null
+          birth_date?: string | null
           created_at?: string
           department?: string
           full_name?: string
@@ -742,15 +1087,19 @@ export type Database = {
           id?: string
           last_login?: string | null
           manual_download_quota?: number | null
+          trivia_unlimited_until?: string | null
           university?: string
           updated_at?: string
           user_id: string
+          wheel_bonus_quota?: number
+          wheel_unlimited_until?: string | null
         }
         Update: {
           approval_status?: string
           approved_at?: string | null
           approved_by?: string | null
           avatar_url?: string | null
+          birth_date?: string | null
           created_at?: string
           department?: string
           full_name?: string
@@ -759,9 +1108,12 @@ export type Database = {
           id?: string
           last_login?: string | null
           manual_download_quota?: number | null
+          trivia_unlimited_until?: string | null
           university?: string
           updated_at?: string
           user_id?: string
+          wheel_bonus_quota?: number
+          wheel_unlimited_until?: string | null
         }
         Relationships: []
       }
@@ -1138,6 +1490,52 @@ export type Database = {
         }
         Relationships: []
       }
+      xp_transactions: {
+        Row: {
+          amount: number
+          created_at: string
+          id: string
+          metadata: NonNullable<Json>
+          points_after: number
+          points_before: number
+          reason: string
+          source: string
+          source_ref: string | null
+          status: string
+          transaction_id: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          amount: number
+          created_at?: string
+          id?: string
+          metadata?: NonNullable<Json>
+          points_after?: number
+          points_before?: number
+          reason: string
+          source: string
+          source_ref?: string | null
+          status?: string
+          transaction_id: string
+          user_id: string
+        }
+        Update: {
+          amount?: number
+          created_at?: string
+          id?: string
+          metadata?: NonNullable<Json>
+          points_after?: number
+          points_before?: number
+          reason?: string
+          source?: string
+          source_ref?: string | null
+          status?: string
+          transaction_id?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
     }
     Views: {
       [_ in never]: never
@@ -1160,6 +1558,72 @@ export type Database = {
       }
       award_points: {
         Args: { _amount: number; _reason: string }
+        Returns: number
+      }
+      claim_gamification_reward: {
+        Args: { _amount: number; _reason: string }
+        Returns: {
+          already_awarded: boolean
+          awarded: number
+          points: number
+        }[]
+      }
+      claim_gamification_reward_core: {
+        Args: {
+          _amount: number
+          _legacy: boolean
+          _reason: string
+          _request_id: string
+        }
+        Returns: {
+          already_awarded: boolean
+          awarded: number
+          points: number
+        }[]
+      }
+      claim_gamification_reward_v2: {
+        Args: { _amount: number; _reason: string; _request_id: string }
+        Returns: {
+          already_awarded: boolean
+          awarded: number
+          points: number
+        }[]
+      }
+      claim_monday_wheel_xp: {
+        Args: { _amount: number; _spin_date?: string }
+        Returns: {
+          already_claimed: boolean
+          awarded: number
+          points: number
+        }[]
+      }
+      claim_note_download_quota: {
+        Args: { _note_id: string; _user_id: string }
+        Returns: {
+          allowed: boolean
+          already_downloaded: boolean
+          remaining: number
+        }[]
+      }
+      credit_xp_atomic: {
+        Args: {
+          _amount: number
+          _metadata?: Json
+          _reason: string
+          _source: string
+          _source_ref?: string
+          _transaction_id: string
+          _user_id: string
+        }
+        Returns: {
+          already_credited: boolean
+          awarded: number
+          points: number
+          transaction_id: string
+        }[]
+      }
+      daily_activity_points_total: {
+        Args: { _day: string; _user_id: string }
         Returns: number
       }
       get_download_quota: {
@@ -1186,6 +1650,20 @@ export type Database = {
           user_id: string
         }[]
       }
+      get_lucky_wheel_status: {
+        Args: { _actor_user_id?: string }
+        Returns: Json
+      }
+      get_wheel_period_bounds: {
+        Args: { _now?: string }
+        Returns: {
+          daily_period: string
+          is_monday: boolean
+          next_day_reset_at: string
+          next_monday_reset_at: string
+          server_now: string
+        }[]
+      }
       has_role: {
         Args: {
           _role: Database["public"]["Enums"]["app_role"]
@@ -1194,6 +1672,7 @@ export type Database = {
         Returns: boolean
       }
       is_admin: { Args: { _user_id: string }; Returns: boolean }
+      is_approved_unbanned_user: { Args: { _uid: string }; Returns: boolean }
       mask_display_name: {
         Args: { _full_name: string; _hide: boolean }
         Returns: string
@@ -1204,6 +1683,42 @@ export type Database = {
           graduated_total: number
           promoted_total: number
         }[]
+      }
+      reconcile_missing_gamification_xp: {
+        Args: { _apply?: boolean; _only_user_id?: string }
+        Returns: Json
+      }
+      reconcile_my_missing_xp: {
+        Args: Record<PropertyKey, never>
+        Returns: Json
+      }
+      spin_lucky_wheel: {
+        Args: { _actor_user_id?: string; _client_request_id?: string }
+        Returns: Json
+      }
+      trivia_cancel_attempt: {
+        Args: { _actor_user_id?: string; _attempt_id: string; _reason?: string }
+        Returns: Json
+      }
+      trivia_finalize_attempt: {
+        Args: {
+          _actor_user_id?: string
+          _attempt_id: string
+          _timed_out?: boolean
+        }
+        Returns: Json
+      }
+      trivia_heartbeat: {
+        Args: { _actor_user_id?: string; _attempt_id: string }
+        Returns: Json
+      }
+      trivia_mark_leave: {
+        Args: { _actor_user_id?: string; _attempt_id: string; _reason?: string }
+        Returns: Json
+      }
+      trivia_mark_return: {
+        Args: { _actor_user_id?: string; _attempt_id: string }
+        Returns: Json
       }
       verify_note_password: {
         Args: { _note_id: string; _password: string }

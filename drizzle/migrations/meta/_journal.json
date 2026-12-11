@@ -43,6 +43,41 @@
       "when": 1796637269008,
       "tag": "0005_bind_shared_note_reads_to_approved_members",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797028100693,
+      "tag": "0006_gamification_download_prerequisites",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1797028108977,
+      "tag": "0007_align_gamification_reward_reasons",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1797028116249,
+      "tag": "0008_gamification_reward_integrity",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1797028123868,
+      "tag": "0009_atomic_note_download_quota",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1797028367948,
+      "tag": "0010_fix_download_quota_service_role_check",
+      "breakpoints": true
     }
   ]
 }

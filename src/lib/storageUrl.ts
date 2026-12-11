@@ -142,6 +142,42 @@ export const signedNoteUrl = async (
   return res.signedUrl;
 };
 
+export type NoteFileAccessMode = 'preview' | 'download' | 'thumbnail';
+
+export const requestNoteFileUrl = async (
+  noteId: string,
+  mode: NoteFileAccessMode,
+): Promise<{ signedUrl: string | null; error: string | null }> => {
+  const { data, error } = await supabase.functions.invoke('download-note', {
+    body: { noteId, mode },
+  });
+
+  if (error) {
+    const response = error.context instanceof Response ? error.context : null;
+    if (response) {
+      try {
+        const body = (await response.clone().json()) as { error?: unknown };
+        if (typeof body.error === 'string') {
+          return { signedUrl: null, error: body.error };
+        }
+      } catch {
+        // Use the generic message when the function response is not JSON.
+      }
+    }
+    return { signedUrl: null, error: 'Dosya erişim isteği sunucuda doğrulanamadı.' };
+  }
+
+  const signedUrl =
+    data && typeof data === 'object' && typeof (data as { signedUrl?: unknown }).signedUrl === 'string'
+      ? (data as { signedUrl: string }).signedUrl
+      : null;
+
+  return {
+    signedUrl,
+    error: signedUrl ? null : 'Dosya erişim bağlantısı oluşturulamadı.',
+  };
+};
+
 /** İmzalı bağlantıyı yeni sekmede açar. */
 export const openSignedNote = async (urlOrPath?: string | null) => {
   const signed = await signedNoteUrl(urlOrPath);

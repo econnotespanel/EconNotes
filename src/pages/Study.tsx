@@ -32,6 +32,7 @@ import {
   extractStoragePathCandidates,
   NOTES_BUCKET,
   signedNoteUrlWithDetail,
+  requestNoteFileUrl,
 } from '@/lib/storageUrl';
 import {
   extractSearchableTextFromMaterial,
@@ -404,8 +405,17 @@ export default function Study() {
         let blob: Blob | null = null;
         const pathCandidates = extractStoragePathCandidates(note.file_url, NOTES_BUCKET);
 
-        // 1. Try authenticated signed URL from private `notes` bucket first
-        for (const cand of pathCandidates) {
+        // 0. Server-checked access link (works for other users' approved notes)
+        if (note.id) {
+          const serverRes = await requestNoteFileUrl(note.id, 'preview');
+          if (serverRes.signedUrl) {
+            const resp = await fetch(serverRes.signedUrl);
+            if (resp.ok) blob = await resp.blob();
+          }
+        }
+
+        // 1. Try authenticated signed URL from private `notes` bucket (own files)
+        for (const cand of blob ? [] : pathCandidates) {
           const signedRes = await signedNoteUrlWithDetail(cand, 900);
           if (signedRes.signedUrl) {
             const resp = await fetch(signedRes.signedUrl);

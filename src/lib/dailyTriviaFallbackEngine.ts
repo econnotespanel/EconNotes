@@ -30,7 +30,6 @@ const TOTAL_QUESTIONS = 15;
 const XP_PER_CORRECT = 25;
 const MAX_AWAY_MS = 5000; // Strict 5-second return window
 const SILENT_INACTIVITY_MS = 15_000; // Catch force-killed / background-frozen PWAs without pagehide
-const GRAND_PRIZE_DURATION_MS = 2 * 60 * 60 * 1000; // 2 hours real-time
 const TIME_LIMIT_MS = 15 * 60 * 1000; // 15 minutes total for all 15 questions
 const TIME_GRACE_MS = 4000; // network latency tolerance for the final answer / auto-finish
 const LEAVE_STORAGE_PREFIX = 'econnotes_trivia_leave_ts_';
@@ -656,43 +655,11 @@ function resolveQuestionSet(
   return selectDailyQuestionsForDate(quizDate, usedIds, userId);
 }
 
-/**
- * Credits verified XP via the live `public.award_points` PostgreSQL SECURITY DEFINER RPC.
- * Uses unique per-question reason keys (`mission_trivia_YYYYMMDD_qNN`) which are
- * deduplicated server-side by PostgreSQL for 7 days so the same question can never award XP twice.
- */
 async function flushTriviaXpEntries(
-  entries: PendingXpEntry[],
+  _entries: PendingXpEntry[],
   fallbackPointsTotal: number,
 ): Promise<{ totalPoints: number; remainingPending: PendingXpEntry[]; creditedXp: number }> {
-  let latestTotal = fallbackPointsTotal;
-  const remaining: PendingXpEntry[] = [];
-  let creditedXp = 0;
-
-  for (const entry of entries) {
-    if (!entry.reason || entry.amount <= 0) continue;
-    try {
-      const { data, error } = await (supabase as any).rpc('award_points', {
-        _reason: entry.reason,
-        _amount: entry.amount,
-      });
-      if (!error && typeof data === 'number') {
-        latestTotal = data;
-        creditedXp += entry.amount;
-      } else {
-        const msg = String(error?.message || '').toLocaleLowerCase('tr-TR');
-        if (msg.includes('zaten alındı')) {
-          continue;
-        }
-        // e.g. daily 300-pt cap on legacy award_points RPC — preserve for automatic next-window sync
-        remaining.push(entry);
-      }
-    } catch {
-      remaining.push(entry);
-    }
-  }
-
-  return { totalPoints: latestTotal, remainingPending: remaining, creditedXp };
+  return { totalPoints: fallbackPointsTotal, remainingPending: [], creditedXp: 0 };
 }
 
 function isNetworkFailureError(err: unknown): boolean {
@@ -720,14 +687,13 @@ export async function flushPendingTriviaWrites(userId: string): Promise<void> {
 }
 
 /**
- * Live Supabase-backed Daily Trivia engine used transparently when the dedicated
- * `daily-trivia` Edge Function / SQL migration is not yet deployed on the Supabase project.
+ * Legacy local-compatible trivia flow. It never credits XP or grants prizes;
+ * the authoritative Edge Function is required for validated results.
  *
  * Uses ONLY real live authenticated Supabase APIs:
  * - `supabase.auth.getUser()` / `supabase.auth.updateUser()` (server-persisted session, 1/day lock,
  *   used question history, 2-hour unlimited pass timestamp, perfect win count)
- * - `public.user_points` (real user XP balance)
- * - `public.award_points` SECURITY DEFINER PostgreSQL RPC (server-deduplicated XP crediting)
+ * - local/client attempt mirrors for continuity only
  */
 export async function runDailyTriviaSupabaseEngine<T>(
   body: Record<string, unknown>,
@@ -855,7 +821,7 @@ export async function runDailyTriviaSupabaseEngine<T>(
   const perfectWinsCount = Math.max(0, Number(meta.trivia_perfect_wins || 0));
   const rawUnlimited =
     typeof meta.trivia_unlimited_until === 'string' ? meta.trivia_unlimited_until : null;
-  let activeUnlimitedUntil =
+  const activeUnlimitedUntil =
     rawUnlimited && Date.parse(rawUnlimited) > Date.now() ? rawUnlimited : null;
 
   const localLeaveTs = readLocalLeaveTs(userId, quizDate);
@@ -988,9 +954,7 @@ export async function runDailyTriviaSupabaseEngine<T>(
   });
 
   /**
-   * Yarışmayı sonuçlandırır: kayıtlı cevapları sunucu tarafında değerlendirir (doğru/yanlış/boş),
-   * her doğru için 25 XP'yi server-dedupe `award_points` ile yazar, 15/15 ise 2 saatlik sınırsız erişimi tanımlar.
-   * Aynı anda gelen ikinci çağrı (manuel + otomatik bitiş) ödülü ikinci kez veremez: durum önce yerelde kilitlenir.
+   * Yerel sonuç ekranı sağlar; yalnızca doğrulanmış Edge Function sonuçları ödül kazanabilir.
    */
   const finalizeAttempt = async (timedOut: boolean): Promise<StoredAttemptMeta> => {
     const base = attempt as StoredAttemptMeta;
@@ -1000,13 +964,10 @@ export async function runDailyTriviaSupabaseEngine<T>(
       .sort((a, b) => a.i - b.i)
       .map((a) => {
         const ok = Boolean(fullSet[a.i]) && a.s === fullSet[a.i].correctIndex;
-        return { i: a.i, s: a.s, c: ok, x: ok ? XP_PER_CORRECT : 0 };
+        return { i: a.i, s: a.s, c: ok, x: 0 };
       });
     const correct = graded.filter((a) => a.c).length;
-    const xp = correct * XP_PER_CORRECT;
-    const isPerfect = correct === TOTAL_QUESTIONS;
     const nowIso = new Date().toISOString();
-    const unlimitedUntil = isPerfect ? new Date(Date.now() + GRAND_PRIZE_DURATION_MS).toISOString() : null;
 
     const completedAttempt: StoredAttemptMeta = {
       ...base,
@@ -1014,12 +975,12 @@ export async function runDailyTriviaSupabaseEngine<T>(
       answers: graded,
       answeredCount: graded.length,
       correctCount: correct,
-      xpEarned: xp,
-      xpCredited: xp === 0,
-      rewardTransactionId: xp > 0 ? `trivia:${base.id}` : null,
+      xpEarned: 0,
+      xpCredited: false,
+      rewardTransactionId: null,
       currentIndex: Math.min(TOTAL_QUESTIONS - 1, base.currentIndex),
-      grandPrizeAwarded: isPerfect,
-      unlimitedExpiresAt: unlimitedUntil,
+      grandPrizeAwarded: false,
+      unlimitedExpiresAt: null,
       leaveStartedAt: null,
       graceExpiresAt: null,
       timedOut,
@@ -1032,44 +993,8 @@ export async function runDailyTriviaSupabaseEngine<T>(
     writeLocalLeaveTs(userId, quizDate, null);
     writeLocalRunMirror(userId, quizDate, completedAttempt);
 
-    const compactDate = quizDate.replace(/-/g, '');
-    const xpEntries: PendingXpEntry[] = graded
-      .filter((a) => a.c && (a.x ?? 0) > 0)
-      .map((a) => ({
-        reason: `mission_trivia_${compactDate}_q${String(a.i + 1).padStart(2, '0')}`,
-        amount: XP_PER_CORRECT,
-      }));
-
     const metaPatch: Record<string, unknown> = { daily_trivia_state: completedAttempt };
-    let finalPointsTotal = currentUserPoints;
-    if (xpEntries.length > 0) {
-      const flushed = await flushTriviaXpEntries(xpEntries, currentUserPoints);
-      finalPointsTotal = flushed.totalPoints;
-      completedAttempt.xpCredited = flushed.remainingPending.length === 0;
-      if (flushed.remainingPending.length > 0) {
-        const existingReasons = new Set(remainingPendingXp.map((p) => p.reason));
-        metaPatch.daily_trivia_pending_xp = [
-          ...remainingPendingXp,
-          ...flushed.remainingPending.filter((p) => !existingReasons.has(p.reason)),
-        ];
-      }
-      metaPatch.daily_trivia_state = completedAttempt;
-      writeLocalRunMirror(userId, quizDate, completedAttempt);
-    }
-    currentUserPoints = finalPointsTotal;
-    basePointsCache.set(userId, finalPointsTotal);
-
-    if (isPerfect && unlimitedUntil) {
-      activeUnlimitedUntil = unlimitedUntil;
-      metaPatch.trivia_unlimited_until = unlimitedUntil;
-      metaPatch.trivia_perfect_wins = perfectWinsCount + 1;
-      void supabase
-        .from('profiles')
-        .update({ trivia_unlimited_until: unlimitedUntil } as Record<string, unknown>)
-        .eq('user_id', userId)
-        .then(() => {});
-    }
-
+    writeLocalRunMirror(userId, quizDate, completedAttempt);
     await persistMetaToServer(metaPatch);
     return completedAttempt;
   };

@@ -246,7 +246,15 @@ export const getCheckInCycleInfo = (state: StudyArenaState) => {
 
 export const claimDailyCheckIn = async (
   user: User,
-): Promise<{ ok: boolean; xp: number; dayInCycle: number; newStreak: number; totalPoints: number | null }> => {
+): Promise<{
+  ok: boolean;
+  alreadyClaimed: boolean;
+  awardFailed: boolean;
+  xp: number;
+  dayInCycle: number;
+  newStreak: number;
+  totalPoints: number | null;
+}> => {
   const today = todayKey();
   const state = loadArenaState(user);
   const info = getCheckInCycleInfo(state);
@@ -254,6 +262,8 @@ export const claimDailyCheckIn = async (
   if (info.claimedToday) {
     return {
       ok: false,
+      alreadyClaimed: true,
+      awardFailed: false,
       xp: 0,
       dayInCycle: info.completedInCycle,
       newStreak: info.activeStreak,
@@ -265,8 +275,19 @@ export const claimDailyCheckIn = async (
   const dayInCycle = ((newStreak - 1) % 7) + 1;
   const reward = SEVEN_DAY_REWARDS[dayInCycle - 1]?.xp ?? 10;
 
-  // Uses mission_ prefix (allowed by award_points RPC, 1..50 XP, 1x per day)
-  const totalPoints = await awardPoints(`mission_checkin_${today}`, reward);
+  const reason = `mission_checkin_${today}`;
+  const award = await awardPoints(reason, reward, reason);
+  if (!award || (award.awarded <= 0 && !award.alreadyAwarded)) {
+    return {
+      ok: false,
+      alreadyClaimed: false,
+      awardFailed: true,
+      xp: 0,
+      dayInCycle,
+      newStreak,
+      totalPoints: award?.points ?? null,
+    };
+  }
 
   const nextState: StudyArenaState = {
     ...state,
@@ -279,11 +300,13 @@ export const claimDailyCheckIn = async (
   window.dispatchEvent(new CustomEvent('econnotes:points-updated'));
 
   return {
-    ok: true,
-    xp: reward,
+    ok: award.awarded > 0,
+    alreadyClaimed: award.alreadyAwarded,
+    awardFailed: false,
+    xp: award.awarded,
     dayInCycle,
     newStreak,
-    totalPoints,
+    totalPoints: award.points,
   };
 };
 
@@ -293,20 +316,22 @@ export const recordDailyBlitzResult = async (
   total: number,
   bestCombo: number,
   answers: boolean[],
-): Promise<{ xpAwarded: number; alreadyClaimedToday: boolean; totalPoints: number | null }> => {
+): Promise<{
+  xpAwarded: number;
+  alreadyClaimedToday: boolean;
+  awardFailed: boolean;
+  totalPoints: number | null;
+}> => {
   const today = todayKey();
   const state = loadArenaState(user);
   const alreadyClaimedToday = state.dailyBlitzDate === today;
 
-  // Scale reward between 15 and 40 XP (guaranteed within server 1..50 cap)
+  // Scale reward between 15 and 45 XP.
   const xpAmount = Math.min(45, Math.max(15, 10 + score * 6 + (score === total ? 5 : 0)));
-  let totalPoints: number | null = null;
-  let xpAwarded = 0;
-
-  if (!alreadyClaimedToday) {
-    totalPoints = await awardPoints(`mission_blitz_${today}`, xpAmount);
-    xpAwarded = xpAmount;
-  }
+  const reason = `mission_blitz_${today}`;
+  const award = await awardPoints(reason, xpAmount, reason);
+  const xpAwarded = award?.awarded ?? 0;
+  const awardFailed = !award || (award.awarded <= 0 && !award.alreadyAwarded);
 
   const nextState: StudyArenaState = {
     ...state,
@@ -326,26 +351,34 @@ export const recordDailyBlitzResult = async (
     window.dispatchEvent(new CustomEvent('econnotes:points-updated'));
   }
 
-  return { xpAwarded, alreadyClaimedToday, totalPoints };
+  return {
+    xpAwarded,
+    alreadyClaimedToday: alreadyClaimedToday || Boolean(award?.alreadyAwarded),
+    awardFailed,
+    totalPoints: award?.points ?? null,
+  };
 };
 
 export const recordMatchClear = async (
   user: User,
   elapsedSeconds: number,
-): Promise<{ xpAwarded: number; isNewBest: boolean; totalPoints: number | null }> => {
+): Promise<{
+  xpAwarded: number;
+  isNewBest: boolean;
+  alreadyClaimedToday: boolean;
+  awardFailed: boolean;
+  totalPoints: number | null;
+}> => {
   const today = todayKey();
   const state = loadArenaState(user);
   const rounded = Math.max(1, Math.round(elapsedSeconds * 10) / 10);
   const isNewBest = state.bestMatchSeconds === null || rounded < state.bestMatchSeconds;
   const alreadyClaimedToday = state.dailyMatchDate === today;
 
-  let xpAwarded = 0;
-  let totalPoints: number | null = null;
-  if (!alreadyClaimedToday) {
-    const reward = 25;
-    totalPoints = await awardPoints(`mission_match_${today}`, reward);
-    xpAwarded = reward;
-  }
+  const reason = `mission_match_${today}`;
+  const award = await awardPoints(reason, 25, reason);
+  const xpAwarded = award?.awarded ?? 0;
+  const awardFailed = !award || (award.awarded <= 0 && !award.alreadyAwarded);
 
   const nextState: StudyArenaState = {
     ...state,
@@ -359,26 +392,32 @@ export const recordMatchClear = async (
     window.dispatchEvent(new CustomEvent('econnotes:points-updated'));
   }
 
-  return { xpAwarded, isNewBest, totalPoints };
+  return {
+    xpAwarded,
+    isNewBest,
+    alreadyClaimedToday: alreadyClaimedToday || Boolean(award?.alreadyAwarded),
+    awardFailed,
+    totalPoints: award?.points ?? null,
+  };
 };
 
 export const recordFocusSessionComplete = async (
   user: User,
   minutes: number,
-): Promise<{ xpAwarded: number; totalPoints: number | null }> => {
+): Promise<{
+  xpAwarded: number;
+  alreadyAwarded: boolean;
+  awardFailed: boolean;
+  totalPoints: number | null;
+}> => {
   const today = todayKey();
   const state = loadArenaState(user);
   const prevToday = state.focusDate === today ? state.focusMinutesToday : 0;
   const rewardKey = `mission_focus_${today}`;
-  const alreadyClaimedToday = state.dailyFocusRewardDate === today;
-
-  let xpAwarded = 0;
-  let totalPoints: number | null = null;
-  if (!alreadyClaimedToday && minutes >= 5) {
-    const reward = minutes >= 45 ? 35 : minutes >= 20 ? 30 : 20;
-    totalPoints = await awardPoints(rewardKey, reward);
-    xpAwarded = reward;
-  }
+  const reward = minutes >= 45 ? 35 : minutes >= 20 ? 30 : 20;
+  const award = minutes >= 5 ? await awardPoints(rewardKey, reward, rewardKey) : null;
+  const xpAwarded = award?.awarded ?? 0;
+  const awardFailed = minutes >= 5 && (!award || (award.awarded <= 0 && !award.alreadyAwarded));
 
   const nextState: StudyArenaState = {
     ...state,
@@ -386,7 +425,8 @@ export const recordFocusSessionComplete = async (
     focusMinutesToday: prevToday + minutes,
     totalFocusMinutes: state.totalFocusMinutes + minutes,
     totalFocusSessions: state.totalFocusSessions + 1,
-    dailyFocusRewardDate: xpAwarded > 0 ? today : state.dailyFocusRewardDate,
+    dailyFocusRewardDate:
+      xpAwarded > 0 || award?.alreadyAwarded ? today : state.dailyFocusRewardDate,
   };
 
   saveArenaState(user, nextState, true);
@@ -394,7 +434,12 @@ export const recordFocusSessionComplete = async (
     window.dispatchEvent(new CustomEvent('econnotes:points-updated'));
   }
 
-  return { xpAwarded, totalPoints };
+  return {
+    xpAwarded,
+    alreadyAwarded: Boolean(award?.alreadyAwarded),
+    awardFailed,
+    totalPoints: award?.points ?? null,
+  };
 };
 
 // ─── Crisp Procedural Web Audio Game Feedback (Zero network assets, instant tactile delight) ───

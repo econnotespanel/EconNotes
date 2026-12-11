@@ -12,7 +12,7 @@ import {
   resolveServerVerifiedWatermarkIdentity,
   type WatermarkIdentity,
 } from '@/lib/watermarkIdentity';
-import { signedNoteUrl } from '@/lib/storageUrl';
+import { requestNoteFileUrl } from '@/lib/storageUrl';
 import { useAuth } from '@/contexts/AuthContext';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { supabase, SUPABASE_PUBLISHABLE_KEY, SUPABASE_URL } from '@/integrations/supabase/client';
@@ -33,7 +33,6 @@ import { Plus, FileText, Download, Trash2, Edit, Share2, Eye, Search, SortAsc, S
 import {
   fetchNoteEngagementCounts,
   formatEngagementNumber,
-  recordNoteDownload,
   recordNoteView,
 } from '@/lib/noteEngagement';
 import { getBirthdayStatus, isBirthdayUnlimitedActive } from '@/lib/birthdayPerk';
@@ -315,11 +314,12 @@ const Notes = () => {
     if (isPreviewable(note.file_type, note.file_url, note.file_name)) {
       setPreviewLoadingId(note.id);
       try {
-        const [signed, serverIdentity] = await Promise.all([
-          signedNoteUrl(note.file_url),
+        const [signedResult, serverIdentity] = await Promise.all([
+          requestNoteFileUrl(note.id, 'preview'),
           resolveServerVerifiedWatermarkIdentity(profile),
         ]);
-        if (!signed) { toast.error('Dosya bağlantısı oluşturulamadı.'); return; }
+        const signed = signedResult.signedUrl;
+        if (!signed) { toast.error(signedResult.error || 'Dosya bağlantısı oluşturulamadı.'); return; }
 
         const activeIdentity: WatermarkIdentity = serverIdentity
           ? { ...serverIdentity, timestampLabel: formatWatermarkTimestamp(new Date()) }
@@ -419,17 +419,10 @@ const Notes = () => {
 
   const trackDownload = async (noteId: string) => {
     if (!user) return;
-    const updated = await recordNoteDownload(noteId, user.id);
-    if (updated) {
-      setViewCounts((prev) => ({ ...prev, [noteId]: updated.views }));
-      setDownloadCounts((prev) => ({ ...prev, [noteId]: updated.downloads }));
-    } else {
-      setDownloadCounts((prev) => ({ ...prev, [noteId]: (prev[noteId] || 0) + 1 }));
-      const refreshed = await fetchNoteEngagementCounts([noteId]);
-      if (refreshed[noteId]) {
-        setViewCounts((prev) => ({ ...prev, [noteId]: Math.max(prev[noteId] || 0, refreshed[noteId].views) }));
-        setDownloadCounts((prev) => ({ ...prev, [noteId]: Math.max(prev[noteId] || 0, refreshed[noteId].downloads) }));
-      }
+    const refreshed = await fetchNoteEngagementCounts([noteId]);
+    if (refreshed[noteId]) {
+      setViewCounts((prev) => ({ ...prev, [noteId]: Math.max(prev[noteId] || 0, refreshed[noteId].views) }));
+      setDownloadCounts((prev) => ({ ...prev, [noteId]: Math.max(prev[noteId] || 0, refreshed[noteId].downloads) }));
     }
     refreshQuota();
   };
@@ -460,12 +453,13 @@ const Notes = () => {
       // Suppress only OS save-dialog window.blur during authorized download (keeps SS shortcuts 100% active)
       markAuthorizedDownloadActive(6000);
 
-      const [signed, serverIdentity] = await Promise.all([
-        signedNoteUrl(note.file_url),
+      const [signedResult, serverIdentity] = await Promise.all([
+        requestNoteFileUrl(note.id, 'download'),
         resolveServerVerifiedWatermarkIdentity(profile),
       ]);
+      const signed = signedResult.signedUrl;
       if (!signed) {
-        toast.error('Dosya bağlantısı oluşturulamadı.');
+        toast.error(signedResult.error || 'Dosya bağlantısı oluşturulamadı.');
         return;
       }
 
@@ -629,7 +623,7 @@ const Notes = () => {
         }
         await logActivity(user!.id, profile?.full_name || '', user!.email || '', 'note_created', `"${form.title}" notu paylaşıldı`, 'note', insertedData?.id);
         const { awardPoints } = await import('@/hooks/usePoints');
-        await awardPoints('note_upload', 25);
+        await awardPoints('note_upload', 20, `note:${insertedData.id}`);
         void refreshProfile();
         void refreshUploadQuota();
         void refreshQuota();
@@ -1518,7 +1512,7 @@ const Notes = () => {
                       <>
                         {thumbnail ? (
                           <div className="relative h-44 w-full cursor-pointer overflow-hidden bg-muted" onClick={() => handlePreviewClick(note)}>
-                            <SignedImage source={thumbnail} alt={note.title} className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-[1.03]" />
+                            <SignedImage source={thumbnail} noteId={note.id} alt={note.title} className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-[1.03]" />
                             <div className="absolute inset-0 bg-gradient-to-t from-slate-950/85 via-slate-950/10 to-transparent" />
                             {previewLoadingId === note.id && (
                               <div className="absolute inset-0 z-20 flex flex-col items-center justify-center bg-slate-950/70 backdrop-blur-sm text-white">

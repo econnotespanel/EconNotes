@@ -70,10 +70,20 @@ const DailyMissions = () => {
 
   const claim = async (m: Progressed) => {
     setClaiming(m.key);
-    const res = await awardPoints(missionReason(m.key), m.reward);
+    const reason = missionReason(m.key);
+    const res = await awardPoints(reason, m.reward, reason);
     setClaiming(null);
-    if (res == null) { toast.error('Bonus alınamadı, tekrar deneyin.'); return; }
-    toast.success(`Görev tamamlandı. +${m.reward} bonus puan.`, { description: `Toplam puanın: ${res}` });
+    if (!res) { toast.error('Görev bonusu alınamadı, tekrar deneyin.'); return; }
+    if (res.alreadyAwarded) {
+      toast.info('Bu görevin bonusu bugün zaten alınmış.');
+      void load();
+      return;
+    }
+    if (res.awarded <= 0) {
+      toast.error('Günlük puan kazanım sınırına ulaştın; bonus verilmedi.');
+      return;
+    }
+    toast.success(`Görev tamamlandı. +${res.awarded} bonus puan.`, { description: `Toplam puanın: ${res.points}` });
     void load();
   };
 

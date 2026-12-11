@@ -2,8 +2,24 @@ import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react-swc";
 import path from "path";
 import { componentTagger } from "lovable-tagger";
+import type { Plugin } from "vite";
 
 // https://vitejs.dev/config/
+function omitExternalOnnxAsyncifyWasm(): Plugin {
+  return {
+    name: "omit-external-onnxruntime-asyncify-wasm",
+    generateBundle(_options, bundle) {
+      for (const [fileName, output] of Object.entries(bundle)) {
+        if (output.type !== "asset") continue;
+        const assetName = output.name ?? fileName.split("/").pop() ?? fileName;
+        if (/^ort-wasm-simd-threaded\.asyncify(?:-[^.]+)?\.wasm$/.test(assetName)) {
+          delete bundle[fileName];
+        }
+      }
+    },
+  };
+}
+
 export default defineConfig(({ mode }) => ({
   server: {
     host: "::",
@@ -12,9 +28,14 @@ export default defineConfig(({ mode }) => ({
       overlay: false,
     },
   },
-  plugins: [react(), mode === "development" && componentTagger()].filter(Boolean),
+  plugins: [
+    react(),
+    omitExternalOnnxAsyncifyWasm(),
+    mode === "development" && componentTagger(),
+  ].filter(Boolean),
   worker: {
     format: "es",
+    plugins: () => [omitExternalOnnxAsyncifyWasm()],
   },
   resolve: {
     alias: {

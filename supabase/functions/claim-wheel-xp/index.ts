@@ -27,18 +27,6 @@ const WHEEL_SEGMENTS: WheelSegmentDef[] = [
   { id: 'xp_500', type: 'xp', amount: 500, weight: 6 },
 ];
 
-function pickServerWeightedSegment(): WheelSegmentDef {
-  const buf = new Uint32Array(1);
-  crypto.getRandomValues(buf);
-  const roll = (buf[0] / 0x100000000) * 100;
-  let acc = 0;
-  for (const seg of WHEEL_SEGMENTS) {
-    acc += seg.weight;
-    if (roll < acc) return seg;
-  }
-  return WHEEL_SEGMENTS[WHEEL_SEGMENTS.length - 1];
-}
-
 function getIstanbulWheelInfo(now = new Date()): {
   dateStr: string;
   isMonday: boolean;
@@ -83,90 +71,6 @@ function getIstanbulWheelInfo(now = new Date()): {
     nextDayResetIso: nextDayUtc.toISOString(),
     nextMondayResetIso: nextMondayUtc.toISOString(),
   };
-}
-
-async function creditXpViaAtomicOrSafeFallback(
-  admin: ReturnType<typeof createClient>,
-  userId: string,
-  amount: number,
-  reason: string,
-  transactionId: string,
-  source: string,
-  sourceRef: string | null,
-  metadata: Record<string, unknown>,
-): Promise<{ points: number; awarded: number; alreadyCredited: boolean; error?: string }> {
-  // Primary path: single-transaction PostgreSQL credit_xp_atomic RPC
-  const { data: rpcData, error: rpcErr } = await admin.rpc('credit_xp_atomic', {
-    _user_id: userId,
-    _amount: amount,
-    _reason: reason,
-    _source: source,
-    _transaction_id: transactionId,
-    _source_ref: sourceRef,
-    _metadata: metadata,
-  });
-
-  if (!rpcErr && rpcData) {
-    const row = Array.isArray(rpcData) ? rpcData[0] : rpcData;
-    if (row && typeof row.points === 'number') {
-      return {
-        points: Number(row.points),
-        awarded: Number(row.awarded ?? 0),
-        alreadyCredited: Boolean(row.already_credited),
-      };
-    }
-  }
-
-  // Fallback ONLY if SQL migration hasn't been applied yet on the DB
-  const { data: existingEvent } = await admin
-    .from('point_events')
-    .select('id, amount')
-    .eq('user_id', userId)
-    .eq('reason', reason)
-    .limit(1)
-    .maybeSingle();
-
-  const { data: existingPointsRow } = await admin
-    .from('user_points')
-    .select('points')
-    .eq('user_id', userId)
-    .maybeSingle();
-
-  const currentPoints = Number((existingPointsRow as { points?: number } | null)?.points ?? 0);
-
-  if (existingEvent) {
-    return { points: currentPoints, awarded: 0, alreadyCredited: true };
-  }
-
-  const nextPoints = currentPoints + amount;
-  const nowIso = new Date().toISOString();
-
-  // Insert event first so duplicate reason check sees it immediately
-  const { error: evErr } = await admin
-    .from('point_events')
-    .insert({ user_id: userId, amount, reason });
-  if (evErr) {
-    return { points: currentPoints, awarded: 0, alreadyCredited: false, error: evErr.message };
-  }
-
-  if (existingPointsRow) {
-    const { error: updErr } = await admin
-      .from('user_points')
-      .update({ points: nextPoints, updated_at: nowIso })
-      .eq('user_id', userId);
-    if (updErr) {
-      return { points: currentPoints, awarded: 0, alreadyCredited: false, error: updErr.message };
-    }
-  } else {
-    const { error: insErr } = await admin
-      .from('user_points')
-      .insert({ user_id: userId, points: nextPoints, updated_at: nowIso });
-    if (insErr) {
-      return { points: currentPoints, awarded: 0, alreadyCredited: false, error: insErr.message };
-    }
-  }
-
-  return { points: nextPoints, awarded: amount, alreadyCredited: false };
 }
 
 Deno.serve(async (req) => {
@@ -322,118 +226,14 @@ Deno.serve(async (req) => {
         );
       }
 
-      // Server-authoritative fallback if spin_lucky_wheel migration is not yet deployed
-      const info = getIstanbulWheelInfo(new Date());
-      const { data: isAdminRaw } = await admin.rpc('is_admin', { _user_id: authUserId });
-      const isAdmin = Boolean(isAdminRaw);
-      if (!info.isMonday && !isAdmin) {
-        return json({ ok: false, error: 'Şans Çarkı yalnızca Pazartesi günleri çevrilebilir.' }, 403);
-      }
-
-      const reason = `monday_wheel:${info.dateStr}`;
-      const txId = `wheel:${authUserId}:${info.dateStr}`;
-
-      const [existingEvRes, profileRes] = await Promise.all([
-        admin.from('point_events').select('id, amount, created_at').eq('user_id', authUserId).eq('reason', reason).limit(1).maybeSingle(),
-        admin.from('profiles').select('wheel_bonus_quota, wheel_unlimited_until').eq('user_id', authUserId).maybeSingle(),
-      ]);
-      const prof = (profileRes.data || {}) as {
-        wheel_bonus_quota?: number | null;
-        wheel_unlimited_until?: string | null;
-      };
-
-      if (existingEvRes.data) {
-        const { data: ptsRow } = await admin.from('user_points').select('points').eq('user_id', authUserId).maybeSingle();
-        const curPts = Number((ptsRow as { points?: number } | null)?.points ?? 0);
-        const existingSeg =
-          WHEEL_SEGMENTS.find((s) => s.id === `xp_${existingEvRes.data?.amount}`) ?? WHEEL_SEGMENTS[1];
-        return json({
-          ok: true,
-          alreadySpun: true,
-          idempotentReplay: false,
-          serverNowIso: new Date().toISOString(),
-          dailyPeriod: info.dateStr,
-          nextResetAtIso: isAdmin ? info.nextDayResetIso : info.nextMondayResetIso,
-          newPointsTotal: curPts,
-          wheelBonusQuota: Math.max(0, Number(prof.wheel_bonus_quota || 0)),
-          wheelUnlimitedUntil:
-            prof.wheel_unlimited_until && Date.parse(prof.wheel_unlimited_until) > Date.now()
-              ? prof.wheel_unlimited_until
-              : null,
-          spin: {
-            id: `legacy-${info.dateStr}`,
-            transactionId: txId,
-            dailyPeriod: info.dateStr,
-            segmentId: existingSeg.id,
-            rewardType: existingSeg.type,
-            rewardAmount: existingSeg.amount,
-            xpAwarded: existingSeg.type === 'xp' ? existingSeg.amount : 0,
-            xpCredited: true,
-            pointsAfter: curPts,
-            quotaBonusAdded: existingSeg.type === 'extra_quota' ? existingSeg.amount : 0,
-            unlimitedExpiresAt: null,
-            createdAt: existingEvRes.data.created_at ?? new Date().toISOString(),
-          },
-        });
-      }
-
-      const chosen = pickServerWeightedSegment();
-      let newPointsTotal = 0;
-      let bonusQuota = Math.max(0, Number(prof.wheel_bonus_quota || 0));
-      let unlimitedUntilIso: string | null = null;
-
-      if (chosen.type === 'xp') {
-        const credit = await creditXpViaAtomicOrSafeFallback(
-          admin,
-          authUserId,
-          chosen.amount,
-          reason,
-          txId,
-          'lucky_wheel',
-          null,
-          { segment_id: chosen.id, daily_period: info.dateStr },
-        );
-        if (credit.error) {
-          return json({ ok: false, error: 'Ödül puanı işlenemedi.' }, 500);
-        }
-        newPointsTotal = credit.points;
-      } else {
-        const { data: ptsRow } = await admin.from('user_points').select('points').eq('user_id', authUserId).maybeSingle();
-        newPointsTotal = Number((ptsRow as { points?: number } | null)?.points ?? 0);
-        if (chosen.type === 'extra_quota') {
-          bonusQuota += chosen.amount;
-          await admin.from('profiles').update({ wheel_bonus_quota: bonusQuota }).eq('user_id', authUserId);
-        } else if (chosen.type === 'unlimited_day') {
-          unlimitedUntilIso = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
-          await admin.from('profiles').update({ wheel_unlimited_until: unlimitedUntilIso }).eq('user_id', authUserId);
-        }
-      }
-
-      return json({
-        ok: true,
-        alreadySpun: false,
-        idempotentReplay: false,
-        serverNowIso: new Date().toISOString(),
-        dailyPeriod: info.dateStr,
-        nextResetAtIso: isAdmin ? info.nextDayResetIso : info.nextMondayResetIso,
-        newPointsTotal,
-        wheelBonusQuota: bonusQuota,
-        wheelUnlimitedUntil: unlimitedUntilIso,
-        spin: {
-          id: crypto.randomUUID(),
-          transactionId: txId,
-          dailyPeriod: info.dateStr,
-          segmentId: chosen.id,
-          rewardType: chosen.type,
-          rewardAmount: chosen.amount,
-          xpAwarded: chosen.type === 'xp' ? chosen.amount : 0,
-          xpCredited: chosen.type === 'xp',
-          pointsAfter: newPointsTotal,
-          quotaBonusAdded: chosen.type === 'extra_quota' ? chosen.amount : 0,
-          unlimitedExpiresAt: unlimitedUntilIso,
-          createdAt: new Date().toISOString(),
+      return json(
+        {
+          ok: false,
+          error: 'Çark ödülü atomik sunucu işlemiyle doğrulanamadı; ödül verilmedi.',
+          code: 'ATOMIC_SPIN_UNAVAILABLE',
         },
-      });
+        503,
+      );
     }
 
     // ==================== ACTION: RECONCILE (Server-Authoritative Tables Only) ====================
@@ -442,10 +242,29 @@ Deno.serve(async (req) => {
         _apply: true,
         _only_user_id: authUserId,
       });
-      const { data: ptsRow } = await admin.from('user_points').select('points').eq('user_id', authUserId).maybeSingle();
-      const totalReconciled = !recErr && recRes && typeof recRes === 'object'
-        ? Number((recRes as { total_xp_reconciled?: number }).total_xp_reconciled || 0)
-        : 0;
+      if (recErr) {
+        console.error('claim-wheel-xp reconciliation RPC error:', {
+          code: recErr.code ?? null,
+          message: recErr.message ?? 'unknown',
+        });
+        return json({ ok: false, error: 'Ödül kayıtları sunucuda uzlaştırılamadı.' }, 503);
+      }
+      const { data: ptsRow, error: pointsErr } = await admin
+        .from('user_points')
+        .select('points')
+        .eq('user_id', authUserId)
+        .maybeSingle();
+      if (pointsErr) {
+        console.error('claim-wheel-xp points query error:', {
+          code: pointsErr.code ?? null,
+          message: pointsErr.message ?? 'unknown',
+        });
+        return json({ ok: false, error: 'Puan bakiyesi sunucuda doğrulanamadı.' }, 503);
+      }
+      const totalReconciled =
+        recRes && typeof recRes === 'object'
+          ? Number((recRes as { total_xp_reconciled?: number }).total_xp_reconciled || 0)
+          : 0;
       return json({
         ok: true,
         creditedXp: totalReconciled,

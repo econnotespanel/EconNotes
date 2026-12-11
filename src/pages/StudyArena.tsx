@@ -274,6 +274,8 @@ const StudyArena = () => {
           toast.success(`Günün Düellosu tamamlandı! +${res.xpAwarded} XP kazandın 🎉`, {
             description: `Skor: ${score}/${quizQuestions.length} • En iyi kombo: ${bestCombo}x`,
           });
+        } else if (res.awardFailed) {
+          toast.error('Düello sonucu bu cihazda tamamlandı; sunucu doğrulaması olmadığı için XP verilmedi.');
         }
         refreshArena();
       }
@@ -378,6 +380,8 @@ const StudyArena = () => {
                 toast.success(`Kavram Eşleştirme tamamlandı! +${res.xpAwarded} XP 🧩`, {
                   description: `Süre: ${finalSec.toFixed(1)} sn${res.isNewBest ? ' • Yeni kişisel rekor!' : ''}`,
                 });
+              } else if (res.awardFailed) {
+                toast.error('Eşleştirme sonucu bu cihazda tamamlandı; sunucu doğrulaması olmadığı için XP verilmedi.');
               } else if (res.isNewBest) {
                 toast.success(`Yeni kişisel rekor: ${finalSec.toFixed(1)} sn! ⚡`);
               }
@@ -476,6 +480,11 @@ const StudyArena = () => {
             : `${res.dayInCycle}. Gün Ödülü Alındı! +${res.xp} XP 🔥`,
         );
         refreshArena();
+      } else if (res.alreadyClaimed) {
+        toast.info('Bugünün seri ödülü daha önce alınmış.');
+        refreshArena();
+      } else if (res.awardFailed) {
+        toast.error('Seri ödülü sunucu tarafından doğrulanamadı; puan eklenmedi.');
       }
     } finally {
       setClaimingCheckIn(false);

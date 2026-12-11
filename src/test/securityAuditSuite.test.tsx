@@ -372,10 +372,35 @@ describe('EconNotes Comprehensive Security Audit Verification Suite', () => {
       expect(sql).toContain('s.xp_awarded');
       expect(sql).toContain('a.quiz_date');
       expect(sql).toContain("COALESCE(current_setting('app.trusted_profile_mutation', true), '') = 'true'");
-      expect(sql).toContain('CREATE OR REPLACE FUNCTION public.award_points(_reason TEXT, _amount INTEGER)\nRETURNS INTEGER');
+      expect(sql).toMatch(/CREATE OR REPLACE FUNCTION public\.award_points\(_reason TEXT, _amount INTEGER\)\s+RETURNS INTEGER/);
       expect(sql).toContain('allowed_downloads INTEGER');
       expect(sql).toContain('can_download BOOLEAN');
       expect(sql).toContain('rank INTEGER');
+    });
+
+    it('validates the explicit mission and Study Arena reward RPC migration', () => {
+      const rewardSql = readProjectFile(
+        'supabase/migrations/20261211230000_align_gamification_reward_reasons.sql',
+      );
+      expect(rewardSql).toContain('CREATE OR REPLACE FUNCTION public.claim_gamification_reward');
+      expect(rewardSql).toContain("v_reason = 'mission:points_60:' || v_today_key");
+      expect(rewardSql).toContain("v_reason = 'mission_blitz_' || v_today_key");
+      expect(rewardSql).toContain('public.credit_xp_atomic(');
+      expect(rewardSql).not.toMatch(/LIKE\s+'mission_%'/i);
+      expect(rewardSql).not.toMatch(/LIKE\s+'mission:%'/i);
+
+      const integritySql = readProjectFile(
+        'supabase/migrations/20261211233000_gamification_reward_integrity.sql',
+      );
+      expect(integritySql).toContain('CREATE OR REPLACE FUNCTION public.claim_gamification_reward_v2');
+      expect(integritySql).toContain("left(v_reason, 15) = 'mission_trivia_'");
+      expect(integritySql).toContain('v_max_per_day := 3;');
+      expect(integritySql).toContain('public.daily_activity_points_total(v_uid, v_today)');
+      expect(integritySql).toContain('pg_advisory_xact_lock');
+      expect(integritySql).toContain('xp_transactions xt');
+      expect(integritySql).toContain("IF v_uid IS NULL THEN");
+      expect(integritySql).not.toMatch(/LIKE\s+'mission_%'/i);
+      expect(integritySql).not.toMatch(/LIKE\s+'mission:%'/i);
     });
   });
 
@@ -393,6 +418,54 @@ describe('EconNotes Comprehensive Security Audit Verification Suite', () => {
       expect(useSiteIdx).toBeGreaterThan(-1);
       expect(firstConditionalReturn).toBeGreaterThan(-1);
       expect(useSiteIdx).toBeLessThan(firstConditionalReturn);
+    });
+  });
+
+  describe('5. Atomic rewards and server-authorized note delivery', () => {
+    it('fails closed instead of crediting wheel or trivia rewards through non-atomic fallbacks', () => {
+      const wheel = readProjectFile('supabase/functions/claim-wheel-xp/index.ts');
+      expect(wheel).toContain("admin.rpc('spin_lucky_wheel'");
+      expect(wheel).toContain('ATOMIC_SPIN_UNAVAILABLE');
+      expect(wheel).toContain('if (recErr)');
+      expect(wheel).toContain('Ödül kayıtları sunucuda uzlaştırılamadı.');
+      expect(wheel).not.toContain(".from('point_events').insert");
+      expect(wheel).not.toContain(".from('user_points').update");
+
+      const trivia = readProjectFile('supabase/functions/daily-trivia/index.ts');
+      expect(trivia).toContain("admin.rpc('trivia_finalize_attempt'");
+      expect(trivia).toContain("admin.rpc('trivia_cancel_attempt'");
+      expect(trivia).toContain('atomik sunucu işlemiyle doğrulanamadı');
+      expect(trivia).not.toContain(".from('point_events').insert");
+      expect(trivia).not.toContain(".from('user_points').update");
+
+      const triviaFallback = readProjectFile('src/lib/dailyTriviaFallbackEngine.ts');
+      expect(triviaFallback).not.toContain(".rpc('award_points'");
+      expect(triviaFallback).toContain('creditedXp: 0');
+    });
+
+    it('claims note quota atomically only after signing and removes direct visible-note Storage access', () => {
+      const download = readProjectFile('supabase/functions/download-note/index.ts');
+      expect(download.indexOf('.createSignedUrl(')).toBeLessThan(
+        download.indexOf("admin.rpc('claim_note_download_quota'"),
+      );
+      expect(download).toContain("mode === 'preview'");
+      expect(download).toContain("mode === 'download'");
+      expect(download).toContain('!isAdmin && !isOwner');
+
+      const migration = readProjectFile(
+        'supabase/migrations/20261212090000_atomic_note_download_quota.sql',
+      );
+      expect(migration).toContain('pg_advisory_xact_lock');
+      expect(migration).toContain('ON CONFLICT (note_id, user_id) DO NOTHING');
+      expect(migration).toContain("v_role <> 'service_role'");
+      expect(migration).toContain("(storage.foldername(name))[1] = 'announcements'");
+      expect(migration).toContain("(storage.foldername(name))[1] = 'messages'");
+      expect(migration).not.toContain('public.notes AS note');
+
+      const notesPage = readProjectFile('src/pages/Notes.tsx');
+      expect(notesPage).toContain("requestNoteFileUrl(note.id, 'download')");
+      expect(notesPage).toContain("requestNoteFileUrl(note.id, 'preview')");
+      expect(notesPage).not.toContain('signedNoteUrl(');
     });
   });
 });

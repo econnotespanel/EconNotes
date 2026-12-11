@@ -33,6 +33,11 @@ export type WorkerOutboundMessage =
   | { event: 'result'; id: string; result: unknown }
   | { event: 'error'; id: string; message: string };
 
+const ONNX_WASM_PATHS = {
+  mjs: 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.31.0-dev.20260914-8d85527a0/dist/ort-wasm-simd-threaded.asyncify.mjs',
+  wasm: 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.31.0-dev.20260914-8d85527a0/dist/ort-wasm-simd-threaded.asyncify.wasm',
+};
+
 interface WebLlmEngineLike {
   chat: {
     completions: {
@@ -144,6 +149,7 @@ async function handleLoadEmbedder(modelId = 'Xenova/multilingual-e5-small') {
   const transformers = await import('@huggingface/transformers');
   if (transformers.env) {
     transformers.env.allowLocalModels = false;
+    transformers.env.backends.onnx.wasm.wasmPaths = ONNX_WASM_PATHS as unknown as typeof transformers.env.backends.onnx.wasm.wasmPaths;
   }
 
   const hasWebGpu = typeof navigator !== 'undefined' && 'gpu' in navigator;
