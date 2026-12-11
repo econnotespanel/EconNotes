@@ -71,6 +71,13 @@
       "when": 1797028123868,
       "tag": "0009_atomic_note_download_quota",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1797028367948,
+      "tag": "0010_fix_download_quota_service_role_check",
+      "breakpoints": true
     }
   ]
 }
