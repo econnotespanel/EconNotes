@@ -78,6 +78,13 @@
       "when": 1797028367948,
       "tag": "0010_fix_download_quota_service_role_check",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1797029137646,
+      "tag": "0011_restrict_direct_note_file_reads",
+      "breakpoints": true
     }
   ]
 }
