@@ -149,7 +149,7 @@ async function handleLoadEmbedder(modelId = 'Xenova/multilingual-e5-small') {
   const transformers = await import('@huggingface/transformers');
   if (transformers.env) {
     transformers.env.allowLocalModels = false;
-    transformers.env.backends.onnx.wasm.wasmPaths = ONNX_WASM_PATHS;
+    transformers.env.backends.onnx.wasm.wasmPaths = ONNX_WASM_PATHS as unknown as typeof transformers.env.backends.onnx.wasm.wasmPaths;
   }
 
   const hasWebGpu = typeof navigator !== 'undefined' && 'gpu' in navigator;

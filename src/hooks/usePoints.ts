@@ -107,7 +107,7 @@ export const awardPoints = async (
   requestId: string,
 ): Promise<AwardPointsResult | null> => {
   try {
-    const { data, error } = await supabase.rpc('claim_gamification_reward_v2', {
+    const { data, error } = await (supabase.rpc as unknown as (fn: string, args: Record<string, unknown>) => Promise<{ data: any; error: any }>)('claim_gamification_reward_v2', {
       _reason: reason,
       _amount: amount,
       _request_id: requestId,
