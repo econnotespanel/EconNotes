@@ -1162,22 +1162,6 @@ export type Database = {
         Args: { _amount: number; _reason: string }
         Returns: number
       }
-      claim_gamification_reward: {
-        Args: { _amount: number; _reason: string }
-        Returns: {
-          already_awarded: boolean
-          awarded: number
-          points: number
-        }[]
-      }
-      claim_gamification_reward_v2: {
-        Args: { _amount: number; _reason: string; _request_id: string }
-        Returns: {
-          already_awarded: boolean
-          awarded: number
-          points: number
-        }[]
-      }
       get_download_quota: {
         Args: { _user_id: string }
         Returns: {
