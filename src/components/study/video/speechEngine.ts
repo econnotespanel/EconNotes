@@ -33,7 +33,11 @@ export interface VoiceOption {
   lengthScale?: number;
 }
 
+export const WARM_NARRATOR = 'studio:warm';
+
 export interface SpeakerVoiceAssignment {
+  narration?: 'warm' | 'manual';
+  localOnly?: boolean;
   engine: 'vits-neural' | 'browser';
   voice: SpeechSynthesisVoice | null;
   vitsVoiceId?: VitsTurkishVoiceId;
@@ -418,6 +422,7 @@ export function selectVoicesForSpeakers(
   options: VoiceOption[],
   preferredDenizId?: string,
   preferredBarisId?: string,
+  localOnly = false,
 ): Record<Speaker, SpeakerVoiceAssignment> {
   const pool = options.length > 0 ? options : discoverTurkishVoices();
 
@@ -468,10 +473,18 @@ export function selectVoicesForSpeakers(
         quality: 'neural',
       };
 
-  return {
-    Deniz: withSpeakerTone(denizAssign, 'Deniz'),
-    Barış: withSpeakerTone(barisAssign, 'Barış'),
-  };
+  const Deniz = withSpeakerTone(denizAssign, 'Deniz');
+  if (preferredDenizId === WARM_NARRATOR) {
+    const female = pool.find(v => v.gender === 'female' && v.engine === 'browser' &&
+      v.voice && (!localOnly || v.voice.localService));
+    return {
+      Deniz: { engine: 'browser', narration: 'warm', localOnly, voice: female?.voice || null,
+        pitch: 1.03, baseRate: 0.98, label: 'Deniz · Sıcak anlatım', quality: female?.quality || 'neural' },
+      Barış: { ...withSpeakerTone(barisAssign, 'Barış'), localOnly },
+    };
+  }
+  if (manualDeniz) Deniz.narration = 'manual';
+  return { Deniz: { ...Deniz, localOnly }, Barış: { ...withSpeakerTone(barisAssign, 'Barış'), localOnly } };
 }
 
 /**
@@ -547,6 +560,7 @@ export function buildSceneSpeakerTurns(
 // ---------------------------------------------------------------- Bulut Gateway Neural TTS Önbelleği
 const cloudAudioBlobCache = new Map<string, string>();
 const cloudInflight = new Map<string, Promise<string | null>>();
+let warmRetryAt = 0;
 let cloudTtsFailures = 0;
 let cloudTtsState: 'unknown' | 'available' | 'unavailable' = 'unknown';
 
@@ -560,9 +574,9 @@ function base64ToBlobUrl(b64: string, mimeType: string): string {
   return URL.createObjectURL(blob);
 }
 
-async function fetchStudioNeuralTts(spokenText: string, speaker: Speaker): Promise<string | null> {
-  if (cloudTtsState === 'unavailable') return null;
-  const cacheKey = `${speaker}::${spokenText}`;
+async function fetchStudioNeuralTts(spokenText: string, speaker: Speaker, warm = false): Promise<string | null> {
+  if (cloudTtsState === 'unavailable' || (warm && Date.now() < warmRetryAt)) return null;
+  const cacheKey = `${warm ? "warm" : "classic"}::${speaker}::${spokenText}`;
   const cached = cloudAudioBlobCache.get(cacheKey);
   if (cached) return cached;
 
@@ -572,9 +586,14 @@ async function fetchStudioNeuralTts(spokenText: string, speaker: Speaker): Promi
   const promise = (async () => {
     try {
       const { data, error } = await supabase.functions.invoke('study-coach', {
-        body: { mode: 'tts', text: spokenText, speaker },
+        body: { mode: 'tts', text: spokenText, speaker, narration: warm ? 'warm' : undefined },
       });
 
+      // A previous study-coach can return a male default for an unknown option.
+      if (warm && data?.audioBase64 && data.narration !== 'warm') {
+        warmRetryAt = Date.now() + 5 * 60_000;
+        return null;
+      }
       if (error || !data || data.fallback || typeof data.audioBase64 !== 'string') {
         // Sunucu açıkça fallback döndürdüyse doğrudan yerel 22.05kHz VITS Neural motoruna kilitlen
         // Tek bir hata yüzünden kalıcı olarak robotik sese düşme; art arda 4 hatadan sonra bırak.
@@ -609,8 +628,8 @@ async function synthesizeTurnAudio(
   const assign = assignments[turn.speaker] || assignments.Deniz;
   const joinedSpoken = turn.spokenSentences.join(' ');
 
-  if (preferCloudNeural && turn.speaker === 'Deniz' && cloudTtsState !== 'unavailable') {
-    const cloudUrl = await fetchStudioNeuralTts(joinedSpoken, turn.speaker);
+  if (preferCloudNeural && !assign.localOnly && assign.narration !== 'manual' && turn.speaker === 'Deniz' && cloudTtsState !== 'unavailable') {
+    const cloudUrl = await fetchStudioNeuralTts(joinedSpoken, turn.speaker, assign.narration === 'warm');
     if (cloudUrl) {
       return {
         blobUrl: cloudUrl,
@@ -689,6 +708,7 @@ export async function previewSpeakerVoice(
   assignment: SpeakerVoiceAssignment,
   speaker: Speaker,
   volume = 1.0,
+  allowCloud = true,
 ): Promise<void> {
   if (typeof window === 'undefined') return;
   if (activePreviewAudio) {
@@ -703,9 +723,23 @@ export async function previewSpeakerVoice(
   window.speechSynthesis?.cancel();
 
   const sampleText =
-    speaker === 'Deniz'
+    assignment.narration === 'warm'
+      ? 'Merhaba! Hazırsan birlikte başlayalım. Önce ana fikri bulalım, sonra şemadaki bağlantıları adım adım çözelim.'
+      : speaker === 'Deniz'
       ? 'Merhaba arkadaşlar, bugün konumuzun temel kavramlarını ve sınavda öne çıkan noktalarını akıcı biçimde inceleyeceğiz.'
       : 'Hocam, bu mekanizmanın pratikteki etkisini somut bir vaka senaryosu üzerinden birlikte karşılaştırabilir miyiz?';
+
+  if (assignment.narration === 'warm') {
+    const url = allowCloud && !assignment.localOnly && await fetchStudioNeuralTts(sampleText, speaker, true);
+    if (url) {
+      const audio = new Audio(url);
+      activePreviewAudio = audio;
+      audio.volume = volume;
+      await audio.play();
+      return;
+    }
+    if (!assignment.voice) throw new Error('Bu cihazda Türkçe kadın sesi bulunamadı. Başka bir ses seçebilirsin.');
+  }
 
   if (assignment.engine === 'vits-neural' && assignment.vitsVoiceId) {
     const clip = await synthesizeVitsTurkishTurn(
@@ -741,6 +775,7 @@ export interface PlaySceneSpeechOptions {
   muted: boolean;
   preferCloudNeural?: boolean;
   startSentenceIndex?: number;
+  onVoiceUnavailable?: () => void;
   onSpeakerChange?: (speaker: Speaker) => void;
   onBoundaryProgress: (sentenceIndex: number, charInSentence: number, boundaryHit: boolean) => void;
   onAudioEnergy?: (mouthOpen: number, viseme: Viseme) => void;
@@ -1085,6 +1120,7 @@ export function playSceneConversationally(opts: PlaySceneSpeechOptions): () => v
   const speakTurnViaBrowserFallback = async (turn: SpeakerTurn, tIdx: number) => {
     if (cancelled) return;
     if (!synth) {
+      opts.onVoiceUnavailable?.();
       readSilently(turn, tIdx);
       return;
     }
@@ -1094,8 +1130,15 @@ export function playSceneConversationally(opts: PlaySceneSpeechOptions): () => v
     const assignment = assignments[turn.speaker] || assignments.Deniz;
     let chosenVoice = assignment.voice;
     if (!chosenVoice) {
-      const fresh = discoverTurkishVoices().find(v => v.engine === 'browser');
+      const fresh = discoverTurkishVoices().find(v => v.engine === 'browser'
+        && (!assignment.localOnly || v.voice?.localService)
+        && (assignment.narration !== 'warm' || v.gender === 'female'));
       chosenVoice = fresh?.voice || null;
+      if (!chosenVoice && (assignment.narration === 'warm' || assignment.localOnly)) {
+        opts.onVoiceUnavailable?.();
+        readSilently(turn, tIdx);
+        return;
+      }
     }
 
     const joinedSpoken = turn.spokenSentences.join(' ');

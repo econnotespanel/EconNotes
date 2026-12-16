@@ -395,6 +395,9 @@ export async function routedGenerateMaterial(
   if (settings.materialType === 'video' && settings.guide) {
     const localOnly = settings.guide.localOnly || snap.prefs.routingPolicy === 'local_privacy';
     if (bundle.audio && localOnly) throw new Error('Yerel mod için ses kaydının metnini ekle.');
+    if (settings.guide.request && (bundle.audio || needsVisualAnalysis(bundle.sources))) {
+      throw new Error('Yazılı isteğe göre video hazırlamak için okunabilir ders metni gerekiyor. Metni yapıştır veya görsel analiz için Video aracını kullan.');
+    }
     if (!bundle.audio && (localOnly || !needsVisualAnalysis(bundle.sources))) {
       const { runMultiStageAcademicSummaryPipeline } = await import('../studySummaryPipeline');
       const { lessonFromGuide } = await import('../studyLesson');
@@ -403,7 +406,7 @@ export async function routedGenerateMaterial(
         settings: { ...settings, guide: { ...settings.guide, localOnly } },
         onProgress: update => onProgress?.(Math.max(10, update.progressPct), update.detailMessage),
       });
-      const content = lessonFromGuide(result.content, settings.videoScenarioPlan, bundle.title, localOnly);
+      const content = lessonFromGuide(result.content, settings.videoScenarioPlan, bundle.title, localOnly, settings.guide.request);
       onProgress?.(97, 'Anlatım, bölüm işaretleri ve altyazılar hazır.');
       return { model: result.model, sourceMode: result.sourceMode, content };
     }

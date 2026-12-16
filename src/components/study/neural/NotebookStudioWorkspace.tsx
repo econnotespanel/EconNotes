@@ -169,6 +169,7 @@ interface NotebookStudioWorkspaceProps {
   }) => Promise<void> | void;
   onPinMessage: (msg: NotebookChatMessage) => void;
   onClearChat: () => void;
+  onStudyRequest?: (request: import('@/types/study').StudyRequest) => void;
   onGenerateType: (type: MaterialType) => void;
   onOpenPlanner: () => void;
   onOpenExamSim: () => void;
@@ -224,6 +225,7 @@ export function NotebookStudioWorkspace({
   onPinMessage,
   onClearChat,
   onGenerateType,
+  onStudyRequest,
   onOpenPlanner,
   onOpenExamSim,
   onOpenMaterial,
@@ -393,6 +395,12 @@ export function NotebookStudioWorkspace({
       return true;
     });
   }, [notebookMaterials, activeMaterials]);
+
+  const lastSourceCount = useRef(activeSources.length);
+  useEffect(() => {
+    if (activeSources.length > lastSourceCount.current) setMobilePanel('chat');
+    lastSourceCount.current = activeSources.length;
+  }, [activeSources.length]);
 
   const activeSourceCount = activeSources.length + activeMaterials.length;
 
@@ -794,6 +802,7 @@ export function NotebookStudioWorkspace({
             onClearChat={onClearChat}
             onOpenAddSource={openAddSource}
             onOpenMaterial={onOpenMaterial}
+            onStudyRequest={onStudyRequest}
             onGenerateType={onGenerateType}
             onRequestCourseConfirm={openConfirmForUnconfirmed}
           />

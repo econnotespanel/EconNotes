@@ -38,7 +38,8 @@ export async function composeStudyGuide(opts: Options, plan: AnalyzedDocumentPla
   const video = settings.materialType === 'video';
   const depth = settings.summaryDepth;
   const preference = settings.guide!;
-  const { topics: raw, warnings } = buildGuideTopics(bundle.sources, depth, video);
+  const request = preference.request;
+  const { topics: raw, warnings } = buildGuideTopics(bundle.sources, depth, video, request);
   if (!raw.length) throw new Error('Okunabilir içerik bulunamadı. Metin katmanlı dosya yükle veya notu metin olarak yapıştır.');
   const topics = orderChapters(raw, video ? settings.videoScenarioPlan?.chapters : undefined);
   const groups = batches(topics);
@@ -65,34 +66,41 @@ export async function composeStudyGuide(opts: Options, plan: AnalyzedDocumentPla
     }
     progress(6, 'writing_sections', 36 + Math.round(i * 36 / groups.length),
       (video ? 'Anlatım' : 'Özet') + ' hazırlanıyor · ' + (i + 1) + '/' + groups.length);
-    const max = depth === 'short' ? 40 : depth === 'standard' ? 95 : 180;
+    const max = depth === 'short' ? 40 : depth === 'standard' ? 95 : 320;
     const res = preference.localOnly || failures >= 2 ? null : await analyze({
       materialType: 'summary', stage: 'analyze_chunk', course: bundle.course, noteTitle: bundle.title,
       summaryDepth: depth, pedagogicalStyle: settings.pedagogicalStyle, deepResearch: false,
       examMode: settings.examMode, minWordsPerSection: 10, maxWordsPerSection: max,
       targetSectionRange: String(group.length), fullOutlineHint: group.map(t => t.title),
       chunkMeta: { index: i, total: groups.length, pageRangeLabel: group.map(t => t.ref).join(' / ') },
+      disciplineGuidance: 'Her başlık altında cümleler K1, K2 gibi etiketlidir. Öğrencinin çalışma amacına uygun temel bilgileri seç. Her bölümün takeaways dizisinde en önemli cümlelerin sadece etiketlerini önem sırasına göre ver. Başlıklar arasında etiket taşıma.',
       customPrompt: [
-        'Başlık başına sırasıyla tek bölüm yaz. Türkçe tam cümlelerle önce tanımı, sonra ilişkiyi ve varsa istisnayı açıkla.',
-        'Bölümlerdeki bilgilere sadık kal. Sayı, birim, işaret ve formülleri aynen aktar. Giriş, sohbet, tekrar, sınav tahmini ve dış örnek ekleme.',
-        video ? 'Sesli okunacak kısa cümleler kullan. ' + style : '',
-        focus ? 'Tekrar biçimleri: ' + focus : '', settings.examFocus, settings.customPrompt,
+        settings.customPrompt || 'Kaynaktaki tanımı, koşulu, gerekçeyi, örneği ve istisnayı varsa koru.',
+        video ? 'Sesli okumaya uygun cümleler. ' + style : '',
+        focus ? 'Soru türleri: ' + focus : '', settings.examFocus,
         ...(settings.videoScenarioPlan?.learningObjectives || []),
-      ].filter(Boolean).join(' ').slice(0, 1400),
-      noteContext: group.map((t, j) => ['# ' + (j + 1) + ' ' + t.title, t.focus && 'Odak: ' + t.focus, ...t.evidence].filter(Boolean).join('\n')).join('\n\n'),
+      ].filter(Boolean).join(' ').slice(0, 500),
+      noteContext: group.map((t, j) => ['# ' + (j + 1) + ' ' + t.title, t.focus && 'Odak: ' + t.focus, ...t.evidence.map((line, i) => '[K' + (i + 1) + '] ' + line)].filter(Boolean).join('\n')).join('\n\n'),
     });
     signal?.throwIfAborted();
     const candidates = res?.sourceMode === 'ai' && Array.isArray(res.content.sections) ? res.content.sections : [];
     failures = candidates.length ? 0 : failures + 1;
     const items = group.map((topic, j) => {
       const candidate = candidates.find(c => c?.heading === topic.title) || candidates[j];
-      return composeSection(topic, depth, typeof candidate?.content === 'string' ? candidate.content : '');
+      // The model selects evidence. Only original passages can reach notes, questions and narration.
+      const refs: unknown[] = Array.isArray(candidate?.takeaways) ? candidate.takeaways : [];
+      const facts = refs.flatMap(key => {
+        const id = typeof key === 'string' && key.trim().match(/^\[?K([1-9]\d?)\]?$/);
+        return id && topic.evidence[Number(id[1]) - 1] ? [topic.evidence[Number(id[1]) - 1]] : [];
+      });
+      const exact = typeof candidate?.content === 'string' ? candidate.content : '';
+      return composeSection(topic, depth, [...facts, exact].join('\n'));
     });
     const assisted = items.filter(item => item.usedModel).length;
     if (assisted && res) model = res.model;
     const cp: SummaryChunkCheckpoint = {
       chunkIndex: i, totalChunks: groups.length, status: 'completed', headingHints: group.map(t => t.title),
-      sections: items.map(item => item.section), keyPoints: [], keyTerms: [], teacherEmphasis: [],
+      sections: items.map(item => item.section), keyPoints: items.map(item => item.highlight), keyTerms: [], teacherEmphasis: [],
       memorize: [], interpret: [], studyChecklist: [], attemptCount: res ? 1 : 0, updatedAt: new Date().toISOString(),
       guideAssisted: assisted, guideModel: assisted ? model : undefined,
     };
@@ -107,15 +115,24 @@ export async function composeStudyGuide(opts: Options, plan: AnalyzedDocumentPla
   const analyzedAt = new Date().toISOString();
   const notices = Array.from(new Set([...plan.profile.warnings, ...warnings]));
   if (sourceMode === 'fallback') notices.push('Bazı bölümler doğrudan kaynak cümlelerinden derlendi.');
-  const first = sections.map(s => guideSentences(s.content)[0] || s.heading);
-  const highlights = [...new Set([first[0], first[Math.floor(first.length / 2)], first[first.length - 1]])];
+  // Preserve the source order in the full notes, but feature the passages selected
+  // for this student's goal in the overview. Revalidate resumed checkpoints.
+  const first = checkpoints.flatMap(cp => cp.sections.map((section, i) => {
+    const lines = guideSentences(section.content);
+    return lines.includes(cp.keyPoints[i]) ? cp.keyPoints[i] : lines[0] || section.heading;
+  }));
+  const highlights = [...new Set(first.length <= 8 ? first : Array.from({ length: 8 },
+    (_, i) => first[Math.round(i * (first.length - 1) / 7)]))];
   const terms = sections.flatMap((s, i) => {
     const definition = guideSentences(s.content).find(t => /denir|tanımlan|ifade eder|gösterir|(?:[dt][ıiuü]r)[. ]/iu.test(t));
     return definition && s.heading.length <= 55 && !definition.startsWith(s.heading + ' (')
       ? [{ term: topics[i].title, definition }] : [];
   });
   progress(8, 'quality_check', 84, 'Kaynaklar ve tekrar sorularının cevapları kontrol ediliyor.');
-  const practice = practiceQuestions(topics, video ? ['test'] : preference.formats);
+  const practice = practiceQuestions(topics, video ? ['test'] : preference.formats, video ? undefined : request?.questionCount);
+  if (!video && request?.outputs.includes('questions') && practice.length < request.questionCount) {
+    notices.push('Notta ' + request.questionCount + ' ayrı soru için yeterli içerik yok. ' + practice.length + ' soru hazırlanabildi.');
+  }
   if (!video && preference.formats.some(f => !practice.some(p => p.format === f)))
     notices.push('Seçilen bazı soru türleri için notta yeterli metin yoktu.');
   progress(9, 'formatting_notes', 92, 'Çalışma notu düzenleniyor.');
@@ -123,7 +140,7 @@ export async function composeStudyGuide(opts: Options, plan: AnalyzedDocumentPla
     overview: highlights.join(' '), sections,
     keyPoints: sections.flatMap(s => guideSentences(s.content).filter(t => /[=≤≥≈]|[−-]\d|%\d/.test(t)))
       .filter((s, i, all) => !highlights.includes(s) && all.indexOf(s) === i).slice(0, 6),
-    practice, comparativeMatrix: video ? undefined : firstSourceTable(bundle.sources), keyTerms: terms, extractionNotices: notices, disciplineTag: bundle.course,
+    practice, comparativeMatrix: video || request?.exclusive ? undefined : firstSourceTable(bundle.sources), keyTerms: terms, extractionNotices: notices, disciplineTag: bundle.course,
     sourceCourseBreakdown: bundle.sources.map(s => ({ sourceName: s.name, course: s.course || bundle.course, pagesOrSlides: s.pagesOrSlides })),
     documentProfile: plan.profile,
     metadata: { jobId, sourceMode, summaryDepth: depth, deepResearch: false, examMode: settings.examMode,
@@ -131,6 +148,10 @@ export async function composeStudyGuide(opts: Options, plan: AnalyzedDocumentPla
       isMultiCourse: bundle.isMultiCourse, analyzedCourses: bundle.sourceCourses, pdfReady: false,
       sourceStats: { sourceCount: bundle.sources.length, sectionCount: sections.length, wordCount: bundle.totalWords, pagesOrSlides: totalPages } },
   });
+  if (request && !video) {
+    const { attachStudyPack } = await import('./studyLesson');
+    attachStudyPack(content, request, bundle.title, preference.localOnly);
+  }
   let pdfBytes: Uint8Array | undefined;
   if (opts.buildPdfFn) {
     progress(10, 'building_pdf', 97, 'PDF hazırlanıyor.');

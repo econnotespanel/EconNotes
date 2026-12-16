@@ -412,8 +412,11 @@ class SummaryJobManager {
   }): Promise<{ job: SummaryJobState; promise: Promise<StudyMaterial | null>; deduplicated: boolean }> {
     const source = params.bundle.sourceFingerprint || `fp_${params.bundle.title}_${params.bundle.totalChars}`;
     const guide = params.settings.guide;
+    // Do not merge two instructions for the same source or store free text in the fingerprint.
+    const requestKey = JSON.stringify(guide?.request || params.settings.customPrompt || '')
+      .split('').reduce((hash, char) => Math.imul(hash ^ char.charCodeAt(0), 16777619), 2166136261);
     const fp = guide ? [source, 'guide', params.settings.summaryDepth, params.settings.examMode,
-      guide.localOnly, [...guide.formats].sort().join(',')].join(':') : source;
+      guide.localOnly, requestKey.toString(36), [...guide.formats].sort().join(',')].join(':') : source;
     const sortedIdsKey = [...(params.bundle.sourceIds || params.bundle.sources.map((s) => s.id))].sort().join('|');
     const activeIdsKey = [...(this.activeJob?.sourceIds || [])].sort().join('|');
 
@@ -676,7 +679,8 @@ class SummaryJobManager {
           source_type: noteSource?.originType === 'platform' ? 'platform' : 'own',
           source_note_id: noteSource?.originNoteId || null,
           material_type: 'summary',
-          title: bundle.title,
+          title: settings.guide?.request?.focus
+            ? bundle.title + ' · ' + settings.guide.request.focus : bundle.title,
           course: resolvedCourse,
           content: result.content as unknown as Json,
           model: result.model,

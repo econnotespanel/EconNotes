@@ -1,3 +1,5 @@
+import type { StudyRequest } from '@/types/study';
+import { withStudyRequest } from '@/lib/studyRequest';
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Coffee, Loader2, LogIn, Sparkles } from 'lucide-react';
@@ -136,6 +138,8 @@ export default function Study() {
   const [notebooksLoadedForUser, setNotebooksLoadedForUser] = useState<string | null>(null);
 
   const [activeMaterial, setActiveMaterial] = useState<StudyMaterial | null>(null);
+  const pendingRequest = useRef<StudyRequest | undefined>(undefined);
+  const [watchingPack, setWatchingPack] = useState<string | null>(null);
   const [settings, setSettings] = useState<StudioGenerationSettings>(DEFAULT_SETTINGS);
   const [coachMode, setCoachMode] = useState<CoachMode>('reinforce');
   const [chatBusy, setChatBusy] = useState(false);
@@ -918,6 +922,7 @@ export default function Study() {
   const handleNotebookGenerateType = async (
     targetType: MaterialType,
     options?: {
+      request?: StudyRequest;
       overrideCourseAssignments?: Record<string, string>;
       allowMultiCourse?: boolean;
       isolateCourse?: string;
@@ -930,6 +935,7 @@ export default function Study() {
       return;
     }
 
+    const request = options?.request;
     const fromNotes = targetType === 'summary' || targetType === 'video';
     const overrideCourseAssignments = options?.overrideCourseAssignments;
 
@@ -1004,6 +1010,12 @@ export default function Study() {
       includePriorSummarySync: !fromNotes,
     });
 
+    if (request && !checkedSources.length) {
+      toast.info('Önce bir ders notu seç.');
+      return;
+    }
+    pendingRequest.current = request;
+
     // Gate 1: If any source's course is uncertain and not confirmed yet, ask the user instead of guessing!
     if (!overrideCourseAssignments && freshAnalysis.hasUnconfirmedCourses) {
       setPendingSourceAnalysis(freshAnalysis);
@@ -1019,7 +1031,7 @@ export default function Study() {
     }
 
     // Gate 3: Pre-production Video Scenario & Chapter Plan Preview/Editor before generating a Video Lesson
-    if (targetType === 'video' && !options?.skipVideoScenarioDialog && !options?.videoScenarioPlan) {
+    if (targetType === 'video' && !request && !options?.skipVideoScenarioDialog && !options?.videoScenarioPlan) {
       setVideoAnalysis(freshAnalysis);
       setVideoScenarioOpen(true);
       return;
@@ -1042,7 +1054,7 @@ export default function Study() {
       .filter((m) => m.material_type === 'flashcards' && Array.isArray(m.content?.cards))
       .flatMap((m) => m.content.cards || []);
 
-    const nextSettings: StudioGenerationSettings = {
+    const baseSettings: StudioGenerationSettings = {
       ...settings,
       materialType: targetType,
       guide: { formats: settings.guide?.formats || [], localOnly: engine.prefs.routingPolicy === 'local_privacy' },
@@ -1052,7 +1064,9 @@ export default function Study() {
       previousFlashcards: targetType === 'flashcards' ? priorFlashcards : undefined,
       videoScenarioPlan: targetType === 'video' ? options?.videoScenarioPlan : undefined,
     };
-    setSettings(nextSettings);
+    const nextSettings = request ? withStudyRequest(baseSettings, request) : baseSettings;
+    if (!request) setSettings(nextSettings);
+    pendingRequest.current = undefined;
 
     // Next-Gen 10-Stage Resilient Academic Summary Pipeline + Background Job Tracking
     if (targetType === 'summary') {
@@ -1075,6 +1089,10 @@ export default function Study() {
           void indexMaterialSilent(saved);
           setActiveMaterial(saved);
           setShowSummaryProgress(false);
+          if (saved.content.studyPack) {
+            toast.success('Çalışman hazır. Defterindeki Özetler bölümünden tekrar açabilirsin.');
+            return;
+          }
           const qaScore = completedJob.qualityAudit?.overallScore;
           toast.success(
             qaScore
@@ -1185,7 +1203,7 @@ export default function Study() {
       handleUpdateSourceCourse(srcId, courseName);
     });
     if (target) {
-      void handleNotebookGenerateType(target, { overrideCourseAssignments: assignments });
+      void handleNotebookGenerateType(target, { request: pendingRequest.current, overrideCourseAssignments: assignments });
     }
   };
 
@@ -1207,7 +1225,7 @@ export default function Study() {
       };
     });
     if (target) {
-      void handleNotebookGenerateType(target, { isolateCourse: courseName });
+      void handleNotebookGenerateType(target, { request: pendingRequest.current, isolateCourse: courseName });
     }
   };
 
@@ -1215,7 +1233,7 @@ export default function Study() {
     const target = pendingMultiCourseType;
     setPendingMultiCourseType(null);
     if (target) {
-      void handleNotebookGenerateType(target, { allowMultiCourse: true });
+      void handleNotebookGenerateType(target, { request: pendingRequest.current, allowMultiCourse: true });
     }
   };
 
@@ -1251,6 +1269,10 @@ export default function Study() {
 
   const handleConvertTo = async (targetType: MaterialType) => {
     if (!activeMaterial || !user) return;
+    if (targetType === 'video' && activeMaterial.content.studyPack?.video) {
+      setWatchingPack(activeMaterial.id);
+      return;
+    }
     setConvertingTo(targetType);
     try {
       const matFp =
@@ -1660,6 +1682,8 @@ export default function Study() {
 
   const resolvedTab = normalizeTab(activeTab);
 
+  const packVideo = activeMaterial && watchingPack === activeMaterial.id
+    ? activeMaterial.content.studyPack?.video : undefined;
   const isWorkspaceStage = resolvedTab === 'workspace' && !activeMaterial;
 
   return (
@@ -1698,7 +1722,7 @@ export default function Study() {
               setShowSummaryProgress(false);
             }}
           />
-        ) : activeMaterial?.material_type === 'video' ? (
+        ) : activeMaterial && (activeMaterial.material_type === 'video' || packVideo) ? (
           <Suspense
             fallback={
               <div className="flex min-h-[55vh] items-center justify-center gap-2 text-muted-foreground">
@@ -1708,10 +1732,11 @@ export default function Study() {
             }
           >
             <NeuralVideoStudioLazy
-              material={activeMaterial}
-              onClose={() => setActiveMaterial(null)}
+              material={packVideo ? { ...activeMaterial, id: activeMaterial.id + '-lesson', material_type: 'video', content: packVideo } : activeMaterial}
+              onClose={() => packVideo ? setWatchingPack(null) : setActiveMaterial(null)}
               onReport={() => setReportOpen(true)}
               onOpenCoach={() => {
+                setWatchingPack(null);
                 setActiveMaterial(null);
                 setActiveTab('workspace');
               }}
@@ -1800,6 +1825,10 @@ export default function Study() {
                   onSendMessage={handleNotebookSendMessage}
                   onPinMessage={handlePinMessage}
                   onClearChat={handleClearChat}
+                  onStudyRequest={(request) => {
+                    const videoOnly = request.outputs.length === 1 && request.outputs[0] === 'video';
+                    void handleNotebookGenerateType(videoOnly ? 'video' : 'summary', { request });
+                  }}
                   onGenerateType={(type) => void handleNotebookGenerateType(type)}
                   onOpenPlanner={() => setActiveTab('planner')}
                   onOpenExamSim={() => setActiveTab('exam')}

@@ -2,11 +2,26 @@ export type MaterialType = 'summary' | 'quiz' | 'flashcards' | 'video';
 
 export type SummaryDepth = 'short' | 'standard' | 'comprehensive' | 'textbook';
 export type GuideFormat = 'test' | 'written' | 'boolean' | 'gap';
+export type StudyOutput = 'notes' | 'summary' | 'questions' | 'video';
+export interface StudyRequest {
+  instruction: string;
+  outputs: StudyOutput[];
+  depth: SummaryDepth;
+  questionCount: number;
+  formats: GuideFormat[];
+  focus?: string;
+  exclusive: boolean;
+  style: PedagogicalStyle;
+  videoDepth: SummaryDepth;
+  voice: 'warm' | 'classic';
+  pace: VideoScenarioPlan['speechPace'];
+}
 export interface GuideQuestion {
   format: GuideFormat;
   ref: string;
   prompt: string;
   answer: string;
+  evidence?: string;
   options?: string[];
 }
 
@@ -206,6 +221,7 @@ export interface SummaryJobState {
 }
 
 export interface SummaryContent {
+  studyPack?: { outputs: StudyOutput[]; video?: StudyContentPayload };
   practice?: GuideQuestion[];
   overview: string;
   disciplineTag?: string;
@@ -366,6 +382,7 @@ export type StudyContentPayload = Partial<SummaryContent> &
   Partial<QuizContent> &
   Partial<FlashcardsContent> & {
     guideVideo?: boolean;
+    guideVoice?: 'warm' | 'classic';
     guideLocal?: boolean;
     guidePace?: VideoScenarioPlan['speechPace'];
     videoTitle?: string;
@@ -489,7 +506,7 @@ export interface ProcessedStudyBundle {
 }
 
 export interface StudioGenerationSettings {
-  guide?: { formats: GuideFormat[]; localOnly: boolean };
+  guide?: { formats: GuideFormat[]; localOnly: boolean; request?: StudyRequest };
   materialType: MaterialType;
   summaryDepth: SummaryDepth;
   deepResearch: boolean;

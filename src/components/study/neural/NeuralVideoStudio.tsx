@@ -67,6 +67,7 @@ import {
   previewSpeakerVoice,
   prewarmSceneAudio,
   selectVoicesForSpeakers,
+  WARM_NARRATOR,
   setStudioMasterVolume,
   unlockStudioAudio,
   visemeFromTurkishChar,
@@ -188,7 +189,7 @@ export const NeuralVideoStudio: React.FC<NeuralVideoStudioProps> = ({
   const [elapsedSceneTime, setElapsedSceneTime] = useState(0);
   const [isMuted, setIsMuted] = useState(false);
   const [volume, setVolume] = useState(1);
-  const guide = material.content as { guideLocal?: boolean; guidePace?: string } | null;
+  const guide = material.content as { guideLocal?: boolean; guidePace?: string; guideVoice?: string } | null;
   const offline = Boolean(guide?.guideLocal);
   const [playbackSpeed, setPlaybackSpeed] = useState(guide?.guidePace === 'calm' ? 0.85 : guide?.guidePace === 'brisk' ? 1.15 : 1);
   const [showSubtitles, setShowSubtitles] = useState(true);
@@ -198,7 +199,10 @@ export const NeuralVideoStudio: React.FC<NeuralVideoStudioProps> = ({
   const [isBufferingSpeech, setIsBufferingSpeech] = useState(false);
 
   const [voices, setVoices] = useState<VoiceOption[]>(() => discoverTurkishVoices());
-  const [preferredDenizVoice, setPreferredDenizVoice] = useState('');
+  const [preferredDenizVoice, setPreferredDenizVoice] = useState(
+    guide?.guideVoice === 'warm' ? WARM_NARRATOR : '',
+  );
+  const warnedVoice = useRef(false);
   const [preferredBarisVoice, setPreferredBarisVoice] = useState('');
   const [vitsStatus, setVitsStatus] = useState<VitsEngineStatus>({
     state: 'idle',
@@ -255,11 +259,12 @@ export const NeuralVideoStudio: React.FC<NeuralVideoStudioProps> = ({
   const voiceAssignments = useMemo(
     () =>
       selectVoicesForSpeakers(
-        voices,
+        offline ? voices.filter(v => v.engine !== 'browser' || v.voice?.localService) : voices,
         preferredDenizVoice || undefined,
         preferredBarisVoice || undefined,
+        offline,
       ),
-    [voices, preferredDenizVoice, preferredBarisVoice],
+    [voices, preferredDenizVoice, preferredBarisVoice, offline],
   );
 
   const allTerms = useMemo(
@@ -333,9 +338,9 @@ export const NeuralVideoStudio: React.FC<NeuralVideoStudioProps> = ({
   }, [a11y]);
 
   useEffect(() => {
-    if (a11y.lowDataMode) return;
+    if (a11y.lowDataMode || preferredDenizVoice === WARM_NARRATOR) return;
     preloadAssignedNeuralVoices(voiceAssignments);
-  }, [voiceAssignments, a11y.lowDataMode]);
+  }, [voiceAssignments, a11y.lowDataMode, preferredDenizVoice]);
 
   useEffect(() => {
     if (!activeScene || a11y.lowDataMode || isMuted || !volume) return;
@@ -414,6 +419,12 @@ export const NeuralVideoStudio: React.FC<NeuralVideoStudioProps> = ({
         muted: isMuted,
         preferCloudNeural: !a11y.lowDataMode && !offline,
         startSentenceIndex: pos.sentenceIndex,
+        onVoiceUnavailable: () => {
+          if (warnedVoice.current || cancelled) return;
+          warnedVoice.current = true;
+          setShowSubtitles(true);
+          toast.info('Seçilen ses kullanılamıyor. Altyazılar açık. Ses & Mod bölümünden farklı bir anlatıcı seçebilirsin.');
+        },
         onSpeakerChange: (spk) => {
           if (!cancelled) setLiveSpeaker(spk);
         },
@@ -1161,15 +1172,17 @@ export const NeuralVideoStudio: React.FC<NeuralVideoStudioProps> = ({
                   <div className="rounded-xl border border-white/10 bg-white/[0.03] p-3 space-y-2">
                     <p className="font-semibold text-white flex items-center gap-1.5">
                       <Headphones className="h-3.5 w-3.5 text-cyan-400" />
-                      Dr. Deniz Ses Seçimi
+                      Anlatıcı sesi
                     </p>
                     <select
+                      aria-label="Anlatıcı sesi"
                       value={preferredDenizVoice}
-                      onChange={(e) => setPreferredDenizVoice(e.target.value)}
+                      onChange={(e) => { warnedVoice.current = false; setPreferredDenizVoice(e.target.value); }}
                       className="w-full rounded-lg border border-white/15 bg-[#0a1226] px-2.5 py-2 text-xs text-white"
                     >
-                      <option value="">Otomatik En İyi Neural HD</option>
-                      {voices.map((v) => (
+                      <option value={WARM_NARRATOR}>Deniz · Kadın sesi · Sıcak ve canlı</option>
+                      <option value="">Klasik anlatıcı</option>
+                      {voices.filter(v => !offline || v.engine !== 'browser' || v.voice?.localService).map((v) => (
                         <option key={v.id} value={v.id}>
                           {v.cleanName} ({v.quality})
                         </option>
@@ -1179,11 +1192,23 @@ export const NeuralVideoStudio: React.FC<NeuralVideoStudioProps> = ({
                       type="button"
                       size="sm"
                       variant="outline"
-                      onClick={() => previewSpeakerVoice(voiceAssignments.Deniz, 'Deniz')}
+                      onClick={() => {
+                        setIsPlaying(false);
+                        void previewSpeakerVoice(voiceAssignments.Deniz, 'Deniz', 1, !offline && !a11y.lowDataMode)
+                          .catch(err => toast.info(err.message || 'Ses örneği açılamadı.'));
+                      }}
                       className="w-full h-8 border-white/15 bg-white/5 text-xs"
                     >
-                      Dr. Deniz Sesini Test Et
+                      Anlatıcıyı dinle
                     </Button>
+                    {preferredDenizVoice === WARM_NARRATOR && (
+                      <p className="leading-relaxed text-white/70">
+                        {offline || a11y.lowDataMode
+                          ? 'Bu modda cihazındaki Türkçe kadın sesi kullanılır.'
+                          : 'Yapay zekâ seslendirmesi kullanılır. Gerekirse cihazındaki Türkçe kadın sesine geçilir.'}
+                        {' '}Tarayıcı sesi WebM kaydına eklenemez.
+                      </p>
+                    )}
                   </div>
 
                   <div className="rounded-xl border border-white/10 bg-white/[0.03] p-3 space-y-2">
@@ -1197,7 +1222,7 @@ export const NeuralVideoStudio: React.FC<NeuralVideoStudioProps> = ({
                       className="w-full rounded-lg border border-white/15 bg-[#0a1226] px-2.5 py-2 text-xs text-white"
                     >
                       <option value="">Otomatik En İyi Neural HD</option>
-                      {voices.map((v) => (
+                      {voices.filter(v => !offline || v.engine !== 'browser' || v.voice?.localService).map((v) => (
                         <option key={v.id} value={v.id}>
                           {v.cleanName} ({v.quality})
                         </option>

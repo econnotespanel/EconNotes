@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { formats } from '@/lib/studyGuide';
 import type { GuideFormat, GuideQuestion, StudioGenerationSettings } from '@/types/study';
 
@@ -48,24 +49,50 @@ export function GuideControls({ settings, onChange }: {
   );
 }
 
+function PracticeCard({ question: q, number }: { question: GuideQuestion; number: number }) {
+  const [picked, setPicked] = useState('');
+  const options = q.format === 'boolean' ? ['Doğru', 'Yanlış'] : q.options || [];
+  const correct = q.format === 'boolean' ? q.answer.split('.')[0] : q.answer;
+  const matches = (value: string) => value.toLocaleLowerCase('tr-TR') === correct.toLocaleLowerCase('tr-TR');
+  return (
+    <article className="space-y-2 break-words border-t border-border/60 pt-3 text-sm">
+      <p className="text-xs font-semibold text-primary">{number} · {formats[q.format]}</p>
+      <p>{q.prompt}</p>
+      {!!options.length && (
+        <div className="grid gap-2 sm:grid-cols-2">
+          {options.map((option, i) => (
+            <button type="button" key={option} aria-pressed={option === picked}
+              className={'min-h-10 rounded-xl border px-3 py-2 text-left ' + (picked && matches(option)
+                ? 'border-emerald-500 bg-emerald-500/10' : picked === option ? 'border-destructive bg-destructive/10' : 'hover:bg-muted')}
+              onClick={() => setPicked(option)}>
+              {String.fromCharCode(65 + i)} · {option}
+            </button>
+          ))}
+        </div>
+      )}
+      {picked ? (
+        <div role="status" className="rounded-lg bg-muted/60 px-3 py-2">
+          <p className="font-semibold">{matches(picked) ? 'Doğru cevap!' : 'Doğru yanıt “' + correct + '”.'}</p>
+          <p className="mt-1">{q.evidence || (q.format === 'boolean' ? q.answer : q.prompt.replace('_____', q.answer))}</p>
+          <p className="mt-1 text-xs text-muted-foreground">{q.ref}</p>
+        </div>
+      ) : (
+        <details className="rounded-lg bg-muted/60 px-3 py-2">
+          <summary className="cursor-pointer font-medium">Yanıtı göster</summary>
+          <p className="mt-2">{q.answer}</p>
+          <p className="mt-1 text-xs text-muted-foreground">{q.ref}</p>
+        </details>
+      )}
+    </article>
+  );
+}
+
 export function PracticeList({ questions }: { questions: GuideQuestion[] }) {
   if (!questions.length) return null;
   return (
     <section className="neural-card min-w-0 space-y-3 p-5" aria-label="Tekrar soruları">
       <h3 className="font-semibold">Kendini sına</h3>
-      {questions.map((q, i) => (
-        <article key={i} className="space-y-2 break-words border-t border-border/60 pt-3 text-sm">
-          <p className="text-xs font-semibold text-primary">{i + 1} · {formats[q.format]}</p>
-          <p>{q.prompt}</p>
-          {q.options?.length ? <ol className="list-[upper-alpha] pl-6">{q.options.map(option =>
-            <li key={option}>{option}</li>)}</ol> : null}
-          <details className="rounded-lg bg-muted/60 px-3 py-2">
-            <summary className="cursor-pointer font-medium">Yanıtı göster</summary>
-            <p className="mt-2">{q.answer}</p>
-            <p className="mt-1 text-xs text-muted-foreground">{q.ref}</p>
-          </details>
-        </article>
-      ))}
+      {questions.map((q, i) => <PracticeCard key={i + q.prompt} question={q} number={i + 1} />)}
     </section>
   );
 }

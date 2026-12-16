@@ -635,6 +635,9 @@ export async function runMultiStageAcademicSummaryPipeline(params: {
 
   const requiresExistingEngine = needsVisualAnalysis(bundle.sources) ||
     (settings.materialType === 'summary' && settings.deepResearch);
+  if (settings.guide?.request && (bundle.audio || needsVisualAnalysis(bundle.sources))) {
+    throw new Error('İsteğini notla doğrulamak için okunabilir metin gerekiyor. Metni yapıştır veya görsel analiz için Ayrıntılı Özet aracını kullan.');
+  }
   if (settings.guide && !bundle.audio && (settings.guide.localOnly || !requiresExistingEngine)) {
     const { composeStudyGuide } = await import('./composeStudyGuide');
     return composeStudyGuide({ ...params, bundle }, plan, invokeEdgeSummaryStage);

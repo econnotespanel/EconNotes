@@ -21,6 +21,8 @@ import {
   Wand2,
   X,
 } from 'lucide-react';
+import { isCreationRequest, outputLabels, parseStudyRequest } from '@/lib/studyRequest';
+import type { StudyOutput, StudyRequest } from '@/types/study';
 import AcademicMarkdown from '@/components/AcademicMarkdown';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -75,6 +77,7 @@ interface NotebookTutorChatProps {
   onClearChat: () => void;
   onOpenAddSource: (tab: 'upload' | 'notes' | 'paste' | 'live') => void;
   onOpenMaterial?: (mat: StudyMaterial) => void;
+  onStudyRequest?: (request: StudyRequest) => void;
   onGenerateType?: (type: MaterialType) => void;
   onRequestCourseConfirm?: () => void;
 }
@@ -131,6 +134,7 @@ export function NotebookTutorChat({
   onOpenAddSource,
   onOpenMaterial,
   onGenerateType,
+  onStudyRequest,
   onRequestCourseConfirm,
 }: NotebookTutorChatProps) {
   const [centerTab, setCenterTab] = useState<'study' | 'document' | 'summaries'>('study');
@@ -142,11 +146,25 @@ export function NotebookTutorChat({
   const [pinnedIds, setPinnedIds] = useState<Record<string, boolean>>({});
   const [listening, setListening] = useState(false);
 
+  const composerRef = useRef<HTMLTextAreaElement>(null);
   const imageInputRef = useRef<HTMLInputElement | null>(null);
   const bottomRef = useRef<HTMLDivElement | null>(null);
   const recognitionRef = useRef<any>(null);
 
   const totalActiveCount = activeSources.length + activeMaterials.length;
+
+  const [action, setAction] = useState<'auto' | 'create' | 'ask'>('auto');
+  const [chosen, setChosen] = useState<StudyOutput[] | null>(null);
+  const request = useMemo(() => parseStudyRequest(input), [input]);
+  const outputs = chosen ?? request.outputs;
+  const creating = !!onStudyRequest && !attachments.length &&
+    (action === 'create' || (action === 'auto' && isCreationRequest(input)));
+  const selection = activeSources.map(s => s.id).join('|');
+  useEffect(() => {
+    setChosen(null);
+    setAction('auto');
+    if (selection) setCenterTab('study');
+  }, [selection]);
 
   const summaryMaterials = useMemo(
     () => notebookMaterials.filter((m) => m.material_type === 'summary'),
@@ -288,6 +306,21 @@ export function NotebookTutorChat({
     const text = (overrideText ?? input).trim();
     const currentImages = overrideText ? [] : attachments;
     if ((!text && currentImages.length === 0) || busy) return;
+
+    if (!overrideText && creating && onStudyRequest) {
+      if (!activeSources.length) {
+        toast.info('Önce ders notunu yükle veya mevcut kaynaklarından birini seç.');
+        onOpenAddSource('upload');
+        return;
+      }
+      if (!outputs.length || isGenerating) return;
+      if (text.length > 500) return void toast.info('İsteğini 500 karaktere kısalt.');
+      onStudyRequest({ ...request, outputs });
+      setAction('auto');
+      setChosen(null);
+      setInput('');
+      return;
+    }
 
     if (!overrideText) {
       setInput('');
@@ -599,7 +632,7 @@ export function NotebookTutorChat({
                           onClick={() => onOpenMaterial(mat)}
                           className={cn(STUDIO_BTN_PRIMARY, 'h-8 shrink-0 gap-1.5 px-3')}
                         >
-                          <span>Tam Özeti Aç</span>
+                          <span>{mat.content.studyPack ? 'Çalışmayı aç' : 'Tam Özeti Aç'}</span>
                           <ArrowUpRight className="h-3.5 w-3.5" />
                         </Button>
                       )}
@@ -631,6 +664,23 @@ export function NotebookTutorChat({
             {totalActiveCount > 0 ? (
               /* Clean Academic Briefing Card */
               <div className="space-y-4">
+                {!!activeSources.length && onStudyRequest && (
+                  <div className="rounded-2xl border border-primary/20 bg-primary/5 p-4">
+                    <h3 className="flex items-center gap-2 text-sm font-semibold"><Sparkles className="size-4 text-primary"/>Nasıl çalışmak istersin?</h3>
+                    <p className="mt-1 text-xs leading-relaxed text-muted-foreground">İsteğini aşağıya yaz veya bir örnek seçip düzenle.</p>
+                    <div className="mt-3 grid gap-2 sm:grid-cols-2">
+                      {['Ayrıntılı ders notu, kısa özet, 10 test sorusu ve şemalı video hazırla.',
+                        'Temel kavramları sade bir dille anlatan kısa bir video özeti hazırla.'].map(example => (
+                        <button type="button" key={example} onClick={() => {
+                          setInput(example); setAction('create'); setChosen(null);
+                          composerRef.current?.focus();
+                        }} className="rounded-xl border border-border/80 bg-background p-3 text-left text-xs leading-relaxed transition-colors hover:border-primary/50">
+                          {example}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
                 <div className={cn(STUDIO_CARD_ACTIVE, 'p-4 sm:p-5')}>
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0 space-y-2">
@@ -1051,7 +1101,46 @@ export function NotebookTutorChat({
 
       {/* Bottom Mode Selector + Multimodal Composer */}
       <div className="shrink-0 border-t border-border/70 bg-muted/20 p-3">
+        {onStudyRequest && !attachments.length && (
+          <div className="mb-2 space-y-2">
+            <div className="flex items-center gap-1 text-[11px]">
+              <button type="button" aria-pressed={creating}
+                onClick={() => activeSources.length ? setAction('create') : onOpenAddSource('upload')}
+                className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-primary/25 px-2 font-semibold text-primary aria-pressed:bg-primary aria-pressed:text-primary-foreground">
+                {activeSources.length ? <Sparkles className="size-3.5" /> : <FileUp className="size-3.5" />}
+                {activeSources.length ? 'Çalışma hazırla' : 'Önce not yükle'}
+              </button>
+              <button type="button" aria-pressed={!creating} onClick={() => setAction('ask')}
+                className="min-h-8 rounded-lg px-2 font-medium aria-pressed:bg-muted">Soru sor</button>
+              {!!activeSources.length && <span className="ml-auto truncate text-muted-foreground">{activeSources.length} not seçili</span>}
+            </div>
+            {creating && (
+              <div className="space-y-1.5">
+                <div role="group" aria-label="Hazırlanacak içerikler" className="flex flex-wrap gap-1">
+                  {(Object.keys(outputLabels) as StudyOutput[]).map(key => (
+                    <button key={key} type="button" aria-pressed={outputs.includes(key)}
+                      onClick={() => setChosen(outputs.includes(key) ? outputs.filter(k => k !== key) : [...outputs, key])}
+                      className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-border bg-background px-2 text-[11px] aria-pressed:border-primary/40 aria-pressed:bg-primary/10 aria-pressed:text-primary">
+                      {outputs.includes(key) && <Check className="size-3"/>}{outputLabels[key]}
+                    </button>
+                  ))}
+                </div>
+                <p aria-live="polite" className="text-[11px] leading-snug text-muted-foreground">
+                  {!outputs.length ? 'En az bir içerik seç.' : [
+                    request.exclusive && 'Yalnızca ' + request.focus,
+                    outputs.some(o => o === 'notes' || o === 'summary') &&
+                      (request.depth === 'short' ? 'Kısa' : request.depth === 'standard' ? 'Orta' : 'Ayrıntılı'),
+                    outputs.includes('questions') && request.questionCount + ' soru hedefi',
+                    outputs.includes('video') && (request.voice === 'classic' ? 'Klasik anlatım' : 'Kadın sesi'),
+                    'Yalnızca seçili notlar',
+                  ].filter(Boolean).join(' · ')}
+                </p>
+              </div>
+            )}
+          </div>
+        )}
         {/* Learning Mode Pills */}
+        {!creating && (
         <div className="mb-2 flex items-center gap-1.5 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
           {TUTOR_MODES.map((m) => {
             const active = coachMode === m.id;
@@ -1074,6 +1163,7 @@ export function NotebookTutorChat({
           })}
         </div>
 
+        )}
         {/* Pending Snap & Solve image previews */}
         {attachments.length > 0 && (
           <div className="mb-2 flex flex-wrap gap-2">
@@ -1144,10 +1234,15 @@ export function NotebookTutorChat({
           </Button>
 
           <Textarea
+            ref={composerRef}
+            aria-label={creating ? 'Çalışma isteği' : 'Öğretmene sor'}
             value={input}
-            onChange={(e) => setInput(e.target.value)}
+            onChange={(e) => {
+              setInput(e.target.value);
+              if (!e.target.value) { setChosen(null); setAction('auto'); }
+            }}
             onKeyDown={(e) => {
-              if (e.key === 'Enter' && !e.shiftKey) {
+              if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
                 e.preventDefault();
                 setCenterTab('study');
                 void handleSubmit();
@@ -1156,6 +1251,8 @@ export function NotebookTutorChat({
             placeholder={
               attachments.length > 0
                 ? 'Görselle ilgili notun varsa yaz veya direkt Gönder’e bas...'
+                : creating || (activeSources.length && action === 'auto')
+                ? 'Örn. Ayrıntılı ders notu, kısa özet, 10 test sorusu ve şemalı video hazırla'
                 : totalActiveCount > 0
                 ? `${activeModeMeta.label}: Seçili ${totalActiveCount} kaynak hakkında sor...`
                 : `${activeModeMeta.label}: Ders sorusu sor veya soru fotoğrafı yükle...`
@@ -1167,20 +1264,20 @@ export function NotebookTutorChat({
           <Button
             type="button"
             size="icon"
-            disabled={busy || (!input.trim() && attachments.length === 0)}
+            disabled={busy || (creating && (isGenerating || !outputs.length)) || (!input.trim() && attachments.length === 0)}
             onClick={() => {
               setCenterTab('study');
               void handleSubmit();
             }}
             className={cn(STUDIO_BTN_PRIMARY, 'h-9 w-9 shrink-0 px-0')}
-            aria-label="Mesaj gönder"
+            aria-label={creating ? 'Seçilen çalışmayı oluştur' : 'Mesaj gönder'}
           >
             {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
           </Button>
         </div>
 
         <p className="mt-1.5 text-center text-[10.5px] text-muted-foreground">
-          {activeModeMeta.shortDesc}
+          {creating ? 'İstediğin konuyu ve soru türünü yaz. Enter ile oluştur.' : activeModeMeta.shortDesc}
         </p>
       </div>
     </div>

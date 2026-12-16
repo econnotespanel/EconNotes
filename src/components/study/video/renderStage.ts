@@ -1060,7 +1060,8 @@ function drawExamTipBanner(
 
 function drawSubtitleBar(ctx: CanvasRenderingContext2D, f: StageFrame): void {
   if (!f.showSubtitles) return;
-  const sentence = sanitizeCardCopy(f.scene.sentences[f.sentenceIndex] || f.scene.sentences[0] || '');
+  const raw = f.scene.sentences[f.sentenceIndex] || f.scene.sentences[0] || '';
+  const sentence = f.scene.sourceLabel !== undefined ? raw : sanitizeCardCopy(raw);
   if (!sentence) return;
 
   const fontSize = f.subtitleSize === 'lg' ? 34 : f.subtitleSize === 'sm' ? 24 : 29;
@@ -1136,8 +1137,11 @@ function drawOverallProgressBar(
 function drawGuideSlide(ctx: CanvasRenderingContext2D, f: StageFrame, dark: boolean) {
   const scene = f.scene;
   const active = Math.min(Math.max(0, f.sentenceIndex), scene.sentences.length - 1);
-  const start = Math.floor(active / 3) * 3;
-  const lines = scene.sentences.slice(start, start + 3);
+  const compare = scene.diagram.type === 'comparison' || scene.diagram.type === 'table';
+  const steps = scene.diagram.type === 'timeline' || scene.diagram.type === 'scenario';
+  const pageSize = compare ? 2 : 3;
+  const start = Math.floor(active / pageSize) * pageSize;
+  const lines = scene.sentences.slice(start, start + pageSize);
   const ink = dark ? '#f2f6ff' : '#122141';
   const muted = dark ? '#aec2db' : '#506785';
   const blue = dark ? '#8acbff' : '#184eb5';
@@ -1161,40 +1165,123 @@ function drawGuideSlide(ctx: CanvasRenderingContext2D, f: StageFrame, dark: bool
   ctx.font = font(500, 26);
   ctx.fillStyle = muted;
   ctx.fillText(scene.sourceLabel || '', x, 222, width - 250);
-  const gap = 18;
-  const available = (f.showSubtitles ? 887 : 1004) - 297;
-  const comparison = scene.diagram.type === 'comparison' && lines.length === 2;
-  const cardHeight = comparison ? available : (available - (lines.length - 1) * gap) / lines.length;
-  const cardWidth = comparison ? (width - gap) / 2 : width;
+  const mint = dark ? '#5eead4' : '#087769';
+  const accent = dark ? '#7bd8ff' : '#1759cc';
+  const edge = dark ? '#314a69' : '#d6e1f1';
+  const top = 306, bottom = f.showSubtitles ? 884 : 998;
+  const height = bottom - top, mid = top + height / 2;
+  const progress = Math.min(1, Math.max(0, f.charInSentence / scene.sentences[active].length));
+  const mode = compare ? 'Karşılaştırma' : steps ? 'Adım adım' : 'Kavram haritası';
+  const label = scene.diagram.nodes[active]?.label || 'Ana fikir';
+  const columns = compare && lines.length === 2;
+  const sequence = steps && lines.length > 1;
+  const rootWidth = 434;
+  const gap = columns ? 44 : 18;
+  const leaf = columns ? x : sequence ? x + 122 : x + rootWidth + 148;
+  const cardW = columns ? (width - gap) / 2 : width - (leaf - x);
+  const nodeH = columns ? height - 76 : (height - (lines.length - 1) * gap) / lines.length;
+  const centers = lines.map((_, i) => columns ? mid + 38 : top + nodeH / 2 + i * (nodeH + gap));
+
+  if (columns) {
+    ctx.fillStyle = blue;
+    ctx.font = font(700, 30);
+    ctx.fillText('Karşılaştırma', x, top);
+    ctx.fillStyle = edge;
+    rr(ctx, x + 250, top + 17, width - 250, 3, 1);
+    ctx.fill();
+  } else if (sequence) {
+    ctx.lineWidth = 6;
+    ctx.strokeStyle = edge;
+    ctx.beginPath();
+    ctx.moveTo(x + 43, centers[0]);
+    ctx.lineTo(x + 43, centers[centers.length - 1]);
+    ctx.stroke();
+    centers.forEach((cy, i) => {
+      ctx.fillStyle = start + i <= active ? accent : edge;
+      ctx.beginPath();
+      ctx.arc(x + 43, cy, 38, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = start + i <= active ? (dark ? '#102141' : '#ffffff') : ink;
+      ctx.textAlign = 'center';
+      ctx.font = font(750, 32);
+      ctx.fillText(String(start + i + 1), x + 43, cy - 17);
+      ctx.textAlign = 'left';
+    });
+  } else {
+    // A neutral branch denotes membership, not a made-up causal relationship.
+    const stem = x + rootWidth, joint = stem + 70;
+    const caption = scene.title;
+    ctx.font = font(750, caption.length > 40 ? 32 : 41);
+    const rootLines = wrapText(ctx, caption, rootWidth - 60, 5);
+    const rootH = Math.max(244, rootLines.length * 50 + 144);
+    rr(ctx, x, mid - rootH / 2, rootWidth, rootH, 28);
+    ctx.fillStyle = dark ? '#103968' : '#133b83';
+    ctx.fill();
+    ctx.fillStyle = '#90f3db';
+    ctx.font = font(700, 26);
+    ctx.fillText(mode, x + 30, mid - rootH / 2 + 30);
+    ctx.font = font(750, caption.length > 40 ? 32 : 41);
+    ctx.fillStyle = '#ffffff';
+    rootLines.forEach((line, i) => ctx.fillText(line, x + 30, mid - rootH / 2 + 83 + i * 50, rootWidth - 60));
+    ctx.font = font(600, 23);
+    ctx.fillStyle = '#c9e5ff';
+    ctx.fillText(String(active + 1) + ' / ' + scene.sentences.length + '  ·  ' + label,
+      x + 30, mid + rootH / 2 - 49, rootWidth - 60);
+
+    const branch = (i: number, highlight: boolean) => {
+      const y = centers[i];
+      ctx.strokeStyle = highlight ? accent : edge;
+      ctx.lineWidth = highlight ? 6 : 4;
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+      ctx.moveTo(stem, mid);
+      ctx.lineTo(joint, mid);
+      ctx.lineTo(joint, y);
+      ctx.lineTo(leaf, y);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(joint, y, highlight ? 11 : 7, 0, Math.PI * 2);
+      ctx.fillStyle = highlight ? accent : edge;
+      ctx.fill();
+    };
+    centers.forEach((_, i) => branch(i, false));
+    branch(active - start, true);
+  }
   lines.forEach((sentence, i) => {
-    const selected = start + i === active;
+    const left = columns ? x + i * (cardW + gap) : leaf;
+    const index = start + i;
+    const selected = index === active;
+    const node = scene.diagram.nodes[index];
+    const role = node?.label || 'Açıklama';
     const formula = /[=≤≥≈]/.test(sentence);
-    const top = 297 + (comparison ? 0 : i * (cardHeight + gap));
-    const left = x + (comparison ? i * (cardWidth + gap) : 0);
-    rr(ctx, left, top, cardWidth, cardHeight, 24);
+    const y = centers[i] - nodeH / 2;
+    const color = formula || role === 'Örnek' ? mint : accent;
+    rr(ctx, left, y, cardW, nodeH, 23);
     ctx.fillStyle = selected ? tint : paper;
     ctx.fill();
-    if (selected) {
-      ctx.lineWidth = 3;
-      ctx.strokeStyle = blue;
-      ctx.stroke();
-    }
-    const center = top + cardHeight / 2;
-    ctx.fillStyle = selected ? blue : muted;
-    ctx.font = font(700, 28);
-    ctx.fillText(String(start + i + 1).padStart(2, '0'), left + 34, center - 16);
-    const textWidth = cardWidth - 154;
-    let size = formula && sentence.length < 46 ? 57 : (lines.length === 1 ? 52 : 39);
+    ctx.strokeStyle = selected ? color : edge;
+    ctx.lineWidth = selected ? 3.5 : 1.8;
+    ctx.stroke();
+    ctx.fillStyle = selected ? color : muted;
+    ctx.font = font(700, 23);
+    ctx.fillText(sequence ? 'Adım ' + (index + 1) + '   /   ' + role : String(index + 1).padStart(2, '0') + '   /   ' + role, left + 32, y + 19, cardW - 80);
+    const maxWidth = cardW - 64;
+    let size = formula && sentence.length < 42 ? 55 : lines.length === 1 ? 48 : 37;
     let wrapped: string[];
     do {
-      ctx.font = font(formula || selected ? 700 : 500, size);
-      wrapped = wrapText(ctx, sentence, textWidth, 12);
-      if (wrapped.length * (size + 12) < cardHeight - 20 || size <= 27) break;
+      ctx.font = font(selected ? 700 : 550, size);
+      wrapped = wrapText(ctx, sentence, maxWidth, 10);
+      if (wrapped.length * (size + 7) <= nodeH - 68 || size <= 25) break;
       size -= 2;
     } while (size > 0);
-    ctx.fillStyle = formula && selected ? blue : ink;
-    const y = center - wrapped.length * (size + 12) / 2 + 5;
-    wrapped.forEach((line, row) => ctx.fillText(line, left + 108, y + row * (size + 12), textWidth));
+    const textY = centers[i] + 20 - wrapped.length * (size + 7) / 2;
+    ctx.fillStyle = formula && selected ? color : ink;
+    wrapped.forEach((line, row) => ctx.fillText(line, left + 32, textY + row * (size + 7), maxWidth));
+    if (selected && progress > 0) {
+      rr(ctx, left + 32, y + nodeH - 11, Math.max(6, maxWidth * progress), 5, 2);
+      ctx.fillStyle = color;
+      ctx.fill();
+    }
   });
   ctx.restore();
   drawSubtitleBar(ctx, f);

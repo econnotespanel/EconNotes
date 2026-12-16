@@ -151,6 +151,9 @@ export function NeuralSummaryWorkspace({
     });
   }, [c]);
 
+  const pack = material.content.studyPack;
+  const practiceRef = useRef<HTMLDivElement>(null);
+  const overviewRef = useRef<HTMLDivElement>(null);
   const [completedSections, setCompletedSections] = useState<Record<number, boolean>>(() => {
     try {
       const raw = localStorage.getItem(`econnotes_summary_done_${material.id}`);
@@ -334,8 +337,49 @@ export function NeuralSummaryWorkspace({
     metadata: { model: material.model || undefined },
   });
 
+  if (pack?.outputs.includes('questions') && !pack.outputs.some(o => o === 'notes' || o === 'summary')) {
+    return (
+      <div className="space-y-4">
+        <section className="neural-card space-y-2 p-4">
+          <h2 className="font-semibold">{material.title}</h2>
+          {c.extractionNotices?.map((notice, i) => <p key={i} className="text-sm text-muted-foreground">{notice}</p>)}
+          {pack.video && <Button onClick={() => onConvertTo('video')} className="gap-2">
+            <Video className="size-4"/>Video özetini izle
+          </Button>}
+        </section>
+        <PracticeList key={material.id} questions={c.practice || []} />
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-5">
+      {pack && (
+        <section className="neural-card space-y-3 border-primary/25 p-4" aria-label="Hazırlanan çalışma">
+          <p className="text-sm font-bold">Çalışman hazır</p>
+          <div className="flex flex-wrap gap-2">
+            {pack.outputs.includes('notes') && (
+              <Button size="sm" variant="outline" onClick={() => scrollToSection(0)}>Ders notu</Button>
+            )}
+            {pack.outputs.includes('summary') && (
+              <Button size="sm" variant="outline" onClick={() => overviewRef.current?.scrollIntoView({ behavior: 'smooth' })}>Özeti oku</Button>
+            )}
+            {pack.outputs.includes('questions') && !!c.practice?.length && (
+              <Button size="sm" variant="outline" onClick={() => practiceRef.current?.scrollIntoView({ behavior: 'smooth' })}>
+                {c.practice.length} soru çöz
+              </Button>
+            )}
+            {pack.video && (
+              <Button size="sm" className="gap-2" onClick={() => onConvertTo('video')}>
+                <Video className="size-4"/>Video özetini izle
+              </Button>
+            )}
+          </div>
+          {pack.outputs.includes('questions') && !c.practice?.length && (
+            <p className="text-xs text-muted-foreground">Bu soru türü için notta yeterli bilgi bulunamadı.</p>
+          )}
+        </section>
+      )}
       {/* Professional Completion, Metadata & 5-Action Command Banner */}
       <div className="neural-card space-y-4 border-primary/25 bg-gradient-to-br from-primary/[0.05] via-card to-cyan-500/[0.04] p-4 sm:p-5">
         <div className="flex flex-wrap items-start justify-between gap-3">
@@ -583,7 +627,7 @@ export function NeuralSummaryWorkspace({
             ) : (
               <Video className="h-4 w-4 text-primary" />
             )}
-            Video Ders Yap
+            {pack?.video ? "Video özetini izle" : "Video Ders Yap"}
           </Button>
         </div>
 
@@ -846,7 +890,7 @@ export function NeuralSummaryWorkspace({
           )}
 
           {/* Executive Overview */}
-          <div className="neural-card min-w-0 space-y-3 p-5">
+          <div ref={overviewRef} className="scroll-mt-24 neural-card min-w-0 space-y-3 p-5">
             <div className="flex flex-wrap items-center gap-2">
               {c.disciplineTag && (
                 <Badge variant="outline" className="text-xs text-cyan-600 dark:text-cyan-300">
@@ -1057,7 +1101,9 @@ export function NeuralSummaryWorkspace({
             );
           })}
 
-          <PracticeList key={material.id} questions={c.practice || []} />
+          {!!c.practice?.length && <div ref={practiceRef} className="scroll-mt-24">
+            <PracticeList key={material.id} questions={c.practice} />
+          </div>}
           {/* Comparative Matrix */}
           {c.comparativeMatrix && c.comparativeMatrix.columns?.length > 0 && (
             <div className="neural-card space-y-3 p-5">

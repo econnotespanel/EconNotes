@@ -1,3 +1,5 @@
+import { matchesStudyFocus } from './studyRequest';
+import type { StudyRequest } from '@/types/study';
 import { stripTechnicalMarkup } from './academicTextSanitizer';
 import type {
   ExtractedSourceItem, GuideQuestion, GuideFormat, SummaryDepth, SummarySection,
@@ -26,8 +28,8 @@ export function needsVisualAnalysis(sources: ExtractedSourceItem[]) {
 }
 
 const lower = (s: string) => s.toLocaleLowerCase('tr-TR');
-const words = (s: string) => lower(s).match(/[\p{L}\p{N}]+/gu) || [];
-const signature = (s: string) => lower(s).replace(/[\s*_`]+/gu, '').replace(/[.!?]+$/, '');
+const words = (s: string): string[] => lower(s).match(/[\p{L}\p{N}]+/gu) || [];
+const signature = (s: string) => s.normalize('NFC').replace(/\s+/gu, ' ').trim().replace(/[.!?]+$/, '');
 const isMath = (s: string) => /[=≤≥≈<>±∑∫√]|\\(?:frac|sum|sqrt)|[−-]\d+[,.]\d+/.test(s);
 const hasDigits = (s: string) => /\d/.test(s);
 const distinct = (values: string[]) => Array.from(new Set(values));
@@ -104,15 +106,30 @@ function ranked(lines: string[], count: number): string[] {
   });
 }
 
-export function buildGuideTopics(sources: ExtractedSourceItem[], depth: SummaryDepth, video = false) {
+export function buildGuideTopics(sources: ExtractedSourceItem[], depth: SummaryDepth, video = false, request?: StudyRequest) {
   const topics: Topic[] = [];
   const warnings: string[] = [];
-  const target = video ? 10 : depth === 'short' ? 6 : depth === 'standard' ? 14 : 32;
-  const items = sources.map(source => ({ source, units: readUnits(source) }));
+  const target = video ? (depth === 'short' ? 6 : depth === 'standard' ? 10 : 18)
+    : depth === 'short' ? 8 : depth === 'standard' ? 20 : 64;
+  const focus = request?.focus;
+  const items = sources.map(source => {
+    const all = readUnits(source);
+    if (!focus || !request?.exclusive) return { source, units: all };
+    // Scope before sampling so a focused request can find even the last page.
+    const units = all.flatMap(unit => {
+      if (matchesStudyFocus(unit.title, focus)) return [unit];
+      const sentences = unit.sentences.filter(s => matchesStudyFocus(s, focus));
+      return sentences.length ? [{ ...unit, title: shortTitle(sentences[0]), sentences }] : [];
+    });
+    return { source, units };
+  });
+  if (focus && request?.exclusive && !items.some(item => item.units.length)) {
+    throw new Error('“' + focus + '” seçili notlarda bulunamadı. Konu adını veya kaynak seçimini kontrol et.');
+  }
   const unitCount = items.reduce((n, x) => n + x.units.length, 0);
   items.forEach(({ source, units }, fileIndex) => {
     if (!units.length) {
-      warnings.push(source.name + ' için okunabilir metin bulunamadı.');
+      warnings.push(source.name + (request?.exclusive ? ' içinde istenen konu bulunamadı.' : ' için okunabilir metin bulunamadı.'));
       return;
     }
     const seen = new Set<string>();
@@ -136,13 +153,19 @@ export function buildGuideTopics(sources: ExtractedSourceItem[], depth: SummaryD
       usedTitles.set(heading, occurrence);
       topics.push({
         id: 'source-' + fileIndex + '-' + i,
-        spansUnits: group.length > 1,
+        spansUnits: group.length > 1, focus,
         title: occurrence === 1 ? heading : heading + ' (' + occurrence + ')',
         ref: [source.name, range].filter(Boolean).join(' · '),
         evidence: lines.length > 28 ? [lines[0], ...ranked(lines.slice(1, -1), 26), lines[lines.length - 1]] : lines,
       });
     }
   });
+  if (focus && !request?.exclusive) {
+    const relevant = (t: Topic) => matchesStudyFocus(t.title + ' ' + t.evidence.join(' '), focus);
+    const hits = topics.filter(relevant);
+    if (!hits.length) warnings.push('“' + focus + '” kaynakta bulunamadı. Dışarıdan bilgi eklenmedi.');
+    else return { topics: [...hits, ...topics.filter(t => !relevant(t))], warnings };
+  }
   return { topics, warnings };
 }
 
@@ -164,21 +187,23 @@ export function orderChapters(topics: Topic[], chapters?: VideoScenarioChapter[]
 // equations or their signs: use the original sentence instead.
 export function supportedSentence(candidate: string, topic: Topic) {
   if (!candidate || candidate.length > 420 || /https?:|\[Ek Açıklama\]|sınavda (kesin|çıka)|yapay zekâ/i.test(candidate)) return false;
-  const normalized = signature(candidate);
-  if (topic.evidence.some(s => signature(s) === normalized)) return true;
-  if (hasDigits(candidate) || isMath(candidate)) return false;
-  const tokens = distinct(words(candidate).filter(w => w.length > 3));
-  if (tokens.length < 3) return false;
-  const polarity = (s: string) => lower(s).match(/(?:değil|yok|azal|art[amıt]|düş|yüksel|maz\b|mez\b|olumsuz|negatif|pozitif)/gu) || [];
-  return topic.evidence.some(s => {
-    const original = new Set(words(s).filter(w => w.length > 3).map(w => w.slice(0, 5)));
-    return tokens.filter(w => original.has(w.slice(0, 5))).length >= tokens.length * 0.7
-      && polarity(s).join() === polarity(candidate).join();
-  });
+  // Word overlap alone cannot prove direction, negation or attribution.
+  const exact = (s: string) => s.normalize('NFC').replace(/\s+/g, ' ').trim();
+  return topic.evidence.some(s => exact(s) === exact(candidate));
+}
+
+export function factRole(line: string) {
+  if (isMath(line)) return 'Bağıntı';
+  if (/örneğin|örnek|mesela|söz gelimi/iu.test(line)) return 'Örnek';
+  if (/ancak|oysa|aksine|farklı|karşılık|buna karşın/iu.test(line)) return 'Ayrım';
+  if (/hariç|istisna|yalnızca|koşul|şart|olmadıkça/iu.test(line)) return 'Koşul';
+  if (/neden|çünkü|sonuc|sonuç|yol aç|dolayı|bu yüzden|bağlı/iu.test(line)) return 'İlişki';
+  if (/denir|tanımlan|ifade eder|anlamına gelir/iu.test(line)) return 'Tanım';
+  return 'Ana fikir';
 }
 
 export function composeSection(topic: Topic, depth: SummaryDepth, aiText = '') {
-  const budget = depth === 'short' ? 2 : depth === 'standard' ? 4 : depth === 'textbook' ? 11 : 8;
+  const budget = depth === 'short' ? 2 : depth === 'standard' ? 4 : depth === 'textbook' ? 18 : 12;
   const limit = Math.min(budget, Math.max(topic.spansUnits ? 2 : 1, Math.ceil(topic.evidence.length *
     (depth === 'short' ? 0.32 : depth === 'standard' ? 0.65 : 1))));
   const accepted = guideSentences(stripTechnicalMarkup(aiText).replace(/^#+ .*$/gm, ''))
@@ -188,17 +213,20 @@ export function composeSection(topic: Topic, depth: SummaryDepth, aiText = '') {
   // Reserve room for a core definition and a source equation before any expansion.
   const focusWords = new Set(words(topic.focus || '').filter(w => w.length > 3));
   const focused = topic.evidence.find(s => words(s).some(w => focusWords.has(w)));
+  const details = ['Tanım', 'İlişki', 'Koşul', 'Ayrım', 'Örnek'].flatMap(role =>
+    topic.evidence.filter(s => factRole(s) === role).slice(0, 1));
   const end = topic.evidence[topic.evidence.length - 1];
   const tail = topic.spansUnits || topic.evidence.length > 8 ? [end] : [];
-  const pool = [focused || topic.evidence[0], ...(topic.spansUnits ? tail : []),
+  const pool = [focused || accepted[0] || topic.evidence[0], ...(topic.spansUnits ? tail : []),
     ...quantitative.slice(0, 1), ...(topic.spansUnits ? [] : tail),
-    ...accepted, ...quantitative.slice(1), ...facts, ...topic.evidence];
+    ...accepted, ...details, ...quantitative.slice(1), ...facts, ...topic.evidence];
   const selected: string[] = [];
   for (const sentence of pool) {
     if (selected.length >= limit) break;
     const sentenceWords = new Set(words(sentence));
     if (selected.some(prev => {
       if (signature(prev) === signature(sentence)) return true;
+      if (depth === 'comprehensive' || depth === 'textbook') return false;
       if (isMath(prev) || isMath(sentence) || hasDigits(prev) || hasDigits(sentence)) return false;
       const existing = new Set(words(prev));
       return [...sentenceWords].filter(w => existing.has(w)).length / Math.max(existing.size, sentenceWords.size, 1) >= 0.83;
@@ -215,9 +243,12 @@ export function composeSection(topic: Topic, depth: SummaryDepth, aiText = '') {
   });
   const section: SummarySection = {
     heading: topic.title, pageRange: topic.ref,
+    takeaways: (depth === 'comprehensive' || depth === 'textbook') && selected.length > 3
+      ? details.filter(s => selected.includes(s)).slice(0, 3).map(s => factRole(s) + ' · ' + s) : [],
     content: selected.map((s, i) => (i && (isMath(s) || i % 3 === 0) ? '\n\n' : i ? ' ' : '') + s).join(''),
   };
-  return { section, usedModel: selected.some(s => accepted.includes(s)) };
+  const preferred = accepted.find(line => selected.includes(line));
+  return { section, highlight: preferred || selected[0], usedModel: !!preferred };
 }
 
 // Keep column bindings from an actual table instead of inventing a comparison.
@@ -242,37 +273,52 @@ export function firstSourceTable(sources: ExtractedSourceItem[]) {
   }
 }
 
-export function practiceQuestions(topics: Topic[], selected: GuideFormat[]): GuideQuestion[] {
+export function practiceQuestions(topics: Topic[], selected: GuideFormat[], requested?: number): GuideQuestion[] {
   if (!selected.length) return [];
   const bank = topics.flatMap(t => t.evidence.filter(s => !isMath(s) && s.length >= 30 && s.length <= 245)
     .map(s => ({ text: s, topic: t })));
   if (!bank.length) return [];
   const questions: GuideQuestion[] = [];
-  const terms = distinct(bank.flatMap(b => words(b.text).filter(w => w.length >= 6)));
+  // Prefer a course term over a connector or an introductory adverb.
+  const termsOf = (text: string) => (text.match(/\p{L}{5,}/gu) || []).filter(w =>
+    !/^(?:olarak|ancak|bunun|olduğu|sonucu|sadece|örneğin|örnek|dolayı|nedeniyle|böylece|çünkü|büyük|önemli|özellikle|üzerinde|sonra|önce|arasında|fakat|diğer|genellikle|durumda|bulunur|kabul|denir|mesela|olursa|edilir|kadar|zaman|ifade|göre|ortaya|çıkar|yapılan|şekilde|tarafından)$/iu.test(w));
+  const terms = distinct(bank.flatMap(b => termsOf(b.text).map(lower)));
   const choices = distinct(selected) as GuideFormat[];
-  const count = Math.min(8, Math.max(choices.length, Math.min(topics.length, choices.length * 2)));
-  for (let i = 0; i < count && choices.length; i++) {
-    const format = choices[i % choices.length];
-    const { text, topic } = bank[Math.floor(i * bank.length / count)];
-    const word = (text.match(/\p{L}{5,}/gu) || []).find(w => !/^(?:olarak|ancak|bunun|olduğu|sonucu|sadece)$/iu.test(w));
-    const base = { format, ref: topic.ref };
+  const count = requested ?? Math.min(8, Math.max(choices.length, Math.min(topics.length, choices.length * 2)));
+  const asked = new Set<string>();
+  const pool = bank.length <= count ? bank : Array.from({ length: count }, (_, i) => bank[Math.floor(i * bank.length / count)]);
+  const candidates = [...pool, ...bank.filter(b => !pool.includes(b))];
+  for (let i = 0; i < candidates.length * choices.length && questions.length < count; i++) {
+    const format = choices[(i % candidates.length + Math.floor(i / candidates.length)) % choices.length];
+    const { text, topic } = candidates[i % candidates.length];
+    const topicTerms = words(topic.title);
+    const tokens = termsOf(text);
+    const word = tokens.find(w => topicTerms.includes(lower(w))) || tokens[0];
+    const base = { format, ref: topic.ref, evidence: text };
+    const add = (q: GuideQuestion) => {
+      if (asked.has(signature(q.prompt))) return;
+      asked.add(signature(q.prompt));
+      questions.push(q);
+    };
     if (format === 'written') {
-      questions.push({ ...base, prompt: '“' + topic.title + '” konusunun ana fikrini kendi cümlelerinle açıkla.', answer: text });
+      if (!word) continue;
+      add({ ...base, prompt: '“' + topic.title + '” bölümünde “' + word + '” ifadesi hangi bağlamda kullanılıyor? Kendi cümlelerinle açıkla.', answer: text });
     } else if (format === 'boolean') {
       const opposite: Record<string, string> = {
         artar: 'azalır', azalır: 'artar', bağımsızdır: 'bağımlıdır', düşer: 'yükselir', yükselir: 'düşer',
         pozitiftir: 'negatiftir', negatiftir: 'pozitiftir', zorunludur: 'isteğe bağlıdır',
       };
-      const altered = text.replace(/(artar|azalır|bağımsızdır|düşer|yükselir|pozitiftir|negatiftir|zorunludur)(?=[.!?]?$)/u,
+      const altered = questions.length % 2 === 0 ? text : text.replace(/(artar|azalır|bağımsızdır|düşer|yükselir|pozitiftir|negatiftir|zorunludur)(?=[.!?]?$)/u,
         token => opposite[token]);
-      questions.push({ ...base, prompt: altered, answer: altered === text ? 'Doğru. ' + text : 'Yanlış. ' + text });
+      add({ ...base, prompt: altered, answer: altered === text ? 'Doğru. ' + text : 'Yanlış. ' + text });
     } else if (word) {
       const prompt = text.replace(word, '_____');
       const options = format === 'test'
-        ? [lower(word), ...terms.filter(t => !lower(text).includes(t)).slice(0, 3)].sort((a, b) => a.localeCompare(b, 'tr'))
+        ? [lower(word), ...terms.filter(t => !lower(text).includes(t))
+          .sort((a, b) => Number(b.endsWith(lower(word).slice(-2))) - Number(a.endsWith(lower(word).slice(-2)))).slice(0, 3)].sort((a, b) => a.localeCompare(b, 'tr'))
         : undefined;
       if (options && options.length < 2) continue;
-      questions.push({ ...base, prompt, answer: word, options });
+      add({ ...base, prompt, answer: word, options });
     }
   }
   return questions;
