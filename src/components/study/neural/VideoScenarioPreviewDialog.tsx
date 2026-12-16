@@ -1,3 +1,4 @@
+import { buildGuideTopics, needsVisualAnalysis } from '@/lib/studyGuide';
 import { useEffect, useState } from 'react';
 import {
   ArrowDown,
@@ -92,6 +93,20 @@ export function buildInitialVideoScenarioPlan(
   const lessonTitle = firstSourceName
     ? `${firstSourceName} — Videolu Ders`
     : `${notebookTitle || courseName} — Videolu Ders`;
+
+  const sources = canonicalAnalysis.profiles.map(p => p.source);
+  const { topics } = buildGuideTopics(sources, 'standard', true);
+  if (topics.length && !sources.some(s => s.audio) && !needsVisualAnalysis(sources)) {
+    return {
+      lessonTitle, courseName, narrationStyle: 'academic', speechPace: 'normal',
+      learningObjectives: topics.slice(0, 4).map(t => t.title + ' konusunu açıklayabilmek'),
+      chapters: topics.map(t => {
+        const kind = inferDiagramType(t.title, courseName);
+        return { id: t.id, title: t.title, focusNotes: '', pageHint: t.ref,
+          diagramType: kind === 'curve' ? 'visual' : kind };
+      }),
+    };
+  }
 
   const rawHeadings = Array.from(
     new Set(
@@ -223,7 +238,7 @@ export function VideoScenarioPreviewDialog({
 
   const removeChapter = (id: string) => {
     setPlan((prev) => {
-      if (prev.chapters.length <= 2) return prev;
+      if (prev.chapters.length <= 1) return prev;
       return {
         ...prev,
         chapters: prev.chapters.filter((ch) => ch.id !== id),
@@ -238,8 +253,8 @@ export function VideoScenarioPreviewDialog({
         ...prev.chapters,
         {
           id: `ch-${Date.now()}`,
-          title: `Bölüm ${prev.chapters.length + 1}: Ek Konu Derinleştirmesi`,
-          focusNotes: 'Kaynak içi ek örnekler ve sınav değerlendirmesi.',
+          title: '',
+          focusNotes: '',
           diagramType: 'visual',
         },
       ],
@@ -273,7 +288,7 @@ export function VideoScenarioPreviewDialog({
 
   const canConfirm =
     plan.lessonTitle.trim().length >= 3 &&
-    plan.chapters.length >= 2 &&
+    plan.chapters.length >= 1 &&
     plan.chapters.every((ch) => ch.title.trim().length >= 2);
 
   return (
@@ -458,7 +473,7 @@ export function VideoScenarioPreviewDialog({
                         type="button"
                         variant="ghost"
                         size="icon"
-                        disabled={plan.chapters.length <= 2}
+                        disabled={plan.chapters.length <= 1}
                         onClick={() => removeChapter(ch.id)}
                         className="h-7 w-7 text-muted-foreground hover:text-destructive"
                         title="Bölümü kaldır"
@@ -496,6 +511,7 @@ export function VideoScenarioPreviewDialog({
                     </Select>
                   </div>
 
+                  {ch.pageHint && <p className="break-words text-[11px] text-muted-foreground">{ch.pageHint}</p>}
                   <Input
                     value={ch.focusNotes}
                     onChange={(e) => updateChapter(ch.id, { focusNotes: e.target.value })}

@@ -15,6 +15,7 @@
  */
 
 import { supabase } from '@/integrations/supabase/client';
+import { buildGuideTopics, needsVisualAnalysis, practiceQuestions } from './studyGuide';
 import {
   sanitizeSummaryContent,
   sanitizeSummarySection,
@@ -631,6 +632,16 @@ export async function runMultiStageAcademicSummaryPipeline(params: {
     documentProfile: plan.profile,
   });
   checkAborted();
+
+  const requiresExistingEngine = needsVisualAnalysis(bundle.sources) ||
+    (settings.materialType === 'summary' && settings.deepResearch);
+  if (settings.guide && !bundle.audio && (settings.guide.localOnly || !requiresExistingEngine)) {
+    const { composeStudyGuide } = await import('./composeStudyGuide');
+    return composeStudyGuide({ ...params, bundle }, plan, invokeEdgeSummaryStage);
+  }
+  if (settings.guide?.localOnly && bundle.audio) {
+    throw new Error('Yerel modda ses kaydı yerine yazıya dökülmüş metin ekle.');
+  }
 
   onProgress?.({
     stage: 4,
@@ -1258,7 +1269,7 @@ export async function runMultiStageAcademicSummaryPipeline(params: {
       isMultiCourse: bundle.isMultiCourse,
       jobId,
       analyzedAt: nowIso,
-      pdfReady: true,
+      pdfReady: false,
       sourceStats: {
         sourceCount: bundle.sourceCount || 1,
         wordCount: plan.profile.totalWords,
@@ -1269,6 +1280,14 @@ export async function runMultiStageAcademicSummaryPipeline(params: {
   });
 
   // ==================== STAGE 10: PDF OLUŞTURULUYOR ====================
+  if (settings.guide?.formats.length) {
+    const { topics } = buildGuideTopics(bundle.sources, settings.summaryDepth);
+    finalSummary.practice = practiceQuestions(topics, settings.guide.formats);
+    if (!finalSummary.practice.length) {
+      finalSummary.extractionNotices = [...(finalSummary.extractionNotices || []),
+        'Tekrar soruları için kaynakta yeterli okunabilir metin yoktu.'];
+    }
+  }
   onProgress?.({
     stage: 10,
     stageCode: 'building_pdf',
@@ -1295,6 +1314,7 @@ export async function runMultiStageAcademicSummaryPipeline(params: {
     }
   }
 
+  if (finalSummary.metadata) finalSummary.metadata.pdfReady = Boolean(pdfBytes?.length);
   return {
     content: finalSummary,
     model: resolvedSourceMode === 'local' ? 'EconNotes Çok Aşamalı Akademik Motor (Yerel)' : usedModel,

@@ -1132,6 +1132,75 @@ function drawOverallProgressBar(
 // ANA RENDER FONKSİYONU
 // ============================================================================
 
+// The active sentence, not an estimated wall clock, drives the highlight.
+function drawGuideSlide(ctx: CanvasRenderingContext2D, f: StageFrame, dark: boolean) {
+  const scene = f.scene;
+  const active = Math.min(Math.max(0, f.sentenceIndex), scene.sentences.length - 1);
+  const start = Math.floor(active / 3) * 3;
+  const lines = scene.sentences.slice(start, start + 3);
+  const ink = dark ? '#f2f6ff' : '#122141';
+  const muted = dark ? '#aec2db' : '#506785';
+  const blue = dark ? '#8acbff' : '#184eb5';
+  const tint = dark ? '#102c51' : '#e3eeff';
+  const paper = dark ? '#142139' : '#ffffff';
+  const x = 92, width = STAGE_W - 2 * x;
+  ctx.save();
+  ctx.textBaseline = 'top';
+  ctx.fillStyle = blue;
+  ctx.font = font(800, 35);
+  ctx.fillText('EconNotes', x, 54);
+  ctx.font = font(600, 27);
+  ctx.fillStyle = muted;
+  ctx.fillText(f.courseLabel, 348, 62, 1000);
+  ctx.textAlign = 'right';
+  ctx.fillText('Bölüm ' + (f.sceneIndex + 1) + ' / ' + f.sceneCount, STAGE_W - x, 62);
+  ctx.textAlign = 'left';
+  ctx.fillStyle = ink;
+  ctx.font = font(800, scene.title.length > 48 ? 48 : 60);
+  ctx.fillText(scene.title, x, 135, width);
+  ctx.font = font(500, 26);
+  ctx.fillStyle = muted;
+  ctx.fillText(scene.sourceLabel || '', x, 222, width - 250);
+  const gap = 18;
+  const available = (f.showSubtitles ? 887 : 1004) - 297;
+  const comparison = scene.diagram.type === 'comparison' && lines.length === 2;
+  const cardHeight = comparison ? available : (available - (lines.length - 1) * gap) / lines.length;
+  const cardWidth = comparison ? (width - gap) / 2 : width;
+  lines.forEach((sentence, i) => {
+    const selected = start + i === active;
+    const formula = /[=≤≥≈]/.test(sentence);
+    const top = 297 + (comparison ? 0 : i * (cardHeight + gap));
+    const left = x + (comparison ? i * (cardWidth + gap) : 0);
+    rr(ctx, left, top, cardWidth, cardHeight, 24);
+    ctx.fillStyle = selected ? tint : paper;
+    ctx.fill();
+    if (selected) {
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = blue;
+      ctx.stroke();
+    }
+    const center = top + cardHeight / 2;
+    ctx.fillStyle = selected ? blue : muted;
+    ctx.font = font(700, 28);
+    ctx.fillText(String(start + i + 1).padStart(2, '0'), left + 34, center - 16);
+    const textWidth = cardWidth - 154;
+    let size = formula && sentence.length < 46 ? 57 : (lines.length === 1 ? 52 : 39);
+    let wrapped: string[];
+    do {
+      ctx.font = font(formula || selected ? 700 : 500, size);
+      wrapped = wrapText(ctx, sentence, textWidth, 12);
+      if (wrapped.length * (size + 12) < cardHeight - 20 || size <= 27) break;
+      size -= 2;
+    } while (size > 0);
+    ctx.fillStyle = formula && selected ? blue : ink;
+    const y = center - wrapped.length * (size + 12) / 2 + 5;
+    wrapped.forEach((line, row) => ctx.fillText(line, left + 108, y + row * (size + 12), textWidth));
+  });
+  ctx.restore();
+  drawSubtitleBar(ctx, f);
+  drawOverallProgressBar(ctx, f.overall, { ...THEME_PALETTES.society, accent: blue }, dark);
+}
+
 export function renderStage(ctx: CanvasRenderingContext2D, f: StageFrame): void {
   const dark = f.layoutMode === 'whiteboard' || f.layoutMode === 'focus';
   const palette = THEME_PALETTES[f.scene.diagram.visualTheme] || THEME_PALETTES.society;
@@ -1149,6 +1218,8 @@ export function renderStage(ctx: CanvasRenderingContext2D, f: StageFrame): void 
   ctx.fillStyle = bg;
   ctx.fillRect(0, 0, STAGE_W, STAGE_H);
   ctx.restore();
+
+  if (f.scene.sourceLabel !== undefined) return drawGuideSlide(ctx, f, dark);
 
   // 2) Üst Bilgi Çubuğu ve Bölüm Başlığı
   drawTopBar(ctx, f, palette, dark);

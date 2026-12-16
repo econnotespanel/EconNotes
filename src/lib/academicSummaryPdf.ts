@@ -1137,6 +1137,17 @@ export async function generateAcademicSummaryPdfBytes(
     });
   }
 
+  if (summary.practice?.length) {
+    for (const [index, question] of summary.practice.entries()) {
+      const lines = [question.prompt, ...(question.options || []).map((o, j) => String.fromCharCode(65 + j) + ') ' + o),
+        'Yanıt: ' + question.answer, question.ref];
+      const bodyLines = lines.flatMap(line => wrapTextToLines(line, fontRegular, 9.5, CONTENT_W - 26));
+      ensureSpace(64 + bodyLines.length * 14);
+      drawCalloutBox({ title: 'TEKRAR SORUSU ' + (index + 1), bodyLines,
+        bgColor: COLORS.softBlueBg, borderColor: COLORS.brandBlue, titleColor: COLORS.brandDark });
+    }
+  }
+
   // ==================== APPENDIX: SYNTHESIS & QUALITY AUDIT ====================
   if (summary.summarySynthesis) {
     ensureSpace(70);

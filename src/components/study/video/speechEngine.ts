@@ -112,6 +112,16 @@ export function normalizeForTurkishSpeech(raw: string): string {
     return ORDINAL_TR[n] ? `${ORDINAL_TR[n]} aşama olan ` : '';
   });
 
+  // Preserve signs and operation order in spoken formulas instead of reading "/" as "veya".
+  t = t.replace(/(^|[\s(])[−-](?=\d)/g, '$1eksi ');
+  if (/[=≤≥≈]|\d\s*[/×÷]\s*\d/.test(t)) {
+    t = t.replace(/\(/g, ' parantez aç ').replace(/\)/g, ' parantez kapat ')
+      .replace(/<=|≤/g, ' küçük eşit ').replace(/>=|≥/g, ' büyük eşit ')
+      .replace(/=/g, ' eşittir ').replace(/≈/g, ' yaklaşık ')
+      .replace(/\+/g, ' artı ').replace(/[−-]/g, ' eksi ')
+      .replace(/[×*]/g, ' çarpı ').replace(/[/÷]/g, ' bölü ');
+  }
+
   // Parantez içi açıklamaları doğal virgül nefesine çevir
   t = t.replace(/\s*\(([^)]{2,140})\)/g, ', $1,');
 
@@ -758,6 +768,31 @@ function getStudioAudio(): HTMLAudioElement {
   return sharedStudioAudio;
 }
 
+// Capture only the studio clip channel. Browser speech synthesis does not expose a media track.
+let mixer: { ctx: AudioContext; input: MediaElementAudioSourceNode } | undefined;
+export function connectRecordingAudio(stream: MediaStream): (() => void) | undefined {
+  if (typeof AudioContext === 'undefined') return;
+  try {
+    if (!mixer) {
+      const ctx = new AudioContext();
+      const input = ctx.createMediaElementSource(getStudioAudio());
+      input.connect(ctx.destination);
+      mixer = { ctx, input };
+    }
+    const { ctx, input } = mixer;
+    void ctx.resume().catch(() => {});
+    const output = ctx.createMediaStreamDestination();
+    input.connect(output);
+    output.stream.getAudioTracks().forEach(track => stream.addTrack(track));
+    return () => {
+      input.disconnect(output);
+      output.stream.getTracks().forEach(track => track.stop());
+    };
+  } catch {
+    return;
+  }
+}
+
 function detachStudioAudio(audio: HTMLAudioElement) {
   audio.onplay = null;
   audio.onended = null;
@@ -777,6 +812,7 @@ export function setStudioMasterVolume(volume: number, muted: boolean): void {
 }
 
 export function unlockStudioAudio(): void {
+  if (mixer?.ctx.state === 'suspended') void mixer.ctx.resume().catch(() => {});
   if (typeof window === 'undefined') return;
   const audio = getStudioAudio();
   if (audio.src && audio.src !== SILENT_WAV && !audio.paused) return;
@@ -850,7 +886,7 @@ export function playSceneConversationally(opts: PlaySceneSpeechOptions): () => v
     onComplete,
   } = opts;
 
-  if (typeof window === 'undefined' || muted || volume <= 0.01) {
+  if (typeof window === 'undefined') {
     return () => {};
   }
 
@@ -865,7 +901,8 @@ export function playSceneConversationally(opts: PlaySceneSpeechOptions): () => v
   let activeAudio: HTMLAudioElement | null = null;
   let rafEnergyId: number | null = null;
 
-  const synth = 'speechSynthesis' in window ? window.speechSynthesis : null;
+  const silent = muted || volume <= 0.01;
+  const synth = !silent && 'speechSynthesis' in window ? window.speechSynthesis : null;
   synth?.cancel();
 
   if (synth) {
@@ -1024,9 +1061,31 @@ export function playSceneConversationally(opts: PlaySceneSpeechOptions): () => v
     });
   };
 
-  const speakTurnViaBrowserFallback = async (turn: SpeakerTurn, tIdx: number) => {
-    if (!synth || cancelled) {
+  // Muted playback and devices without a speech engine still need timed captions and completion.
+  const readSilently = (turn: SpeakerTurn, tIdx: number) => {
+    const start = performance.now();
+    const lengths = turn.displaySentences.map(s => Math.max(1.6, s.length / 13.4));
+    const tick = () => {
+      if (cancelled) return;
+      let elapsed = (performance.now() - start) * playbackSpeed / 1000;
+      for (let j = 0; j < lengths.length; j++) {
+        if (elapsed < lengths[j]) {
+          const ratio = elapsed / lengths[j];
+          onBoundaryProgress(turn.sentenceIndices[j], Math.floor(ratio * turn.displaySentences[j].length), false);
+          rafEnergyId = requestAnimationFrame(tick);
+          return;
+        }
+        elapsed -= lengths[j];
+      }
       scheduleNextTurn(tIdx);
+    };
+    tick();
+  };
+
+  const speakTurnViaBrowserFallback = async (turn: SpeakerTurn, tIdx: number) => {
+    if (cancelled) return;
+    if (!synth) {
+      readSilently(turn, tIdx);
       return;
     }
     await waitForBrowserVoicesReady(350);
@@ -1074,13 +1133,16 @@ export function playSceneConversationally(opts: PlaySceneSpeechOptions): () => v
       }
     };
 
-    const done = () => scheduleNextTurn(tIdx);
-    utter.onend = done;
-    utter.onerror = (ev: SpeechSynthesisErrorEvent) => {
-      if (cancelled || ev.error === 'interrupted' || ev.error === 'canceled') return;
-      done();
+    let settled = false;
+    const finish = (failed: boolean) => {
+      if (settled || cancelled) return;
+      settled = true;
+      if (failed) readSilently(turn, tIdx);
+      else scheduleNextTurn(tIdx);
     };
-    synth.speak(utter);
+    utter.onend = () => finish(false);
+    utter.onerror = () => finish(true);
+    try { synth.speak(utter); } catch { finish(true); }
   };
 
   const speakTurnAt = async (tIdx: number) => {
@@ -1096,13 +1158,18 @@ export function playSceneConversationally(opts: PlaySceneSpeechOptions): () => v
     onBreathPause(false);
     onBoundaryProgress(turn.sentenceIndices[0], 0, false);
 
+    if (silent) {
+      readSilently(turn, tIdx);
+      return;
+    }
+
     // Sıradaki 2 konuşmacı bloğunu şimdiden arka planda sentezle (sıfır bekleme ile söz geçişi)
     prefetchTurn(tIdx + 1);
     prefetchTurn(tIdx + 2);
 
     onBuffering?.(true);
     const clip = await withTimeout(
-      synthesizeTurnAudio(turn, assignments, preferCloudNeural),
+      synthesizeTurnAudio(turn, assignments, preferCloudNeural).catch(() => null),
       TURN_SYNTH_TIMEOUT_MS,
     );
     if (cancelled) return;

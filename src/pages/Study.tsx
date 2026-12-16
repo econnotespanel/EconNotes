@@ -85,7 +85,8 @@ const NeuralVideoStudioLazy = lazy(() => import('@/components/study/neural/Neura
 
 const DEFAULT_SETTINGS: StudioGenerationSettings = {
   materialType: 'summary',
-  summaryDepth: 'comprehensive',
+  summaryDepth: 'standard',
+  guide: { formats: [], localOnly: false },
   deepResearch: false,
   pedagogicalStyle: 'balanced',
   questionCount: 10,
@@ -145,6 +146,8 @@ export default function Study() {
   const [generationLabel, setGenerationLabel] = useState('');
   const [pendingCourseConfirmType, setPendingCourseConfirmType] = useState<MaterialType | null>(null);
   const [pendingMultiCourseType, setPendingMultiCourseType] = useState<MaterialType | null>(null);
+  const [pendingSourceAnalysis, setPendingSourceAnalysis] = useState<ReturnType<typeof buildCanonicalSourceAnalysis> | null>(null);
+  const [videoAnalysis, setVideoAnalysis] = useState<ReturnType<typeof buildCanonicalSourceAnalysis> | null>(null);
   const [videoScenarioOpen, setVideoScenarioOpen] = useState(false);
   const [focusMode, setFocusMode] = useState(false);
   const [isBrowserFullscreen, setIsBrowserFullscreen] = useState(false);
@@ -927,6 +930,7 @@ export default function Study() {
       return;
     }
 
+    const fromNotes = targetType === 'summary' || targetType === 'video';
     const overrideCourseAssignments = options?.overrideCourseAssignments;
 
     const checkedSources = activeNotebook.sources
@@ -967,9 +971,9 @@ export default function Study() {
         };
       });
 
-    // Ayrıntılı özet üretiminde seçili ham kaynak dosyaları varsa önceki AI materyallerini kesinlikle karıştırma
+    // Özet ve videoda seçilen ham notlara önceki üretimleri ekleme.
     let allSelectedSources =
-      targetType === 'summary' && checkedSources.length > 0
+      fromNotes && checkedSources.length > 0
         ? [...checkedSources]
         : [...checkedSources, ...checkedMatSources];
     if (options?.isolateCourse) {
@@ -994,26 +998,29 @@ export default function Study() {
 
     // Build shared Canonical Source Analysis over the exact checked sources
     // Özet üretiminde önceki AI özetlerinin başlıklarını yeni analize kesinlikle enjekte etme
-    const freshAnalysis = buildCanonicalSourceAnalysis({
+    const freshAnalysis = options?.videoScenarioPlan && videoAnalysis ? videoAnalysis : buildCanonicalSourceAnalysis({
       sources: allSelectedSources,
-      allMaterials: targetType === 'summary' ? [] : materials,
-      includePriorSummarySync: targetType !== 'summary',
+      allMaterials: fromNotes ? [] : materials,
+      includePriorSummarySync: !fromNotes,
     });
 
     // Gate 1: If any source's course is uncertain and not confirmed yet, ask the user instead of guessing!
     if (!overrideCourseAssignments && freshAnalysis.hasUnconfirmedCourses) {
+      setPendingSourceAnalysis(freshAnalysis);
       setPendingCourseConfirmType(targetType);
       return;
     }
 
     // Gate 2: Multi-Course Merge Approval — NEVER silently blend distinct courses without explicit user confirmation!
     if (!options?.allowMultiCourse && !options?.isolateCourse && freshAnalysis.isMultiCourse) {
+      setPendingSourceAnalysis(freshAnalysis);
       setPendingMultiCourseType(targetType);
       return;
     }
 
     // Gate 3: Pre-production Video Scenario & Chapter Plan Preview/Editor before generating a Video Lesson
     if (targetType === 'video' && !options?.skipVideoScenarioDialog && !options?.videoScenarioPlan) {
+      setVideoAnalysis(freshAnalysis);
       setVideoScenarioOpen(true);
       return;
     }
@@ -1038,6 +1045,7 @@ export default function Study() {
     const nextSettings: StudioGenerationSettings = {
       ...settings,
       materialType: targetType,
+      guide: { formats: settings.guide?.formats || [], localOnly: engine.prefs.routingPolicy === 'local_privacy' },
       userId: user.id,
       generationNonce: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
       previousQuestions: targetType === 'quiz' ? priorQuestions : undefined,
@@ -1071,7 +1079,7 @@ export default function Study() {
           toast.success(
             qaScore
               ? `Ayrıntılı akademik özet hazırlandı (Kalite: %${qaScore}) ve EconNotes hesabınıza kaydedildi.`
-              : 'Ayrıntılı akademik özet hazırlandı ve EconNotes hesabınıza kaydedildi.',
+              : 'Özet hazırlandı ve EconNotes hesabına kaydedildi.',
           );
         },
       });
@@ -1152,7 +1160,9 @@ export default function Study() {
       setActiveMaterial(saved);
       void indexMaterialSilent(saved);
 
-      if (result.sourceMode === 'local') {
+      if (result.sourceMode === 'local' && targetType === 'video' && result.content.guideVideo) {
+        toast.info('Videolu özet doğrudan seçili kaynaklardan derlendi ve kaydedildi.');
+      } else if (result.sourceMode === 'local') {
         toast.warning(
           'Yapay zekâ bağlantısına geçici olarak ulaşılamadı; yerel yapısal ayrıştırıcı ile oluşturuldu.',
         );
@@ -1184,6 +1194,7 @@ export default function Study() {
     setPendingMultiCourseType(null);
     updateActiveNotebook((nb) => {
       const keepIds = nb.sources
+        .filter((s) => nb.checkedSourceIds.includes(s.id))
         .filter((s) => {
           const analyzed = enrichSourceWithCourseDetection(s);
           return (analyzed.course || analyzed.detectedCourse) === courseName;
@@ -1280,6 +1291,8 @@ export default function Study() {
       const nextSettings: StudioGenerationSettings = {
         ...settings,
         materialType: targetType,
+        videoScenarioPlan: undefined,
+        guide: { formats: settings.guide?.formats || [], localOnly: engine.prefs.routingPolicy === 'local_privacy' },
         userId: user.id,
         generationNonce: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
         previousQuestions:
@@ -1550,6 +1563,8 @@ export default function Study() {
           ...settings,
           materialType: 'summary',
           summaryDepth: 'textbook',
+          videoScenarioPlan: undefined,
+          guide: { formats: settings.guide?.formats || [], localOnly: engine.prefs.routingPolicy === 'local_privacy' },
           deepResearch: true,
         },
         onCompleted: (saved) => {
@@ -1744,7 +1759,8 @@ export default function Study() {
                   userId={user.id}
                   notebooks={notebooks}
                   activeNotebook={activeNotebook}
-                  canonicalAnalysis={canonicalAnalysis}
+                  canonicalAnalysis={(pendingCourseConfirmType || pendingMultiCourseType) && pendingSourceAnalysis
+                    ? pendingSourceAnalysis : canonicalAnalysis}
                   focusMode={focusMode}
                   onSelectNotebook={setActiveNotebookId}
                   onCreateNotebook={handleCreateNotebook}
@@ -1840,7 +1856,7 @@ export default function Study() {
       <VideoScenarioPreviewDialog
         open={videoScenarioOpen}
         onOpenChange={setVideoScenarioOpen}
-        canonicalAnalysis={canonicalAnalysis}
+        canonicalAnalysis={videoAnalysis || canonicalAnalysis}
         notebookTitle={activeNotebook?.title || 'Çalışma Defterim'}
         onConfirm={handleConfirmVideoScenario}
       />

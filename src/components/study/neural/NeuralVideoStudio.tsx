@@ -59,6 +59,7 @@ import {
   type StudioContent,
 } from '../video/sceneModel';
 import {
+  connectRecordingAudio,
   discoverTurkishVoices,
   playSceneConversationally,
   preloadAssignedNeuralVoices,
@@ -187,7 +188,9 @@ export const NeuralVideoStudio: React.FC<NeuralVideoStudioProps> = ({
   const [elapsedSceneTime, setElapsedSceneTime] = useState(0);
   const [isMuted, setIsMuted] = useState(false);
   const [volume, setVolume] = useState(1);
-  const [playbackSpeed, setPlaybackSpeed] = useState(1);
+  const guide = material.content as { guideLocal?: boolean; guidePace?: string } | null;
+  const offline = Boolean(guide?.guideLocal);
+  const [playbackSpeed, setPlaybackSpeed] = useState(guide?.guidePace === 'calm' ? 0.85 : guide?.guidePace === 'brisk' ? 1.15 : 1);
   const [showSubtitles, setShowSubtitles] = useState(true);
   const [layoutMode, setLayoutMode] = useState<StudioLayoutMode>('standard');
   const [liveSpeaker, setLiveSpeaker] = useState<Speaker>('Deniz');
@@ -335,9 +338,9 @@ export const NeuralVideoStudio: React.FC<NeuralVideoStudioProps> = ({
   }, [voiceAssignments, a11y.lowDataMode]);
 
   useEffect(() => {
-    if (!activeScene || a11y.lowDataMode) return;
-    prewarmSceneAudio(activeScene, voiceAssignments, true);
-  }, [activeScene, voiceAssignments, a11y.lowDataMode]);
+    if (!activeScene || a11y.lowDataMode || isMuted || !volume) return;
+    prewarmSceneAudio(activeScene, voiceAssignments, !offline);
+  }, [activeScene, voiceAssignments, a11y.lowDataMode, isMuted, volume, offline]);
 
   const stopSpeech = useCallback(() => {
     if (stopSpeechRef.current) {
@@ -396,7 +399,7 @@ export const NeuralVideoStudio: React.FC<NeuralVideoStudioProps> = ({
     const startPlayback = async () => {
       setIsBufferingSpeech(true);
       try {
-        await prepareSceneFirstTurn(activeScene, voiceAssignments, !a11y.lowDataMode);
+        if (!isMuted && volume > 0.01) await prepareSceneFirstTurn(activeScene, voiceAssignments, !a11y.lowDataMode && !offline, pos.sentenceIndex);
       } catch {
         // fallback handled by speechEngine
       }
@@ -409,7 +412,7 @@ export const NeuralVideoStudio: React.FC<NeuralVideoStudioProps> = ({
         playbackSpeed,
         volume,
         muted: isMuted,
-        preferCloudNeural: !a11y.lowDataMode,
+        preferCloudNeural: !a11y.lowDataMode && !offline,
         startSentenceIndex: pos.sentenceIndex,
         onSpeakerChange: (spk) => {
           if (!cancelled) setLiveSpeaker(spk);
@@ -446,6 +449,7 @@ export const NeuralVideoStudio: React.FC<NeuralVideoStudioProps> = ({
             jumpToScene(activeSceneIndex + 1, 0, true);
           } else {
             setIsPlaying(false);
+            if (mediaRecorderRef.current?.state === 'recording') mediaRecorderRef.current.stop();
             setActiveOverlay('wrapup');
           }
         },
@@ -465,6 +469,7 @@ export const NeuralVideoStudio: React.FC<NeuralVideoStudioProps> = ({
     activeSceneIndex,
     scenes.length,
     playbackSpeed,
+    offline,
     voiceAssignments,
     a11y.lowDataMode,
     volume,
@@ -717,16 +722,22 @@ export const NeuralVideoStudio: React.FC<NeuralVideoStudioProps> = ({
       return;
     }
 
+    if (!MediaRecorder.isTypeSupported('video/webm')) {
+      toast.info('Bu tarayıcı WebM kaydını desteklemiyor.');
+      return;
+    }
+    if (!window.confirm('WebM kaydı oynatma sırasında oluşturulur. Stüdyo sesleri desteklenen cihazlarda kayda eklenir. Tarayıcı seslendirmesi kaydedilemez. Altyazılar açıkken kaydetmeni öneririz.')) return;
+    let release: (() => void) | undefined;
     try {
       const stream = canvas.captureStream(30);
-      const mimeType = MediaRecorder.isTypeSupported('video/webm;codecs=vp9')
-        ? 'video/webm;codecs=vp9'
-        : MediaRecorder.isTypeSupported('video/webm')
-        ? 'video/webm'
-        : '';
-      const recorder = mimeType
-        ? new MediaRecorder(stream, { mimeType })
-        : new MediaRecorder(stream);
+      const disconnect = connectRecordingAudio(stream);
+      release = () => {
+        disconnect?.();
+        stream.getTracks().forEach(tr => tr.stop());
+      };
+      const preferred = disconnect ? 'video/webm;codecs=vp9,opus' : 'video/webm;codecs=vp9';
+      const mimeType = MediaRecorder.isTypeSupported(preferred) ? preferred : 'video/webm';
+      const recorder = new MediaRecorder(stream, { mimeType, videoBitsPerSecond: 6_000_000 });
 
       recordedChunksRef.current = [];
       recorder.ondataavailable = (ev) => {
@@ -736,7 +747,7 @@ export const NeuralVideoStudio: React.FC<NeuralVideoStudioProps> = ({
       };
       recorder.onstop = () => {
         setIsRecordingWebm(false);
-        stream.getTracks().forEach((tr) => tr.stop());
+        release?.();
         const blob = new Blob(recordedChunksRef.current, { type: 'video/webm' });
         recordedChunksRef.current = [];
         if (blob.size < 1024) return;
@@ -761,8 +772,10 @@ export const NeuralVideoStudio: React.FC<NeuralVideoStudioProps> = ({
       if (!isPlaying) {
         togglePlay();
       }
+      if (!disconnect) toast.info('Bu cihazda kayıt yalnızca görüntü içerecek.');
       toast.info('Sahne kaydı başladı. Kaydı tamamlayıp indirmek için tekrar "Kaydı Bitir" butonuna tıklayın.');
     } catch {
+      release?.();
       setIsRecordingWebm(false);
       toast.error('WebM video kaydı başlatılamadı.');
     }
