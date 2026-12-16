@@ -75,6 +75,17 @@ describe('Ders notuyla çalışma isteği', () => {
     expect(studio.scenes[0].diagram.nodes.some(n => n.label === 'Bağıntı')).toBe(true);
   });
 
+  it('supports signals without throwIfAborted and stops before requesting work when cancelled', async () => {
+    const analyze = vi.fn().mockResolvedValue(null);
+    const signal = { aborted: false } as AbortSignal;
+    await composeStudyGuide({ bundle, settings, jobId: 'older', signal }, plan, analyze);
+    expect(analyze).toHaveBeenCalledOnce();
+    const stopped = { aborted: true } as AbortSignal;
+    await expect(composeStudyGuide({ bundle, settings, jobId: 'cancel', signal: stopped }, plan, analyze))
+      .rejects.toMatchObject({ name: 'AbortError' });
+    expect(analyze).toHaveBeenCalledOnce();
+  });
+
   it('does not call an AI endpoint in local mode and explains question shortages', async () => {
     const local = withStudyRequest({ ...base, guide: { formats: [], localOnly: true } }, { ...request, questionCount: 50 });
     const analyze = vi.fn();

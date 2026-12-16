@@ -35,6 +35,10 @@ function batches(topics: Topic[]) {
 
 export async function composeStudyGuide(opts: Options, plan: AnalyzedDocumentPlan, analyze: Analyze): Promise<MultiStageSummaryResult> {
   const { settings, bundle, jobId, signal, onProgress } = opts;
+  const checkAborted = () => {
+    if (signal?.aborted) throw signal.reason || new DOMException('Analiz durduruldu.', 'AbortError');
+  };
+  checkAborted();
   const video = settings.materialType === 'video';
   const depth = settings.summaryDepth;
   const preference = settings.guide!;
@@ -57,7 +61,7 @@ export async function composeStudyGuide(opts: Options, plan: AnalyzedDocumentPla
   const style = video && settings.videoScenarioPlan ? styles[settings.videoScenarioPlan.narrationStyle] : '';
   progress(5, 'academic_analysis', 31, 'Kavramlar, örnekler ve formüller inceleniyor.');
   for (const [i, group] of groups.entries()) {
-    signal?.throwIfAborted();
+    checkAborted();
     const previous = opts.existingCheckpoints?.find(cp => cp.chunkIndex === i && cp.status === 'completed'
       && cp.sections.length === group.length && group.every((g, j) => cp.sections[j].heading === g.title && cp.sections[j].pageRange === g.ref));
     if (previous && previous.guideAssisted !== undefined) {
@@ -82,7 +86,7 @@ export async function composeStudyGuide(opts: Options, plan: AnalyzedDocumentPla
       ].filter(Boolean).join(' ').slice(0, 500),
       noteContext: group.map((t, j) => ['# ' + (j + 1) + ' ' + t.title, t.focus && 'Odak: ' + t.focus, ...t.evidence.map((line, i) => '[K' + (i + 1) + '] ' + line)].filter(Boolean).join('\n')).join('\n\n'),
     });
-    signal?.throwIfAborted();
+    checkAborted();
     const candidates = res?.sourceMode === 'ai' && Array.isArray(res.content.sections) ? res.content.sections : [];
     failures = candidates.length ? 0 : failures + 1;
     const items = group.map((topic, j) => {
@@ -107,7 +111,7 @@ export async function composeStudyGuide(opts: Options, plan: AnalyzedDocumentPla
     checkpoints.push(cp);
     await opts.onCheckpoint?.(cp);
   }
-  signal?.throwIfAborted();
+  checkAborted();
   progress(7, 'merging_sections', 76, 'Bölümler ve kaynak işaretleri birleştiriliyor.');
   const sections = checkpoints.flatMap(c => c.sections).map((s, index) => ({ ...s, index }));
   const assisted = checkpoints.reduce((n, cp) => n + (cp.guideAssisted || 0), 0);
@@ -158,7 +162,7 @@ export async function composeStudyGuide(opts: Options, plan: AnalyzedDocumentPla
     pdfBytes = await opts.buildPdfFn(content, { title: bundle.title, course: bundle.course, createdAt: analyzedAt }).catch(() => undefined);
     if (content.metadata) content.metadata.pdfReady = Boolean(pdfBytes?.length);
   }
-  signal?.throwIfAborted();
+  checkAborted();
   return { content, model: model || checkpoints.find(c => c.guideModel)?.guideModel || 'EconNotes · Kaynak derlemesi',
     sourceMode, plan, checkpoints, pdfBytes };
 }

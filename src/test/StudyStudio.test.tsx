@@ -226,7 +226,7 @@ describe('Redesigned EconNotes Çalışma Stüdyosu', () => {
     mockInvoke.mockResolvedValue({ data: null, error: { message: 'offline in test' } });
   });
 
-  it('renders redesigned Study Studio hub, composes pasted lecture notes, and opens StudyWorkspace on generation', async () => {
+  async function openStudioWithPastedNote() {
     render(
       <MemoryRouter>
         <Study />
@@ -265,7 +265,10 @@ describe('Redesigned EconNotes Çalışma Stüdyosu', () => {
 
     // Source is added and appears in the notebook & sources panel
     expect((await screen.findAllByText(/Yapıştırılan Not/i)).length).toBeGreaterThanOrEqual(1);
+  }
 
+  it('renders redesigned Study Studio hub, composes pasted lecture notes, and opens StudyWorkspace on generation', async () => {
+    await openStudioWithPastedNote();
     // Generate a quiz from the pasted source -> opens full-page NeuralWorkspaceFrame cleanly
     const quizTile = screen.getByRole('button', { name: /Deneme Sınavı/i });
     expect(quizTile).toBeEnabled();
@@ -278,6 +281,22 @@ describe('Redesigned EconNotes Çalışma Stüdyosu', () => {
       { timeout: 10_000 },
     );
   }, 15_000);
+
+  it('builds a multi-output request from the uploaded note and opens its saved video without another generation', async () => {
+    await openStudioWithPastedNote();
+    const input = screen.getByPlaceholderText(/Örn. Ayrıntılı ders notu/);
+    fireEvent.change(input, { target: { value: 'Ayrıntılı ders notu, kısa özet, 2 test sorusu ve şemalı video hazırla.' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Seçilen çalışmayı oluştur' }));
+
+    const pack = await screen.findByRole('region', { name: 'Hazırlanan çalışma' }, { timeout: 10_000 });
+    expect(within(pack).getByText('Ders notu')).toBeInTheDocument();
+    expect(within(pack).getByText('Özeti oku')).toBeInTheDocument();
+    expect(within(pack).getByText('2 soru çöz')).toBeInTheDocument();
+    const calls = mockInvoke.mock.calls.length;
+    fireEvent.click(within(pack).getByRole('button', { name: 'Video özetini izle' }));
+    expect(await screen.findByTestId('video-studio')).toBeInTheDocument();
+    expect(mockInvoke).toHaveBeenCalledTimes(calls);
+  }, 30_000);
 
   it('renders SummaryWorkspace chapters, LaTeX/tables, and interactive mini-checkpoint', () => {
     render(
