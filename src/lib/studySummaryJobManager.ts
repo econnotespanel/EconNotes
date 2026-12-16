@@ -410,7 +410,10 @@ class SummaryJobManager {
     forceNew?: boolean;
     onCompleted?: (material: StudyMaterial, job: SummaryJobState) => void;
   }): Promise<{ job: SummaryJobState; promise: Promise<StudyMaterial | null>; deduplicated: boolean }> {
-    const fp = params.bundle.sourceFingerprint || `fp_${params.bundle.title}_${params.bundle.totalChars}`;
+    const source = params.bundle.sourceFingerprint || `fp_${params.bundle.title}_${params.bundle.totalChars}`;
+    const guide = params.settings.guide;
+    const fp = guide ? [source, 'guide', params.settings.summaryDepth, params.settings.examMode,
+      guide.localOnly, [...guide.formats].sort().join(',')].join(':') : source;
     const sortedIdsKey = [...(params.bundle.sourceIds || params.bundle.sources.map((s) => s.id))].sort().join('|');
     const activeIdsKey = [...(this.activeJob?.sourceIds || [])].sort().join('|');
 
@@ -699,7 +702,7 @@ class SummaryJobManager {
         status: 'completed',
         currentStage: 10,
         stageCode: 'building_pdf',
-        stageLabel: 'Kapsamlı akademik özet ve PDF hazır',
+        stageLabel: result.pdfBytes?.length ? 'Özet ve PDF hazır' : 'Özet hazır. PDF indirirken oluşturulacak.',
         progressPct: 100,
         processedPages: currentJob.totalPages,
         completedChunks: currentJob.totalChunks,

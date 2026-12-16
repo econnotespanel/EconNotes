@@ -57,6 +57,7 @@ export interface StudioDiagram {
 }
 
 export interface StudioScene {
+  sourceLabel?: string;
   id: string;
   index: number;
   /** Sahnenin ana açılış konuşmacısı */
@@ -1870,6 +1871,38 @@ export function buildStudioContent(
   const title = cleanText(c.podcastTitle) || cleanText(c.videoTitle) || cleanFallback;
   const outline = cleanText(c.outline);
   const rawScenes: any[] = Array.isArray(c.scenes) ? c.scenes : [];
+
+  if (c.guideVideo && rawScenes.length) {
+    const scenes = rawScenes.map((raw, index) => {
+      const sentences: string[] = Array.isArray(raw?.sentences)
+        ? raw.sentences.filter((s: unknown) => typeof s === 'string' && s.trim()) : [];
+      if (!sentences.length) return null;
+      const heading = cleanText(raw.title) || title;
+      const nodes = sentences.map((line, i) => ({
+        label: raw.labels?.[i] || heading, subtext: line, badge: String(i + 1),
+      }));
+      const scene = finalizeSceneObject({
+        id: 'guide-' + index, index, title: heading, sentences, speakers: sentences.map(() => 'Deniz'),
+        keyTakeaways: sentences, keyTerms: Array.isArray(raw.keyTerms) ? raw.keyTerms : [],
+        examTip: '', visualCue: String(raw.ref || ''),
+        diagram: {
+          type: raw.visual || 'visual', visualTheme: inferVisualTheme(courseLabel + ' ' + heading),
+          title: heading, rootBadge: courseLabel, nodes, metric: '',
+        },
+      });
+      scene.sourceLabel = String(raw.ref || '');
+      return scene;
+    }).filter((scene): scene is StudioScene => scene !== null);
+    if (scenes.length) {
+      const pairs = scenes.flatMap((scene, sceneIndex) => scene.keyTerms.map(term => ({ ...term, sceneIndex })));
+      const questions: ExamQuestion[] = Array.isArray(c.examQuestions) ? c.examQuestions : [];
+      return {
+        scenes, title, outline, searches: [], matchingPairs: pairs, examQuestions: questions,
+        keyFacts: Array.isArray(c.keyFacts) ? c.keyFacts : [],
+        totalDurationSec: scenes.reduce((sum, scene) => sum + scene.durationSec, 0),
+      };
+    }
+  }
 
   const source =
     rawScenes.length > 0

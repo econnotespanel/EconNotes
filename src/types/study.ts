@@ -1,6 +1,14 @@
 export type MaterialType = 'summary' | 'quiz' | 'flashcards' | 'video';
 
 export type SummaryDepth = 'short' | 'standard' | 'comprehensive' | 'textbook';
+export type GuideFormat = 'test' | 'written' | 'boolean' | 'gap';
+export interface GuideQuestion {
+  format: GuideFormat;
+  ref: string;
+  prompt: string;
+  answer: string;
+  options?: string[];
+}
 
 export type PedagogicalStyle =
   | 'balanced'
@@ -144,6 +152,8 @@ export interface SummaryDocumentProfile {
 }
 
 export interface SummaryChunkCheckpoint {
+  guideAssisted?: number;
+  guideModel?: string;
   chunkIndex: number;
   totalChunks: number;
   pageStart?: number;
@@ -196,6 +206,7 @@ export interface SummaryJobState {
 }
 
 export interface SummaryContent {
+  practice?: GuideQuestion[];
   overview: string;
   disciplineTag?: string;
   disciplineFamily?: SummaryDocumentProfile['disciplineFamily'];
@@ -354,6 +365,9 @@ export interface FlashcardsContent {
 export type StudyContentPayload = Partial<SummaryContent> &
   Partial<QuizContent> &
   Partial<FlashcardsContent> & {
+    guideVideo?: boolean;
+    guideLocal?: boolean;
+    guidePace?: VideoScenarioPlan['speechPace'];
     videoTitle?: string;
     outline?: string;
     videoScript?: string;
@@ -475,6 +489,7 @@ export interface ProcessedStudyBundle {
 }
 
 export interface StudioGenerationSettings {
+  guide?: { formats: GuideFormat[]; localOnly: boolean };
   materialType: MaterialType;
   summaryDepth: SummaryDepth;
   deepResearch: boolean;

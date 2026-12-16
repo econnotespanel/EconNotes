@@ -1,3 +1,4 @@
+import { GuideControls } from './GuideControls';
 import { useMemo, useState } from 'react';
 import {
   AlertTriangle,
@@ -214,8 +215,8 @@ export function NotebookToolsPanel({
   const studioTiles = [
     {
       id: 'summary',
-      title: 'Ayrıntılı Özet Oluştur',
-      subtitle: '10 aşamalı derin analiz & PDF',
+      title: 'Özet Oluştur',
+      subtitle: 'Kaynaklı özet ve PDF',
       icon: FileText,
       primary: true,
       onClick: () => onGenerateType('summary'),
@@ -449,6 +450,7 @@ export function NotebookToolsPanel({
             </div>
           )}
 
+          <GuideControls settings={settings} onChange={onSettingsChange} />
           {/* Unified Minimalist AI Tool Tiles — consistent EconNotes blue/slate hierarchy */}
           <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 xl:grid-cols-2">
             {studioTiles.map((tile) => {
