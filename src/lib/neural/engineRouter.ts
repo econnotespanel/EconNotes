@@ -12,6 +12,7 @@ import {
   type ProgressCallback,
 } from '@/lib/studyAiClient';
 import { neuralEngine } from '@/lib/neural/neuralEngine';
+import { needsVisualAnalysis } from '@/lib/studyGuide';
 import { classifyStudyDomain } from '@/lib/studySourceProcessor';
 import {
   chunkDocument,
@@ -390,6 +391,23 @@ export async function routedGenerateMaterial(
 ): Promise<OrchestrationResult> {
   const startedAt = performance.now();
   const snap = neuralEngine.getSnapshot();
+
+  if (settings.materialType === 'video' && settings.guide) {
+    const localOnly = settings.guide.localOnly || snap.prefs.routingPolicy === 'local_privacy';
+    if (bundle.audio && localOnly) throw new Error('Yerel mod için ses kaydının metnini ekle.');
+    if (!bundle.audio && (localOnly || !needsVisualAnalysis(bundle.sources))) {
+      const { runMultiStageAcademicSummaryPipeline } = await import('../studySummaryPipeline');
+      const { lessonFromGuide } = await import('../studyLesson');
+      const result = await runMultiStageAcademicSummaryPipeline({
+        jobId: settings.generationNonce || 'lesson', bundle,
+        settings: { ...settings, guide: { ...settings.guide, localOnly } },
+        onProgress: update => onProgress?.(Math.max(10, update.progressPct), update.detailMessage),
+      });
+      const content = lessonFromGuide(result.content, settings.videoScenarioPlan, bundle.title, localOnly);
+      onProgress?.(97, 'Anlatım, bölüm işaretleri ve altyazılar hazır.');
+      return { model: result.model, sourceMode: result.sourceMode, content };
+    }
+  }
 
   // Optional strictly-local privacy synthesis when user forces local_privacy mode and model is ready
   if (snap.prefs.routingPolicy === 'local_privacy' && snap.llmStatus === 'ready') {

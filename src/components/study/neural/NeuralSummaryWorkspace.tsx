@@ -1,3 +1,4 @@
+import { PracticeList } from './GuideControls';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
@@ -88,6 +89,7 @@ export function NeuralSummaryWorkspace({
   const c: SummaryContent = useMemo(
     () =>
       sanitizeSummaryContent({
+        practice: material.content?.practice,
         overview: material.content?.overview || '',
         disciplineTag: material.content?.disciplineTag,
         keyPoints: Array.isArray(material.content?.keyPoints) ? material.content.keyPoints : [],
@@ -823,6 +825,11 @@ export function NeuralSummaryWorkspace({
 
         {/* Main Academic Body */}
         <div className="min-w-0 space-y-5 xl:col-span-8">
+          {c.metadata?.sourceMode === 'local' && (
+            <div className="rounded-xl border border-primary/20 bg-primary/5 p-3 text-sm">
+              Bu özet doğrudan seçtiğin notlardaki cümlelerden derlendi.
+            </div>
+          )}
           {/* Extraction / Unreadable Pages Transparency Banner */}
           {c.extractionNotices && c.extractionNotices.length > 0 && (
             <div className="rounded-2xl border border-amber-500/40 bg-amber-500/10 p-4 text-xs text-amber-900 dark:text-amber-100">
@@ -847,7 +854,7 @@ export function NeuralSummaryWorkspace({
                 </Badge>
               )}
               <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
-                Yönetici Özeti & Çerçeve
+                Genel bakış
               </span>
             </div>
             {c.sourceCourseBreakdown && c.sourceCourseBreakdown.length > 0 && (
@@ -1050,6 +1057,7 @@ export function NeuralSummaryWorkspace({
             );
           })}
 
+          <PracticeList key={material.id} questions={c.practice || []} />
           {/* Comparative Matrix */}
           {c.comparativeMatrix && c.comparativeMatrix.columns?.length > 0 && (
             <div className="neural-card space-y-3 p-5">
