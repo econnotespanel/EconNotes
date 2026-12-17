@@ -496,7 +496,7 @@ export function NotebookStudioWorkspace({
       {guided ? (
         <>
           <StudyStart entry={entry} onEntryChange={onEntryChange} sources={activeSources}
-            openSource={openAddSource} busy={chatBusy || isGenerating}>
+            openSource={openAddSource} onImport={onAddSources} busy={chatBusy || isGenerating}>
             {chatView}
           </StudyStart>
           {isGenerating && <p role="status" className="text-center text-sm">{generationLabel} · %{generationPct}</p>}

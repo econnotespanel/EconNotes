@@ -8,10 +8,11 @@ const normalise = (text: string) => text.toLocaleLowerCase('tr-TR').normalize('N
   .replace(/ı/g, 'i').replace(/ş/g, 's').replace(/ö/g, 'o').replace(/ü/g, 'u')
   .replace(/ç/g, 'c').replace(/ğ/g, 'g').replace(/\s+/g, ' ').trim();
 
+const rehearsal = /\b(?:akilli prova|sinav provasi|beni sina|kendimi sinamak istiyorum|beni sinava hazirla)\b/;
 export function isCreationRequest(input: string) {
   const s = normalise(input);
   return !/^(?:bu )?soruyu (coz|anlat)|(?:nedir|nasil|neden|ne demek)\??$/.test(s)
-    && (/^(?:(?:kisa|orta|uzun|ayrintili|detayli|kapsamli|bir) )*(?:ozet|ders notu|test|video(?: ozeti|lu (?:calisma|ders|ozet))?|sesli anlatim|calisma paketi|soru(?:lar)?)$/.test(s)
+    && (rehearsal.test(s) || /^(?:(?:kisa|orta|uzun|ayrintili|detayli|kapsamli|bir) )*(?:ozet|ders notu|test|video(?: ozeti|lu (?:calisma|ders|ozet))?|sesli anlatim|calisma paketi|soru(?:lar)?)$/.test(s)
       || /\b(ozetle|not cikar|soru sor|ozetler misin|ozetleyebilir misin)\b/.test(s) ||
       (/\b(video|ozet|soru|test|notu|not |quiz|sinav|ders not|calisma paketi|sesli anlatim|bosluk doldur|dogru.yanlis)/.test(s)
       && /\b(hazirla|olustur|uret|cikar|yap|yaz|istiyorum|duzenle|ver|anlat)/.test(s)) ||
@@ -34,6 +35,9 @@ export function parseStudyRequest(text: string): StudyRequest {
   if (/ozet|ana fikir|hizli tekrar/.test(prose) && !/ozet (?:istemi|ekleme|olmasin)/.test(prose)) outputs.push('summary');
   if (/\b(?:soru|test\b|quiz|deneme|bosluk doldur|dogru.{0,6}yanlis)/.test(s) && !/soru(?:lar)? (?:istemi|ekleme|olmasin)/.test(s)) outputs.push('questions');
   if (/video|sesli anlatim/.test(s) && !/video (?:istemi|ekleme|olmasin)/.test(s)) outputs.push('video');
+  if (rehearsal.test(s) && !outputs.includes('questions') && !/soru(?:lar)? (?:istemi|ekleme|olmasin)/.test(s)) {
+    outputs.push('questions');
+  }
   if (!outputs.length) outputs.push('notes', 'summary');
   if (/hepsini|tumunu|calisma paketi|hepsi bir/.test(s) && !/istemi|ekleme|olmasin/.test(s)) outputs.splice(0, outputs.length, 'notes', 'summary', 'questions', 'video');
   const formats: GuideFormat[] = [];
@@ -49,7 +53,7 @@ export function parseStudyRequest(text: string): StudyRequest {
   return {
     instruction, outputs, formats: formats.length ? formats : /karisik|her tur/.test(s)
       ? ['test', 'written', 'boolean', 'gap'] : ['test'],
-    questionCount: Math.min(50, Math.max(1, Number(quantity || 10))),
+    questionCount: Math.min(50, Math.max(1, Number(quantity || (rehearsal.test(s) ? 6 : 10)))),
     depth: depthOf(prose, 'comprehensive'),
     videoDepth: depthOf(s.match(/(?:kisa|uzun|detayli|ayrintili|orta) (?:bir )?video/)?.[0] || '', 'standard'),
     style: /basit|anlasilir|sade\b|sifirdan/.test(s) ? 'feynman' : /sinav|vize|final/.test(s) ? 'exam_blitz' : 'academic_rigor',

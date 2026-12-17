@@ -1,17 +1,39 @@
-import { ArrowRight, BookOpen, ClipboardPaste, FileUp, FolderOpen, MessageSquareText, Sparkles } from 'lucide-react';
-import type { ReactNode } from 'react';
+import { ArrowRight, ClipboardPaste, FileUp, FolderOpen, Loader2, Sparkles, X } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { extractUploadedSource } from '@/lib/studySourceProcessor';
+import { cn } from '@/lib/utils';
 import type { ExtractedSourceItem } from '@/types/study';
 import { unreadableNote } from '@/lib/sourceReadability';
 import { Button } from '@/components/ui/button';
 
 export type Entry = 'choose' | 'chat' | 'advanced';
-const actions = [
-  ['upload', FileUp, 'Dosya yükle', 'PDF, Word, PowerPoint, metin veya fotoğraf'],
-  ['notes', FolderOpen, 'EconNotes’tan seç', 'Ders arşivi ve kendi notların'],
-  ['paste', ClipboardPaste, 'Metin yapıştır', 'Kopyaladığın ders notuyla başla'],
-] as const;
+function StudyIllustration() {
+  return <svg aria-hidden="true" viewBox="0 0 240 120" className="mx-auto h-24 w-48 sm:h-28 sm:w-56" fill="none">
+    <ellipse cx="121" cy="107" rx="79" ry="7" fill="#4f80fd" opacity=".12"/>
+    <g transform="rotate(-13 97 66)">
+      <rect x="66" y="22" width="66" height="80" rx="10" fill="#719aff"/>
+      <rect x="70" y="27" width="59" height="70" rx="7" fill="#dce9ff"/>
+    </g>
+    <g transform="rotate(9 139 61)">
+      <rect x="99" y="12" width="68" height="89" rx="10" fill="#1947b6"/>
+      <rect x="95" y="10" width="68" height="89" rx="10" fill="#2863f3"/>
+      <rect x="101" y="15" width="56" height="78" rx="7" fill="white"/>
+      <g strokeLinecap="round" strokeWidth="4">
+        <path d="M111 28h24" stroke="#2863f3"/>
+        <path d="M111 38h34m-34 8h29m-29 8h36m-36 28h36" stroke="#d4e2ff"/>
+        <path d="m111 74 10-9 9 6 15-12" stroke="#14b8a6" strokeLinejoin="round"/>
+      </g>
+    </g>
+    <path d="M153 57h27a12 12 0 0 1 12 12v9a12 12 0 0 1-12 12h-12l-11 9v-9h-4a12 12 0 0 1-12-12v-9a12 12 0 0 1 12-12" fill="#0e9c91" stroke="#ecfdfb" strokeWidth="3"/>
+    {[157,167,177].map(cx => <circle key={cx} cx={cx} cy="74" r="2.6" fill="white"/>)}
+    <path d="M51 27q1 11 12 12-11 1-12 12-1-11-12-12 11-1 12-12" fill="#f59e0b"/>
+    <path d="M188 14q1 9 10 10-9 1-10 10-1-9-10-10 9-1 10-10" fill="#6792ff"/>
+    <circle cx="40" cy="78" r="3.5" fill="#65cabb"/><circle cx="205" cy="50" r="3" fill="#fbbf24"/>
+  </svg>;
+}
 
-export function StudyStart({ entry, onEntryChange, sources, openSource, children, busy }: {
+export function StudyStart({ entry, onEntryChange, sources, openSource, children, busy, onImport }: {
+  onImport?: (items: ExtractedSourceItem[]) => Promise<void> | void;
   entry: Entry;
   onEntryChange?: (next: Entry) => void;
   sources: ExtractedSourceItem[];
@@ -19,6 +41,47 @@ export function StudyStart({ entry, onEntryChange, sources, openSource, children
   children: ReactNode;
   busy: boolean;
 }) {
+  const [dragging, setDragging] = useState(false);
+  const [error, setError] = useState('');
+  const [reading, setReading] = useState<{ status: string; pct: number } | null>(null);
+  const picker = useRef<HTMLInputElement>(null);
+  const version = useRef(0);
+  const cancelImport = useCallback(() => { version.current++; }, []);
+  useEffect(() => {
+    setReading(null);
+    setError('');
+    return cancelImport;
+  }, [entry, cancelImport]);
+  const locked = busy || (entry === 'choose' && !!reading);
+
+  async function importFiles(files: File[]) {
+    if (!onImport || !files.length || locked) return;
+    setError('');
+    const request = ++version.current;
+    setReading({ status: 'Dosya hazırlanıyor…', pct: 0 });
+    try {
+      const items: ExtractedSourceItem[] = [];
+      for (const file of files) {
+        if (!/\.(pdf|pptx|docx|txt|md|jpg|jpeg|png|webp)$/i.test(file.name)) {
+          throw new Error('Bu dosya türünü okuyamıyorum. PDF, DOCX, PPTX, TXT, MD veya görsel yükleyebilirsin.');
+        }
+        const item = await extractUploadedSource(file, (pct, status) => {
+          if (request === version.current) setReading({
+            status: (files.length > 1 ? (items.length + 1) + '/' + files.length + ' · ' : '') + status,
+            pct: Math.round((items.length * 100 + Math.min(100, Math.max(0, pct))) / files.length),
+          });
+        });
+        if (request !== version.current) return;
+        items.push(item);
+      }
+      await onImport(items);
+    } catch (err) {
+      if (request === version.current) setError(err instanceof Error ? err.message : 'Dosya okunamadı.');
+    } finally {
+      if (request === version.current) setReading(null);
+    }
+  }
+
   const choosing = entry === 'choose' || !sources.length;
   const names = sources.map(s => s.name).join(' · ');
   const canResume = choosing && sources.length > 0 && sources.every(s =>
@@ -29,38 +92,72 @@ export function StudyStart({ entry, onEntryChange, sources, openSource, children
         <span className="flex items-center gap-2 text-sm font-semibold tracking-tight">
           <Sparkles className="size-5 text-primary" /> AI Çalışma Stüdyosu
         </span>
-        <Button disabled={busy} variant="ghost" size="sm" className="gap-1 text-xs" onClick={() => onEntryChange?.('advanced')}>
+        <Button disabled={locked} variant="ghost" size="sm" className="gap-1 text-xs" onClick={() => onEntryChange?.('advanced')}>
           Tüm araçlar <ArrowRight className="size-3.5"/>
         </Button>
       </div>
       {choosing ? (
-        <section className="mx-auto max-w-lg py-[5dvh] text-center sm:py-[8dvh]">
-          <div className="relative mx-auto mb-5 grid size-16 place-items-center rounded-2xl bg-primary text-primary-foreground shadow-sm">
-            <BookOpen className="size-8" strokeWidth={1.7} />
-            <span className="absolute -bottom-1.5 -right-2 grid size-8 place-items-center rounded-xl border-2 border-background bg-emerald-100 text-emerald-800"><MessageSquareText className="size-4" /></span>
+        <section className="mx-auto max-w-xl py-[3dvh] text-center sm:py-[5dvh]">
+          <StudyIllustration />
+          <h1 className="mt-4 text-[26px] font-bold tracking-tight sm:text-[34px]">Hangi notla çalışalım?</h1>
+          <p className="mx-auto mb-6 mt-2 max-w-md text-sm leading-relaxed text-muted-foreground">Notunu ekle. Sonra kendi cümlelerinle ne çalışmak istediğini yaz.</p>
+          {onImport && <input type="file" multiple hidden ref={picker} aria-label="Ders dosyaları"
+            accept=".pdf,.pptx,.docx,.txt,.md,.jpg,.jpeg,.png,.webp"
+            onChange={event => {
+              const files = Array.from(event.currentTarget.files || []);
+              event.currentTarget.value = '';
+              void importFiles(files);
+            }}/>}
+          <div className="space-y-3">
+            <div className={cn('relative overflow-hidden rounded-[22px] border-2 border-dashed transition-colors',
+              dragging ? 'border-primary bg-primary/15' : 'border-primary/30 bg-primary/[0.035] hover:border-primary/70 hover:bg-primary/[0.06]')}
+              onDragOver={event => { event.preventDefault(); if (!locked && onImport) setDragging(true); }}
+              onDragLeave={event => { if (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget)) setDragging(false); }}
+              onDrop={event => {
+                event.preventDefault();
+                setDragging(false);
+                void importFiles(Array.from(event.dataTransfer.files));
+              }}>
+              {reading ? <div role="status" className="space-y-3 px-5 py-6 text-left">
+                <div className="flex items-center gap-2">
+                  <Loader2 className="size-5 shrink-0 animate-spin text-primary"/>
+                  <span className="flex-1 text-sm font-semibold">{reading.status}</span>
+                  <button type="button" className="flex items-center gap-1 rounded-lg border bg-card px-2 py-1.5 text-xs" onClick={() => { cancelImport(); setReading(null); }}>
+                    <X className="size-3.5"/>Vazgeç
+                  </button>
+                </div>
+                <progress aria-label="Notu okuma" className="h-2 w-full overflow-hidden rounded-full accent-primary" value={reading.pct} max={100}/>
+              </div> :
+              <button type="button" disabled={locked} onClick={() => onImport ? picker.current?.click() : openSource('upload')}
+                className="flex w-full flex-col items-center gap-2.5 rounded-[20px] px-4 py-6 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary">
+                <span className="inline-flex items-center gap-2 rounded-xl bg-primary px-6 py-3 text-sm font-semibold text-primary-foreground shadow-sm">
+                  <FileUp className="size-5"/>{dragging ? 'Buraya bırak' : 'Dosya yükle'}
+                </span>
+                <span className="text-xs leading-5 text-muted-foreground">
+                  {onImport && <span className="hidden sm:inline">Dosyanı sürükleyip bırakabilirsin · </span>}PDF, Word, PowerPoint, metin veya görsel
+                </span>
+              </button>}
+            </div>
+            {error && <p role="alert" className="rounded-xl border border-destructive/20 bg-destructive/5 p-3 text-left text-sm text-destructive">{error}</p>}
+            <div className="grid grid-cols-2 gap-3">
+              {([['notes', FolderOpen, 'EconNotes’tan seç'], ['paste', ClipboardPaste, 'Metin yapıştır']] as const).map(([id, Icon, label]) => (
+                <button type="button" key={id} disabled={locked} onClick={() => openSource(id)}
+                  className="flex min-h-16 flex-col items-center justify-center gap-2 rounded-2xl border bg-card p-3 text-[13px] font-semibold shadow-sm transition-colors hover:border-primary/60 hover:text-primary disabled:opacity-50 sm:flex-row sm:text-sm">
+                  <Icon className="size-5 text-primary"/>{label}
+                </button>
+              ))}
+            </div>
           </div>
-          <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">Hangi notla çalışalım?</h1>
-          <p className="mb-6 mt-2 text-sm text-muted-foreground">Önce notunu seç, sonra ne hazırlamamı istediğini yaz.</p>
-          <div className="grid gap-3">
-            {actions.map(([id, Icon, label, hint]) => (
-              <button type="button" key={id} onClick={() => openSource(id)}
-                className="group flex items-center gap-3 rounded-2xl border bg-card p-3.5 text-left shadow-sm transition-colors first:border-primary/30 first:bg-primary/5 hover:border-primary focus-visible:ring-2 sm:gap-4 sm:p-4">
-                <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary"><Icon className="size-5" /></span>
-                <span className="grow space-y-0.5"><strong className="block text-sm">{label}</strong><span className="block text-xs text-muted-foreground">{hint}</span></span>
-                <ArrowRight className="size-4 shrink-0 text-muted-foreground group-hover:text-primary" />
-              </button>
-            ))}
-          </div>
-          {canResume && <Button className="mt-5 max-w-full" variant="ghost" onClick={() => onEntryChange?.('chat')}>
+          {canResume && <Button disabled={locked} className="mt-5 max-w-full" variant="ghost" onClick={() => onEntryChange?.('chat')}>
             <span className="truncate">Seçili notla devam et · {names}</span>
           </Button>}
         </section>
       ) : (
         <>
           <div className="flex items-center gap-2">
-            <Button size="sm" variant="outline" disabled={busy} onClick={() => onEntryChange?.('choose')}>Not değiştir</Button>
+            <Button size="sm" variant="outline" disabled={locked} onClick={() => onEntryChange?.('choose')}>Not değiştir</Button>
             <span className="min-w-0 flex-1 truncate text-sm font-medium">{names}</span>
-            <Button size="sm" variant="outline" disabled={busy} onClick={() => openSource('upload')}>+ Not ekle</Button>
+            <Button size="sm" variant="outline" disabled={locked} onClick={() => openSource('upload')}>+ Not ekle</Button>
           </div>
           {sources.map(src => src.unreadablePages?.length ? <p key={src.id} role="status" className="rounded-xl bg-amber-500/10 p-3 text-xs text-amber-800 dark:text-amber-200">
             {src.name} · Eksik veya az metin içeren sayfalar {src.unreadablePages.join(', ')}. Bu sayfaları ayrıca yükleyebilirsin.

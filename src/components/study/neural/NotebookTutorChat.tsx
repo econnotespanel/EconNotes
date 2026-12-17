@@ -18,6 +18,8 @@ import {
   RotateCcw,
   Send,
   Sparkles,
+  Target,
+  Clapperboard,
   Wand2,
   X,
 } from 'lucide-react';
@@ -39,6 +41,7 @@ import type {
   StudyMaterial,
 } from '@/types/study';
 import { toast } from 'sonner';
+import type { SpeechRecognitionLike } from './NeuralLiveCapture';
 import {
   STUDIO_BADGE_COURSE,
   STUDIO_BADGE_WARN,
@@ -151,7 +154,7 @@ export function NotebookTutorChat({
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const imageInputRef = useRef<HTMLInputElement | null>(null);
   const bottomRef = useRef<HTMLDivElement | null>(null);
-  const recognitionRef = useRef<any>(null);
+  const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
 
   useEffect(() => {
     const field = composerRef.current;
@@ -279,8 +282,11 @@ export function NotebookTutorChat({
       return;
     }
 
-    const SpeechRecognitionCtor =
-      (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+    const browser = window as Window & {
+      SpeechRecognition?: new () => SpeechRecognitionLike;
+      webkitSpeechRecognition?: new () => SpeechRecognitionLike;
+    };
+    const SpeechRecognitionCtor = browser.SpeechRecognition || browser.webkitSpeechRecognition;
     if (!SpeechRecognitionCtor) {
       toast.info('Tarayıcınız sesli soru girişini desteklemiyor. Yazarak veya fotoğraf ekleyerek sorabilirsiniz.');
       return;
@@ -291,7 +297,7 @@ export function NotebookTutorChat({
       rec.lang = 'tr-TR';
       rec.continuous = false;
       rec.interimResults = false;
-      rec.onresult = (event: any) => {
+      rec.onresult = (event) => {
         const transcript = event?.results?.[0]?.[0]?.transcript;
         if (typeof transcript === 'string' && transcript.trim()) {
           setInput((prev) => (prev ? `${prev} ${transcript.trim()}` : transcript.trim()));
@@ -656,7 +662,7 @@ export function NotebookTutorChat({
                     )}
                     {Array.isArray(mat.content?.sections) && mat.content.sections.length > 0 && (
                       <div className="flex flex-wrap gap-1.5 border-t border-border/60 pt-2.5">
-                        {mat.content.sections.slice(0, 6).map((s: any, si: number) => (
+                        {mat.content.sections.slice(0, 6).map((s, si) => (
                           <span
                             key={si}
                             className="rounded-lg border border-border/70 bg-muted/30 px-2 py-0.5 text-[11px] text-muted-foreground"
@@ -679,15 +685,21 @@ export function NotebookTutorChat({
                 {!!activeSources.length && onStudyRequest && (
                   <div className={guided ? 'sm:pt-3' : 'rounded-2xl border border-primary/20 bg-primary/5 p-4'}>
                     <h3 className="flex items-center gap-2 text-base font-semibold"><Sparkles className="size-5 text-primary"/>Nasıl çalışmak istersin?</h3>
-                    <p className="mt-1 text-xs leading-relaxed text-muted-foreground">Sorunu yazabilir veya bir örnek seçip düzenleyebilirsin.</p>
-                    <div className="mt-3 grid gap-2 sm:grid-cols-2">
-                      {['Ayrıntılı ders notu, kısa özet, 10 test sorusu ve şemalı video hazırla.',
-                        'Temel kavramları sade bir dille anlatan kısa bir video özeti hazırla.'].map(example => (
-                        <button type="button" key={example} onClick={() => {
+                    <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">İsteğini yaz veya bir başlangıç seç. Göndermeden önce düzenleyebilirsin.</p>
+                    <div className="mt-4 grid gap-2.5 sm:grid-cols-3">
+                      {([
+                        [Target, 'Akıllı Prova', 'Yanlışlarına göre tekrar', 'Akıllı Prova için notumdan 6 test sorusu ve kısa bir video özeti hazırla.', 'bg-teal-500/10 text-teal-700 dark:text-teal-300'],
+                        [BookOpenCheck, 'Sınav paketi', 'Not, özet, test ve video', 'Ayrıntılı ders notu, kısa özet, 10 test sorusu ve şemalı video hazırla.', 'bg-blue-500/10 text-blue-700 dark:text-blue-300'],
+                        [Clapperboard, 'Videolu ders', 'Şemalı ve sesli anlatım', 'Temel kavramları sade bir dille anlatan kısa bir video özeti hazırla.', 'bg-violet-500/10 text-violet-700 dark:text-violet-300'],
+                      ] as const).map(([Icon, label, detail, example, color]) => (
+                        <button type="button" key={label} onClick={() => {
                           setInput(example); setAction('create'); setChosen(null);
                           composerRef.current?.focus();
-                        }} className="rounded-xl border border-border/80 bg-muted/40 p-3 text-left text-[13px] leading-relaxed transition-colors hover:border-primary/50 hover:bg-primary/5">
-                          {example}
+                        }} className="group flex items-center gap-3 rounded-2xl border bg-card p-3 text-left shadow-sm transition-colors hover:border-primary/50 hover:bg-primary/[0.03] sm:flex-col sm:items-start sm:p-4">
+                          <span className={cn('grid size-9 shrink-0 place-items-center rounded-xl', color)}><Icon className="size-[19px]" /></span>
+                          <span className="flex-1"><strong className="block text-sm">{label}</strong>
+                            <span className="mt-0.5 block text-xs text-muted-foreground">{detail}</span></span>
+                          <ArrowUpRight className="size-4 text-muted-foreground group-hover:text-primary sm:hidden" />
                         </button>
                       ))}
                     </div>

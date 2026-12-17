@@ -98,6 +98,7 @@ interface PersonalNoteItem {
 
 export interface NeuralVideoStudioProps {
   material: VideoMaterialRecord;
+  reviewClip?: boolean;
   onClose?: () => void;
   onReport?: () => void;
   onOpenCoach?: () => void;
@@ -157,6 +158,7 @@ export const NeuralVideoStudio: React.FC<NeuralVideoStudioProps> = props => {
 const VideoPlayer: React.FC<NeuralVideoStudioProps & { studio: StudioContent }> = ({
   material,
   studio,
+  reviewClip,
   onClose,
   onReport,
   onOpenCoach,
@@ -187,7 +189,7 @@ const VideoPlayer: React.FC<NeuralVideoStudioProps & { studio: StudioContent }> 
   }, [material.content]);
 
   const cursorKey = 'econnotes_video_cursor_v1_' + material.id;
-  const [resume] = useState(() => loadCursor(cursorKey, scenes));
+  const [resume] = useState(() => reviewClip ? { index: 0, time: 0 } : loadCursor(cursorKey, scenes));
   const [activeSceneIndex, setActiveSceneIndex] = useState(resume.index);
   const [seekVersion, setSeekVersion] = useState(0);
   const [scrubbing, setScrubbing] = useState(false);
@@ -272,6 +274,7 @@ const VideoPlayer: React.FC<NeuralVideoStudioProps & { studio: StudioContent }> 
   const finished = useRef(false);
 
   useEffect(() => {
+    if (reviewClip) return () => stopVoicePreview();
     const save = () => saveCursor(cursorKey, savedScene.current, sceneClockRef.current, finished.current);
     const interval = window.setInterval(save, 5000);
     window.addEventListener('pagehide', save);
@@ -281,14 +284,14 @@ const VideoPlayer: React.FC<NeuralVideoStudioProps & { studio: StudioContent }> 
       save();
       stopVoicePreview();
     };
-  }, [cursorKey]);
+  }, [cursorKey, reviewClip]);
 
   useEffect(() => {
     if (!running) {
       setElapsedSceneTime(sceneClockRef.current);
-      saveCursor(cursorKey, savedScene.current, sceneClockRef.current, finished.current);
+      if (!reviewClip) saveCursor(cursorKey, savedScene.current, sceneClockRef.current, finished.current);
     }
-  }, [running, cursorKey, seekVersion]);
+  }, [running, cursorKey, seekVersion, reviewClip]);
 
   const activeScene = scenes[activeSceneIndex] || scenes[0];
   const activeSentence = positionFromElapsed(activeScene, elapsedSceneTime).sentenceIndex;
@@ -481,7 +484,7 @@ const VideoPlayer: React.FC<NeuralVideoStudioProps & { studio: StudioContent }> 
       },
       onComplete: () => {
         if (cancelled) return;
-        persistCompleted(activeSceneIndex);
+        if (!reviewClip) persistCompleted(activeSceneIndex);
         if (activeSceneIndex + 1 < scenes.length) {
           jumpToScene(activeSceneIndex + 1, 0, true);
         } else {
@@ -490,7 +493,7 @@ const VideoPlayer: React.FC<NeuralVideoStudioProps & { studio: StudioContent }> 
           setElapsedSceneTime(activeScene.durationSec);
           setIsPlaying(false);
           if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') mediaRecorderRef.current.stop();
-          setActiveOverlay('wrapup');
+          if (!reviewClip) setActiveOverlay('wrapup');
         }
       },
     });
@@ -514,6 +517,7 @@ const VideoPlayer: React.FC<NeuralVideoStudioProps & { studio: StudioContent }> 
     silent,
     stopSpeech,
     persistCompleted,
+    reviewClip,
     jumpToScene,
   ]);
 
@@ -914,7 +918,7 @@ const VideoPlayer: React.FC<NeuralVideoStudioProps & { studio: StudioContent }> 
               className="h-8 gap-1.5 border-white/15 bg-white/[0.04] text-xs text-slate-100 hover:bg-white/10"
             >
               <ArrowLeft className="h-3.5 w-3.5" />
-              Geri
+              {reviewClip ? 'Provaya dön' : 'Geri'}
             </Button>
           )}
           <div className="hidden sm:block">
@@ -946,6 +950,7 @@ const VideoPlayer: React.FC<NeuralVideoStudioProps & { studio: StudioContent }> 
             onClick={openVoiceSettings} className="h-9 w-9 text-cyan-300 hover:bg-white/10">
             <Headphones />
           </Button>
+          {!reviewClip && <>
           <Button type="button" size="icon" variant="ghost" aria-label="Ders araçları"
             data-tools-toggle aria-expanded={toolsOpen} onClick={() => setToolsOpen(prev => !prev)}
             className="h-9 w-9 text-slate-200 hover:bg-white/10 lg:hidden">
@@ -1081,6 +1086,7 @@ const VideoPlayer: React.FC<NeuralVideoStudioProps & { studio: StudioContent }> 
             </Button>
           )}
           </div>
+          </>}
           <Button
             type="button"
             size="sm"

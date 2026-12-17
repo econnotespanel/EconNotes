@@ -1,3 +1,4 @@
+import { StudyRehearsal } from './StudyRehearsal';
 import { PracticeList } from './GuideControls';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -85,7 +86,7 @@ export function NeuralSummaryWorkspace({
   isSavingToAccount = false,
   onAskCoach,
 }: NeuralSummaryWorkspaceProps) {
-  const { profile } = useAuth();
+  const { profile, user } = useAuth();
   const c: SummaryContent = useMemo(
     () =>
       sanitizeSummaryContent({
@@ -337,6 +338,7 @@ export function NeuralSummaryWorkspace({
     metadata: { model: material.model || undefined },
   });
 
+  const rehearsal = <StudyRehearsal material={material} summary={c} viewer={user?.id} />;
   if (pack?.outputs.includes('questions') && !pack.outputs.some(o => o === 'notes' || o === 'summary')) {
     return (
       <div className="space-y-4">
@@ -347,6 +349,7 @@ export function NeuralSummaryWorkspace({
             <Video className="size-4"/>Video özetini izle
           </Button>}
         </section>
+        {rehearsal}
         <PracticeList key={material.id} questions={c.practice || []} />
       </div>
     );
@@ -380,6 +383,7 @@ export function NeuralSummaryWorkspace({
           )}
         </section>
       )}
+      {rehearsal}
       {/* Professional Completion, Metadata & 5-Action Command Banner */}
       <div className="neural-card space-y-4 border-primary/25 bg-gradient-to-br from-primary/[0.05] via-card to-cyan-500/[0.04] p-4 sm:p-5">
         <div className="flex flex-wrap items-start justify-between gap-3">

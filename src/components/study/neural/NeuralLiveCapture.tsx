@@ -9,7 +9,7 @@ import { supabase } from '@/integrations/supabase/client';
 import type { StudyMaterial } from '@/types/study';
 import { toast } from 'sonner';
 
-interface SpeechRecognitionLike {
+export interface SpeechRecognitionLike {
   continuous: boolean;
   interimResults: boolean;
   lang: string;
