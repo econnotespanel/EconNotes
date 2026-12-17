@@ -234,7 +234,7 @@ describe('Redesigned EconNotes Çalışma Stüdyosu', () => {
     );
 
     expect(
-      await screen.findByText(/Ders kaynaklarını analiz et, ayrıntılı özet, deneme sınavı ve çalışma kartları oluştur/i),
+      await screen.findByText(/Hangi notla çalışalım/i),
     ).toBeInTheDocument();
 
     // Flagged hardware/WebGPU telemetry UI banners must stay hidden from the student hub & header
@@ -244,14 +244,10 @@ describe('Redesigned EconNotes Çalışma Stüdyosu', () => {
     expect(screen.queryByText(/WebGPU ekran kartı/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/GPU Hızı/i)).not.toBeInTheDocument();
 
-    // Open Add Source dialog from Sources panel
-    const addButtons = screen.getAllByRole('button', { name: /^Ekle$/i });
-    fireEvent.click(addButtons[0]);
-
-    // Activate Metin Yapıştır tab (Radix Tabs responds to mouseDown / keyDown)
-    const pasteTab = await screen.findByRole('tab', { name: /Metin Yapıştır/i });
-    fireEvent.mouseDown(pasteTab, { button: 0 });
-    fireEvent.click(pasteTab);
+    expect(screen.queryByRole('navigation', { name: /Çalışma Stüdyosu bölümleri/i })).toBeNull();
+    expect(screen.queryByRole('textbox')).toBeNull();
+    expect(screen.queryByText('Deneme Sınavı')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /Metin yapıştır/i }));
 
     const textarea = await screen.findByPlaceholderText(/Ders notlarını, kitap özetini veya slayt metnini/i);
     fireEvent.change(textarea, {
@@ -269,6 +265,9 @@ describe('Redesigned EconNotes Çalışma Stüdyosu', () => {
 
   it('renders redesigned Study Studio hub, composes pasted lecture notes, and opens StudyWorkspace on generation', async () => {
     await openStudioWithPastedNote();
+    expect(screen.getByText('Nasıl çalışmak istersin?')).toBeInTheDocument();
+    expect(screen.queryByText('Ortak Kaynak Analizi Hazır')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Tüm araçlar' }));
     // Generate a quiz from the pasted source -> opens full-page NeuralWorkspaceFrame cleanly
     const quizTile = screen.getByRole('button', { name: /Deneme Sınavı/i });
     expect(quizTile).toBeEnabled();
@@ -284,7 +283,7 @@ describe('Redesigned EconNotes Çalışma Stüdyosu', () => {
 
   it('builds a multi-output request from the uploaded note and opens its saved video without another generation', async () => {
     await openStudioWithPastedNote();
-    const input = screen.getByPlaceholderText(/Örn. Ayrıntılı ders notu/);
+    const input = screen.getByRole('textbox');
     fireEvent.change(input, { target: { value: 'Ayrıntılı ders notu, kısa özet, 2 test sorusu ve şemalı video hazırla.' } });
     fireEvent.click(screen.getByRole('button', { name: 'Seçilen çalışmayı oluştur' }));
 
@@ -297,6 +296,22 @@ describe('Redesigned EconNotes Çalışma Stüdyosu', () => {
     expect(await screen.findByTestId('video-studio')).toBeInTheDocument();
     expect(mockInvoke).toHaveBeenCalledTimes(calls);
   }, 30_000);
+
+  it('rejects broken imported text in the upload menu and lets the student retry', async () => {
+    render(<MemoryRouter><Study /></MemoryRouter>);
+    fireEvent.click(await screen.findByRole('button', { name: /Dosya yükle/i }));
+    const input = document.querySelector<HTMLInputElement>('input[type=file]')!;
+    const bad = new File(['��� ��� ��� bozuk metin katmanı'], 'not.txt', { type: 'text/plain' });
+    fireEvent.change(input, { target: { files: [bad] } });
+    expect(await screen.findByRole('alert')).toHaveTextContent(/okunamadı/);
+    expect(screen.queryByText('Nasıl çalışmak istersin?')).toBeNull();
+    const good = new File(['Hukuk kuralları toplumsal ilişkileri düzenler.'], 'Hukuk.txt', { type: 'text/plain' });
+    fireEvent.change(input, { target: { files: [good] } });
+    expect(await screen.findByText('Nasıl çalışmak istersin?')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Not değiştir' }));
+    expect(screen.getByText('Hangi notla çalışalım?')).toBeInTheDocument();
+    expect(screen.queryByRole('textbox')).toBeNull();
+  });
 
   it('renders SummaryWorkspace chapters, LaTeX/tables, and interactive mini-checkpoint', () => {
     render(
@@ -408,6 +423,7 @@ describe('Redesigned EconNotes Çalışma Stüdyosu', () => {
       </MemoryRouter>,
     );
 
+    fireEvent.click(await screen.findByRole('button', { name: 'Tüm araçlar' }));
     const nav = await screen.findByRole('navigation', { name: /Çalışma Stüdyosu bölümleri/i });
 
     fireEvent.click(within(nav).getByRole('button', { name: /Sınav Simülatörü/i }));

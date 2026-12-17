@@ -37,6 +37,7 @@ interface NavItem {
 }
 
 interface NeuralCommandShellProps {
+  guided?: boolean;
   activeTab: NeuralTabId;
   onTabChange: (tab: NeuralTabId) => void;
   engine: NeuralEngineState;
@@ -52,6 +53,7 @@ interface NeuralCommandShellProps {
 }
 
 export function NeuralCommandShell({
+  guided,
   activeTab,
   onTabChange,
   dueCardsCount,
@@ -87,6 +89,7 @@ export function NeuralCommandShell({
     },
   ];
 
+  if (guided) return <>{children}</>;
   return (
     <div className="min-w-0 space-y-2.5">
       {/* Compact Unified EconNotes Çalışma Stüdyosu 2.0 Header */}

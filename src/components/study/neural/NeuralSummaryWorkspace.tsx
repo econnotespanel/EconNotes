@@ -869,9 +869,9 @@ export function NeuralSummaryWorkspace({
 
         {/* Main Academic Body */}
         <div className="min-w-0 space-y-5 xl:col-span-8">
-          {c.metadata?.sourceMode === 'local' && (
+          {(c.metadata?.sourceMode === 'local' || c.metadata?.sourceMode === 'fallback') && (
             <div className="rounded-xl border border-primary/20 bg-primary/5 p-3 text-sm">
-              Bu özet doğrudan seçtiğin notlardaki cümlelerden derlendi.
+              {c.metadata.sourceMode === 'local' ? 'Bu özet doğrudan seçtiğin notlardaki cümlelerden derlendi.' : 'Bazı bölümler doğrudan seçtiğin notlardan derlendi.'}
             </div>
           )}
           {/* Extraction / Unreadable Pages Transparency Banner */}
@@ -879,7 +879,7 @@ export function NeuralSummaryWorkspace({
             <div className="rounded-2xl border border-amber-500/40 bg-amber-500/10 p-4 text-xs text-amber-900 dark:text-amber-100">
               <p className="mb-1.5 flex items-center gap-1.5 font-bold text-amber-700 dark:text-amber-300">
                 <AlertTriangle className="h-4 w-4 shrink-0" />
-                Belge Okuma &amp; Eksik / Görsel Kısım Bildirimi
+                Çalışmayla ilgili bilgiler
               </p>
               <ul className="space-y-1 text-amber-800/90 dark:text-amber-200/90">
                 {c.extractionNotices.map((notice, ni) => (

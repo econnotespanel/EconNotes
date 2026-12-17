@@ -1,3 +1,4 @@
+import { garbledText, RETRY_NOTE } from './sourceReadability';
 import * as pdfjsLib from 'pdfjs-dist';
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.js?url';
 import JSZip from 'jszip';
@@ -350,19 +351,6 @@ interface PdfTextItemLike {
   transform?: number[];
 }
 
-interface PdfPageLike {
-  getTextContent(): Promise<{ items: PdfTextItemLike[] }>;
-  getViewport(opts: { scale: number }): { width: number; height: number };
-  render(opts: { canvasContext: CanvasRenderingContext2D; viewport: unknown }): {
-    promise: Promise<unknown>;
-  };
-}
-
-interface PdfDocumentLike {
-  numPages: number;
-  getPage(pageNumber: number): Promise<PdfPageLike>;
-}
-
 function formatPdfItemsToText(items: PdfTextItemLike[]): string {
   const lines: string[] = [];
   let currentLine = '';
@@ -397,82 +385,44 @@ function formatPdfItemsToText(items: PdfTextItemLike[]): string {
   return lines.join('\n');
 }
 
-async function renderPdfPagesAsImages(
-  pdf: PdfDocumentLike,
-  totalPages: number,
-  maxImages = 8,
-): Promise<ExtractedImagePage[]> {
-  if (typeof document === 'undefined') return [];
-  const step = totalPages <= maxImages ? 1 : totalPages / maxImages;
-  const pageIndices: number[] = [];
-  for (let i = 0; i < Math.min(maxImages, totalPages); i++) {
-    const p = Math.min(totalPages, Math.max(1, Math.round(1 + i * step)));
-    if (!pageIndices.includes(p)) pageIndices.push(p);
+async function renderPage(pdf: pdfjsLib.PDFDocumentProxy, num: number): Promise<ExtractedImagePage | undefined> {
+  if (typeof document === 'undefined') return;
+  const canvas = document.createElement('canvas');
+  try {
+    const page = await pdf.getPage(num);
+    const original = page.getViewport({ scale: 1 });
+    const scale = Math.min(2.5, 2100 / Math.max(original.width, original.height, 1));
+    const viewport = page.getViewport({ scale });
+    canvas.width = Math.ceil(viewport.width);
+    canvas.height = Math.ceil(viewport.height);
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    await page.render({ canvasContext: ctx, viewport }).promise;
+    const data = canvas.toDataURL('image/jpeg', 0.9).split(',')[1];
+    if (data) return { data, mimeType: 'image/jpeg', pageLabel: 'Sayfa ' + num };
+  } catch {
+    // A failed render remains on the missing-page list.
+  } finally {
+    canvas.width = canvas.height = 0;
   }
-
-  const images: ExtractedImagePage[] = [];
-  for (const pageNum of pageIndices) {
-    try {
-      const page = await pdf.getPage(pageNum);
-      const viewport = page.getViewport({ scale: 1.45 });
-      const canvas = document.createElement('canvas');
-      canvas.width = Math.max(1, Math.floor(viewport.width));
-      canvas.height = Math.max(1, Math.floor(viewport.height));
-      const ctx = canvas.getContext('2d');
-      if (!ctx) continue;
-
-      await page.render({ canvasContext: ctx, viewport }).promise;
-      const dataUrl = canvas.toDataURL('image/jpeg', 0.78);
-      const b64 = dataUrl.split(',')[1] || '';
-      if (b64) {
-        images.push({
-          data: b64,
-          mimeType: 'image/jpeg',
-          pageLabel: `Sayfa ${pageNum}`,
-        });
-      }
-      canvas.width = 0;
-      canvas.height = 0;
-    } catch {
-      // Skip unrenderable page cleanly
-    }
-  }
-  return images;
 }
 
-async function ocrExtractedImages(
-  images: ExtractedImagePage[],
-  onProgress?: (pct: number, label: string) => void,
-): Promise<string> {
-  if (images.length === 0) return '';
-  const assistantImages = images.map((img, idx) => ({
-    id: `pdf-page-${idx + 1}`,
-    name: img.pageLabel || `Sayfa ${idx + 1}`,
-    mimeType: img.mimeType,
-    dataUrl: `data:${img.mimeType};base64,${img.data}`,
-  }));
-
+export async function readStudyImage(image: ExtractedImagePage): Promise<string> {
+  const { extractMathTextFromImages } = await import('./imageMathOcr');
+  const mimeType = image.mimeType === 'image/png' || image.mimeType === 'image/webp' ? image.mimeType : 'image/jpeg';
+  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    onProgress?.(68, 'Taranmış sayfalar görsel zekâ ile taranıyor...');
-    const { extractHandwrittenLatexViaVisionOcr } = await import('@/lib/multimodalVisionClient');
-    const visionText = await Promise.race([
-      extractHandwrittenLatexViaVisionOcr(assistantImages as any, () => {}),
-      new Promise<string>((resolve) => setTimeout(() => resolve(''), 18_000)),
+    const text = await Promise.race([
+      extractMathTextFromImages([{
+        id: 'study-page-' + crypto.randomUUID(), kind: 'image', name: image.pageLabel || 'Ders notu', sizeLabel: '',
+        mimeType, base64Data: image.data, previewUrl: 'data:' + mimeType + ';base64,' + image.data,
+      }]),
+      new Promise<string>(resolve => { timer = setTimeout(() => resolve(''), 40_000); }),
     ]);
-    if (visionText && visionText.trim().length > 60) {
-      return visionText.trim();
-    }
-  } catch {
-    // Fallback to local Tesseract OCR below
-  }
-
-  try {
-    onProgress?.(78, 'Yerel OCR ile taranmış sayfalar metne dönüştürülüyor...');
-    const { extractMathTextFromImages } = await import('@/lib/imageMathOcr');
-    const tessText = await extractMathTextFromImages(assistantImages as any, () => {});
-    return (tessText || '').trim();
-  } catch {
-    return '';
+    const clean = stripTechnicalMarkup(text).trim();
+    return clean.length >= 15 && !garbledText(clean) && /\p{L}{3}/u.test(clean) ? clean : '';
+  } finally {
+    clearTimeout(timer);
   }
 }
 
@@ -500,7 +450,14 @@ export async function extractFile(
   }
 
   if (name.endsWith('.txt') || name.endsWith('.md')) {
-    const rawText = (await file.text()).slice(0, 900_000);
+    const bytes = await readFileAsArrayBuffer(file);
+    let rawText: string;
+    try {
+      rawText = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+    } catch {
+      rawText = new TextDecoder('windows-1254').decode(bytes);
+    }
+    rawText = rawText.slice(0, 900_000);
     const text = stripTechnicalMarkup(rawText);
     if (!text.trim()) throw new Error('Dosya boş.');
     onProgress?.(95, 'Metin dosyası hazır.');
@@ -517,7 +474,7 @@ export async function extractFile(
     const parts: string[] = new Array(maxPages).fill('');
     const unreadablePages: number[] = [];
     const warnings: string[] = [];
-    let meaningfulChars = 0;
+    const suspect = new Set<number>();
 
     onProgress?.(20, `PDF taranıyor (${maxPages} sayfa)...`);
 
@@ -532,11 +489,12 @@ export async function extractFile(
             const content = await page.getTextContent();
             const pageText = stripTechnicalMarkup(formatPdfItemsToText((content.items || []) as any));
             const nonWs = pageText.replace(/\s+/g, '').length;
-            if (nonWs >= 15) {
-              meaningfulChars += nonWs;
+            if (garbledText(pageText)) {
+              suspect.add(pageNum);
+              unreadablePages.push(pageNum);
+            } else if (nonWs >= 15) {
               parts[pageNum - 1] = `--- Sayfa ${pageNum} ---\n${pageText}`;
             } else if (pageText.trim().length > 0) {
-              meaningfulChars += nonWs;
               unreadablePages.push(pageNum);
               parts[pageNum - 1] = `--- Sayfa ${pageNum} ---\n${pageText.trim()}\n[UYARI: Bu sayfada çok az metin tespit edildi; tablo, grafik veya taranmış görsel içerik olabilir.]`;
             } else {
@@ -552,46 +510,42 @@ export async function extractFile(
     }
 
     unreadablePages.sort((a, b) => a - b);
+    // One transcription per source page. Never append damaged glyphs to the OCR result.
+    const targets = [...unreadablePages].sort((a, b) => Number(suspect.has(b)) - Number(suspect.has(a))).slice(0, 12);
+    const images: ExtractedImagePage[] = [];
+    const readingStarted = Date.now();
+    let recovered = 0;
+    for (const [i, num] of targets.entries()) {
+      if (Date.now() - readingStarted > 60_000) break;
+      onProgress?.(60 + Math.floor(30 * i / targets.length), 'Sayfa ' + num + ' görselden okunuyor…');
+      const image = await renderPage(pdf, num);
+      if (!image) continue;
+      const clean = await readStudyImage(image).catch(() => '');
+      if (clean) {
+        parts[num - 1] = '--- Sayfa ' + num + ' ---\n' + clean;
+        recovered++;
+        unreadablePages.splice(unreadablePages.indexOf(num), 1);
+      } else if (images.length < 12) {
+        images.push(image);
+      }
+    }
+    await pdf.destroy?.();
     const extractedText = parts.filter(Boolean).join('\n\n').slice(0, 2_400_000);
-    const avgCharsPerPage = meaningfulChars / Math.max(1, maxPages);
-
+    if (!parts.some(p => p && !p.includes('[UYARI:'))) {
+      if (suspect.size) throw new Error(RETRY_NOTE);
+      if (images.length) {
+        return { kind: 'text', text: '[Taranmış PDF (' + maxPages + ' sayfa)]', pages: maxPages,
+          totalPages: total, unreadablePages, images, isScannedOcr: true };
+      }
+      if (!extractedText) throw new Error('PDF metni okunamadı (taranmış olabilir). Daha net bir PDF yükle veya metni yapıştır.');
+    }
+    if (recovered + unreadablePages.length > targets.length || Date.now() - readingStarted > 60_000) {
+      warnings.push('Görselden okuma sınırına ulaşıldı. Eksik sayfaları ayrı yükleyebilirsin.');
+    }
     if (total > maxPages) {
       warnings.push(
         `Belge toplam ${total} sayfadır; ilk ${maxPages} sayfa işlendi (sayfa ${maxPages + 1}-${total} kapsam dışı kaldı).`,
       );
-    }
-
-    // Scanned or image-heavy PDF detection: trigger visual page rendering + OCR
-    if (!extractedText.trim() || avgCharsPerPage < 28) {
-      onProgress?.(62, 'PDF taranmış/görsel yoğunluklu tespit edildi — sayfa görselleri hazırlanıyor...');
-      const renderedImages = await renderPdfPagesAsImages(pdf as any, maxPages, 12);
-      if (renderedImages.length > 0) {
-        const ocrText = await ocrExtractedImages(renderedImages, onProgress);
-        const combined = [extractedText.trim(), ocrText.trim()].filter(Boolean).join('\n\n');
-        if (maxPages > renderedImages.length) {
-          warnings.push(
-            `Bu PDF taranmış/görsel formatında (${maxPages} sayfa). ${renderedImages.length} temsilî sayfa görsel OCR ile okundu; tüm sayfaların eksiksiz analizi için metin katmanlı PDF önerilir.`,
-          );
-        }
-        onProgress?.(95, 'Taranmış PDF sayfa görselleri ve OCR metni hazır.');
-        return {
-          kind: 'text',
-          text:
-            combined ||
-            `[Taranmış PDF (${maxPages} sayfa): Görsel zekâ analizi için ${renderedImages.length} sayfa karesi eklendi.]`,
-          pages: maxPages,
-          totalPages: total,
-          unreadablePages,
-          warnings,
-          images: renderedImages,
-          isScannedOcr: true,
-        };
-      }
-      if (!extractedText.trim()) {
-        throw new Error(
-          'PDF metin içermiyor (taranmış olabilir) ve sayfalar görüntüye dönüştürülemedi. Sayfaları görsel olarak yüklemeyi deneyin.',
-        );
-      }
     }
 
     if (unreadablePages.length > 0) {
@@ -605,6 +559,7 @@ export async function extractFile(
     return {
       kind: 'text',
       text: extractedText,
+      isScannedOcr: recovered > 0,
       pages: maxPages,
       totalPages: total,
       unreadablePages: unreadablePages.length > 0 ? unreadablePages : undefined,

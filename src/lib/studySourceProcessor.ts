@@ -1,4 +1,5 @@
-import { extractFile, type ExtractedImagePage } from '@/lib/extractFile';
+import { assertReadableNote } from './sourceReadability';
+import { extractFile, readStudyImage, type ExtractedImagePage } from '@/lib/extractFile';
 import {
   detectCourseIdentity,
   foldTurkishToAscii,
@@ -669,28 +670,8 @@ export async function extractUploadedSource(
   const cleanName = file.name.replace(/\.[^.]+$/, '');
 
   if (extracted.kind === 'image') {
-    let ocrText = '';
-    try {
-      onProgress?.(60, 'Görsel üzerindeki yazılar ve formüller okunuyor...');
-      const { extractMathTextFromImages } = await import('@/lib/imageMathOcr');
-      ocrText = await Promise.race([
-        extractMathTextFromImages(
-          [
-            {
-              id: `img-${Date.now()}`,
-              name: file.name,
-              mimeType: extracted.mime as any,
-              ...({ dataUrl: `data:${extracted.mime};base64,${extracted.data}` } as any),
-            },
-          ],
-          () => {},
-        ),
-        new Promise<string>((resolve) => setTimeout(() => resolve(''), 12_000)),
-      ]);
-    } catch {
-      ocrText = '';
-    }
-
+    onProgress?.(60, 'Görsel üzerindeki metin okunuyor…');
+    const ocrText = await readStudyImage({ data: extracted.data, mimeType: extracted.mime, pageLabel: file.name }).catch(() => '');
     const bodyText =
       ocrText.trim() || `[Görsel Ders Notu: ${file.name} — Görsel Zekâ ile Doğrudan Analiz Edilecek]`;
     const imgDetect = detectCourseIdentity({
@@ -746,6 +727,7 @@ export async function extractUploadedSource(
     };
   }
 
+  assertReadableNote(extracted.text);
   const textDetect = detectCourseIdentity({
     text: extracted.text,
     fileNameOrTitle: cleanName,

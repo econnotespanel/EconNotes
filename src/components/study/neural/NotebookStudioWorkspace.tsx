@@ -1,3 +1,4 @@
+import { StudyStart, type Entry } from './StudyStart';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
@@ -122,6 +123,9 @@ function loadPanelLayout(): StudioPanelLayoutState {
 }
 
 interface NotebookStudioWorkspaceProps {
+  entry?: Entry;
+  onEntryChange?: (next: Entry) => void;
+  historyStart?: number;
   userId: string;
   notebooks: StudioNotebook[];
   activeNotebook: StudioNotebook;
@@ -181,6 +185,7 @@ interface NotebookStudioWorkspaceProps {
 }
 
 export function NotebookStudioWorkspace({
+  entry = 'advanced', onEntryChange, historyStart = 0,
   userId,
   notebooks,
   activeNotebook,
@@ -434,8 +439,73 @@ export function NotebookStudioWorkspace({
     setRenameOpen(false);
   };
 
+  const guided = entry !== 'advanced';
+  const sourcesView = (
+    <NotebookSourcesPanel
+      userId={userId}
+      sources={entry === 'choose' ? [] : activeNotebook.sources}
+      checkedSourceIds={activeNotebook.checkedSourceIds}
+      checkedMaterialIds={activeNotebook.checkedMaterialIds}
+      ownNotes={ownNotes}
+      platformNotes={platformNotes}
+      materials={allMaterials}
+      addDialogOpen={addSourceOpen}
+      onAddDialogOpenChange={setAddSourceOpen}
+      addDialogInitialTab={addSourceTab}
+      dialogOnly={guided}
+      onAddSources={async items => {
+        await onAddSources(items);
+        if (guided) setAddSourceOpen(false);
+      }}
+      onRemoveSource={onRemoveSource}
+      onToggleSource={onToggleSource}
+      onToggleAllSources={onToggleAllSources}
+      onToggleMaterialSource={onToggleMaterialSource}
+      onEditSourceCourse={(src) => setEditingCourseSource(src)}
+      onExtractRemoteNoteFile={onExtractRemoteNoteFile}
+      onSavedLiveMaterial={onSavedLiveMaterial}
+    />
+  );
+  const chatView = (
+    <NotebookTutorChat
+      guided={guided}
+      notebookTitle={activeNotebook.title}
+      notebookEmoji={activeNotebook.emoji}
+      activeSources={activeSources}
+      activeMaterials={guided ? [] : activeMaterials}
+      notebookMaterials={notebookMaterials}
+      canonicalAnalysis={canonicalAnalysis}
+      messages={guided ? activeNotebook.messages.slice(historyStart) : activeNotebook.messages}
+      coachMode={coachMode}
+      onCoachModeChange={onCoachModeChange}
+      busy={chatBusy}
+      streamingText={streamingText}
+      isGenerating={isGenerating}
+      onSendMessage={onSendMessage}
+      onPinMessage={onPinMessage}
+      onClearChat={onClearChat}
+      onOpenAddSource={openAddSource}
+      onOpenMaterial={onOpenMaterial}
+      onStudyRequest={onStudyRequest}
+      onGenerateType={onGenerateType}
+      onRequestCourseConfirm={openConfirmForUnconfirmed}
+    />
+  );
   return (
     <div className="space-y-3">
+      {guided ? (
+        <>
+          <StudyStart entry={entry} onEntryChange={onEntryChange} sources={activeSources}
+            openSource={openAddSource} busy={chatBusy || isGenerating}>
+            {chatView}
+          </StudyStart>
+          {isGenerating && <p role="status" className="text-center text-sm">{generationLabel} · %{generationPct}</p>}
+          {activeSummaryJob && ['processing', 'queued'].includes(activeSummaryJob.status) &&
+            <Button variant="outline" className="mx-auto flex" onClick={onOpenSummaryProgress}>Çalışmanın ilerlemesini göster</Button>}
+          {addSourceOpen && sourcesView}
+        </>
+      ) : <>
+        {onEntryChange && <button type="button" className="text-xs font-semibold text-primary" onClick={() => onEntryChange('choose')}>← Not seçimine dön</button>}
       {/* Unified Notebook Header Bar */}
       <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-[20px] border border-slate-200/85 dark:border-slate-800/90 bg-card px-3.5 py-2.5 shadow-[var(--panel-shadow)]">
         <div className="flex min-w-0 items-center gap-2">
@@ -709,26 +779,7 @@ export function NotebookStudioWorkspace({
             panelLayout.leftCollapsed && 'xl:hidden',
           )}
         >
-          <NotebookSourcesPanel
-            userId={userId}
-            sources={activeNotebook.sources}
-            checkedSourceIds={activeNotebook.checkedSourceIds}
-            checkedMaterialIds={activeNotebook.checkedMaterialIds}
-            ownNotes={ownNotes}
-            platformNotes={platformNotes}
-            materials={allMaterials}
-            addDialogOpen={addSourceOpen}
-            onAddDialogOpenChange={setAddSourceOpen}
-            addDialogInitialTab={addSourceTab}
-            onAddSources={onAddSources}
-            onRemoveSource={onRemoveSource}
-            onToggleSource={onToggleSource}
-            onToggleAllSources={onToggleAllSources}
-            onToggleMaterialSource={onToggleMaterialSource}
-            onEditSourceCourse={(src) => setEditingCourseSource(src)}
-            onExtractRemoteNoteFile={onExtractRemoteNoteFile}
-            onSavedLiveMaterial={onSavedLiveMaterial}
-          />
+          {sourcesView}
         </div>
 
         {/* Left Drag Resize Splitter */}
@@ -784,28 +835,7 @@ export function NotebookStudioWorkspace({
             mobilePanel !== 'chat' && 'hidden xl:block',
           )}
         >
-          <NotebookTutorChat
-            notebookTitle={activeNotebook.title}
-            notebookEmoji={activeNotebook.emoji}
-            activeSources={activeSources}
-            activeMaterials={activeMaterials}
-            notebookMaterials={notebookMaterials}
-            canonicalAnalysis={canonicalAnalysis}
-            messages={activeNotebook.messages}
-            coachMode={coachMode}
-            onCoachModeChange={onCoachModeChange}
-            busy={chatBusy}
-            streamingText={streamingText}
-            isGenerating={isGenerating}
-            onSendMessage={onSendMessage}
-            onPinMessage={onPinMessage}
-            onClearChat={onClearChat}
-            onOpenAddSource={openAddSource}
-            onOpenMaterial={onOpenMaterial}
-            onStudyRequest={onStudyRequest}
-            onGenerateType={onGenerateType}
-            onRequestCourseConfirm={openConfirmForUnconfirmed}
-          />
+          {chatView}
         </div>
 
         {/* Right Drag Resize Splitter */}
@@ -1027,6 +1057,7 @@ export function NotebookStudioWorkspace({
         </SheetContent>
       </Sheet>
 
+      </>}
       {/* Multi-Course Merge Approval Dialog */}
       <Dialog
         open={Boolean(pendingMultiCourseType && canonicalAnalysis.isMultiCourse)}

@@ -1,3 +1,4 @@
+import { assertReadableNote } from './sourceReadability';
 import { matchesStudyFocus } from './studyRequest';
 import type { StudyRequest } from '@/types/study';
 import { stripTechnicalMarkup } from './academicTextSanitizer';
@@ -107,6 +108,7 @@ function ranked(lines: string[], count: number): string[] {
 }
 
 export function buildGuideTopics(sources: ExtractedSourceItem[], depth: SummaryDepth, video = false, request?: StudyRequest) {
+  for (const src of sources) assertReadableNote(src.text || '');
   const topics: Topic[] = [];
   const warnings: string[] = [];
   const target = video ? (depth === 'short' ? 6 : depth === 'standard' ? 10 : 18)

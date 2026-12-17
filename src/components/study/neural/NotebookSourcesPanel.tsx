@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   BookMarked,
@@ -64,6 +64,7 @@ import {
 } from './studioDesign';
 
 interface NotebookSourcesPanelProps {
+  dialogOnly?: boolean;
   userId: string;
   sources: ExtractedSourceItem[];
   checkedSourceIds: string[];
@@ -94,6 +95,7 @@ function getSourceIcon(src: ExtractedSourceItem) {
 }
 
 export function NotebookSourcesPanel({
+  dialogOnly,
   userId,
   sources,
   checkedSourceIds,
@@ -114,6 +116,10 @@ export function NotebookSourcesPanel({
   onSavedLiveMaterial,
 }: NotebookSourcesPanelProps) {
   const [dragging, setDragging] = useState(false);
+  const readVersion = useRef(0);
+  useEffect(() => () => { readVersion.current++; }, []);
+  const [readStatus, setReadStatus] = useState('');
+  const [readError, setReadError] = useState('');
   const [extracting, setExtracting] = useState(false);
   const [loadingNoteId, setLoadingNoteId] = useState<string | null>(null);
   const [noteSearch, setNoteSearch] = useState('');
@@ -155,20 +161,29 @@ export function NotebookSourcesPanel({
   }, [ownNotes, platformNotes, noteOriginTab, noteSearch]);
 
   const handleFiles = async (fileList: FileList | null) => {
-    if (!fileList || fileList.length === 0) return;
+    if (!fileList || fileList.length === 0 || extracting) return;
+    setReadError('');
+    const version = ++readVersion.current;
+    setReadStatus('Dosya hazırlanıyor…');
     setExtracting(true);
     try {
       const extracted: ExtractedSourceItem[] = [];
       for (const file of Array.from(fileList)) {
-        const item = await extractUploadedSource(file);
+        const item = await extractUploadedSource(file, (_, label) => {
+          if (version === readVersion.current) setReadStatus(label);
+        });
+        if (version !== readVersion.current) return;
         extracted.push(item);
       }
       await onAddSources(extracted);
       onAddDialogOpenChange(false);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Dosya okunamadı.');
+      if (version !== readVersion.current) return;
+      const message = err instanceof Error ? err.message : 'Dosya okunamadı.';
+      if (addDialogOpen) setReadError(message);
+      else toast.error(message);
     } finally {
-      setExtracting(false);
+      if (version === readVersion.current) setExtracting(false);
       if (fileInputRef.current) fileInputRef.current.value = '';
     }
   };
@@ -178,14 +193,17 @@ export function NotebookSourcesPanel({
       toast.info('Bu ders notu zaten defterinde ekli.');
       return;
     }
+    setReadError('');
+    const version = ++readVersion.current;
     setLoadingNoteId(note.id);
     try {
       const item = await onExtractRemoteNoteFile(note);
+      if (version !== readVersion.current) return;
       await onAddSources([item]);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Ders notu eklenemedi.');
+      if (version === readVersion.current) setReadError(err instanceof Error ? err.message : 'Ders notu eklenemedi.');
     } finally {
-      setLoadingNoteId(null);
+      if (version === readVersion.current) setLoadingNoteId(null);
     }
   };
 
@@ -196,7 +214,12 @@ export function NotebookSourcesPanel({
       return;
     }
     const item = buildPastedSourceItem(pasteTitle.trim() || 'Yapıştırılan Not', clean);
-    await onAddSources([item]);
+    try {
+      await onAddSources([item]);
+    } catch (err) {
+      setReadError(err instanceof Error ? err.message : 'Metin eklenemedi.');
+      return;
+    }
     setPasteTitle('');
     setPasteText('');
     onAddDialogOpenChange(false);
@@ -213,7 +236,8 @@ export function NotebookSourcesPanel({
   }, [inspectSource]);
 
   return (
-    <div
+    <>
+    {!dialogOnly && <div
       onDragOver={(e) => {
         e.preventDefault();
         setDragging(true);
@@ -477,54 +501,65 @@ export function NotebookSourcesPanel({
         Her kaynak kendi ders bilgisiyle eşleştirilir; seçili kaynaklar tüm araçlarda ortak kullanılır.
       </div>
 
-      {/* Add Source Modal (NotebookLM style) */}
-      <Dialog open={addDialogOpen} onOpenChange={onAddDialogOpenChange}>
+    </div>}
+      {/* Add Source Modal */}
+      <Dialog open={addDialogOpen} onOpenChange={open => {
+        if (!open) {
+          readVersion.current++;
+          setLoadingNoteId(null);
+          setExtracting(false);
+        }
+        setReadError('');
+        onAddDialogOpenChange(open);
+      }}>
         <DialogContent className="flex max-h-[88dvh] w-[calc(100vw-1.5rem)] max-w-2xl flex-col gap-0 overflow-hidden rounded-2xl p-0">
           <DialogHeader className="border-b border-border/60 bg-muted/20 px-5 py-4 text-left">
             <DialogTitle className="flex items-center gap-2 text-base font-bold">
               <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-primary/15 text-primary">
                 <Plus className="h-4 w-4" />
               </span>
-              Deftere Kaynak Ekle
+              {dialogOnly ? 'Notunu ekle' : 'Deftere Kaynak Ekle'}
             </DialogTitle>
             <DialogDescription className="text-xs">
-              PDF, PowerPoint, Word, fotoğraf, EconNotes ders notu veya canlı ses kaydı ekle. Tüm araçlar seçili kaynaklarla anında senkronize olur.
+              {dialogOnly ? 'Notunu eklediğinde sohbet açılacak.' : 'Dosya, ders notu, metin veya canlı ses kaydı ekle.'}
             </DialogDescription>
           </DialogHeader>
 
-          <Tabs key={addDialogInitialTab} defaultValue={addDialogInitialTab} className="flex min-h-0 flex-1 flex-col">
+          <Tabs onValueChange={() => setReadError('')} key={addDialogInitialTab} defaultValue={addDialogInitialTab} className="flex min-h-0 flex-1 flex-col">
             <div className="border-b border-border/60 px-5 pt-3">
-              <TabsList className="grid w-full grid-cols-4 rounded-xl">
-                <TabsTrigger value="upload" className="gap-1.5 text-xs">
+              <TabsList className={cn('grid w-full rounded-xl', dialogOnly ? 'grid-cols-3' : 'grid-cols-4')}>
+                <TabsTrigger disabled={!!loadingNoteId} value="upload" className="gap-1.5 text-xs">
                   <FileUp className="h-3.5 w-3.5" />
                   <span className="hidden sm:inline">Dosya Yükle</span>
                   <span className="sm:hidden">Dosya</span>
                 </TabsTrigger>
-                <TabsTrigger value="notes" className="gap-1.5 text-xs">
+                <TabsTrigger disabled={extracting} value="notes" className="gap-1.5 text-xs">
                   <BookOpen className="h-3.5 w-3.5" />
                   <span className="hidden sm:inline">EconNotes Notları</span>
                   <span className="sm:hidden">Notlar</span>
                 </TabsTrigger>
-                <TabsTrigger value="paste" className="gap-1.5 text-xs">
+                <TabsTrigger disabled={extracting || !!loadingNoteId} value="paste" className="gap-1.5 text-xs">
                   <ClipboardPaste className="h-3.5 w-3.5" />
                   <span className="hidden sm:inline">Metin Yapıştır</span>
                   <span className="sm:hidden">Metin</span>
                 </TabsTrigger>
-                <TabsTrigger value="live" className="gap-1.5 text-xs">
+                {!dialogOnly && <TabsTrigger disabled={extracting || !!loadingNoteId} value="live" className="gap-1.5 text-xs">
                   <Mic className="h-3.5 w-3.5" />
                   <span className="hidden sm:inline">Canlı Ders</span>
                   <span className="sm:hidden">Ses</span>
                 </TabsTrigger>
+                }
               </TabsList>
             </div>
 
             <div className="min-h-0 flex-1 overflow-y-auto p-5">
+              {readError && <p role="alert" className="mb-3 rounded-xl bg-destructive/10 p-3 text-sm text-destructive">{readError}</p>}
               {/* 1. File Upload */}
               <TabsContent value="upload" className="mt-0 space-y-4">
                 <input
                   ref={fileInputRef}
                   type="file"
-                  accept={ACCEPTED_FILES}
+                  accept={dialogOnly ? '.pdf,.pptx,.docx,.txt,.md,.jpg,.jpeg,.png,.webp' : ACCEPTED_FILES}
                   multiple
                   className="hidden"
                   onChange={(e) => void handleFiles(e.target.files)}
@@ -532,6 +567,12 @@ export function NotebookSourcesPanel({
                 <button
                   type="button"
                   disabled={extracting}
+                  onDragOver={e => e.preventDefault()}
+                  onDrop={e => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    void handleFiles(e.dataTransfer.files);
+                  }}
                   onClick={() => fileInputRef.current?.click()}
                   className="group flex w-full flex-col items-center justify-center rounded-2xl border-2 border-dashed border-primary/35 bg-primary/[0.03] px-6 py-10 text-center transition-all hover:border-primary/60 hover:bg-primary/[0.06]"
                 >
@@ -542,8 +583,8 @@ export function NotebookSourcesPanel({
                       <FileUp className="h-6 w-6" />
                     )}
                   </div>
-                  <p className="text-sm font-bold text-foreground">
-                    {extracting ? 'Dosyalar okunuyor...' : 'Bilgisayarından veya telefonundan dosya seç'}
+                  <p aria-live="polite" className="text-sm font-bold text-foreground">
+                    {extracting ? readStatus : 'Bilgisayarından veya telefonundan dosya seç'}
                   </p>
                   <p className="mt-1 max-w-md text-xs text-muted-foreground">
                     PDF ders notu, PowerPoint slaytı (PPTX), Word (DOCX), TXT veya ders fotoğrafı (PNG/JPG). Birden fazla dosyayı aynı anda yükleyebilirsin.
@@ -784,6 +825,6 @@ export function NotebookSourcesPanel({
           </ScrollArea>
         </DialogContent>
       </Dialog>
-    </div>
+    </>
   );
 }

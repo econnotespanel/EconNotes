@@ -11,7 +11,8 @@ const normalise = (text: string) => text.toLocaleLowerCase('tr-TR').normalize('N
 export function isCreationRequest(input: string) {
   const s = normalise(input);
   return !/^(?:bu )?soruyu (coz|anlat)|(?:nedir|nasil|neden|ne demek)\??$/.test(s)
-    && (/\b(ozetle|not cikar|soru sor)\b/.test(s) ||
+    && (/^(?:(?:kisa|orta|uzun|ayrintili|detayli|kapsamli|bir) )*(?:ozet|ders notu|test|video(?: ozeti)?|calisma paketi|soru(?:lar)?)$/.test(s)
+      || /\b(ozetle|not cikar|soru sor|ozetler misin|ozetleyebilir misin)\b/.test(s) ||
       (/\b(video|ozet|soru|test|notu|not |quiz|sinav|ders not|calisma paketi|sesli anlatim|bosluk doldur|dogru.yanlis)/.test(s)
       && /\b(hazirla|olustur|uret|cikar|yap|yaz|istiyorum|duzenle|ver|anlat)/.test(s)) ||
       /\d+ (?:adet )?(?:test |klasik )?soru/.test(s));

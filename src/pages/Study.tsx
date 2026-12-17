@@ -29,7 +29,8 @@ import {
 import { useAuth } from '@/contexts/AuthContext';
 import { supabase } from '@/integrations/supabase/client';
 import type { Json } from '@/integrations/supabase/types';
-import { extractFile } from '@/lib/extractFile';
+import { assertReadableNote, unreadableNote, RETRY_NOTE } from '@/lib/sourceReadability';
+import { extractFile, readStudyImage } from '@/lib/extractFile';
 import {
   extractStoragePathCandidates,
   NOTES_BUCKET,
@@ -124,6 +125,8 @@ export default function Study() {
   const [searchParams] = useSearchParams();
   const engine = useNeuralEngine();
 
+  const [entry, setEntry] = useState<'choose' | 'chat' | 'advanced'>('choose');
+  const historyStart = useRef(0);
   const [activeTab, setActiveTab] = useState<NeuralTabId>('workspace');
   const [materials, setMaterials] = useState<StudyMaterial[]>([]);
   const [progress, setProgress] = useState<StudyProgressRow[]>([]);
@@ -177,6 +180,7 @@ export default function Study() {
   );
 
   // Single canonical source analysis shared across ALL Studio tools (Summary, Video, Quiz, Flashcards, MindMap, Exam Plan, Tutor)
+  const guided = normalizeTab(activeTab) === 'workspace' && entry !== 'advanced';
   const canonicalAnalysis = useMemo(() => {
     if (!activeNotebook) {
       return buildCanonicalSourceAnalysis({ sources: [], allMaterials: materials });
@@ -184,6 +188,9 @@ export default function Study() {
     const checkedRaw = activeNotebook.sources.filter((s) =>
       activeNotebook.checkedSourceIds.includes(s.id),
     );
+    if (guided) return buildCanonicalSourceAnalysis({
+      sources: checkedRaw, allMaterials: [], includePriorSummarySync: false,
+    });
     const checkedMats: ExtractedSourceItem[] = materials
       .filter((m) => activeNotebook.checkedMaterialIds.includes(m.id))
       .map((mat) => {
@@ -206,7 +213,7 @@ export default function Study() {
       sources: [...checkedRaw, ...checkedMats],
       allMaterials: materials,
     });
-  }, [activeNotebook, materials]);
+  }, [activeNotebook, materials, guided]);
 
   const updateActiveNotebook = useCallback(
     (updater: (nb: StudioNotebook) => StudioNotebook) => {
@@ -405,6 +412,7 @@ export default function Study() {
   const handleExtractRemoteNoteFile = useCallback(
     async (note: NoteSourceOption): Promise<ExtractedSourceItem> => {
       if (!note.file_url) {
+        if (!(note.content?.trim() || note.description?.trim())) throw new Error(RETRY_NOTE);
         return buildNoteSourceItem(note);
       }
 
@@ -419,6 +427,10 @@ export default function Study() {
             const resp = await fetch(serverRes.signedUrl);
             if (resp.ok) blob = await resp.blob();
           }
+        }
+
+        if (!blob && note.origin === 'platform') {
+          throw new Error('Ders notuna erişilemedi. Notun erişim durumunu kontrol et.');
         }
 
         // 1. Try authenticated signed URL from private `notes` bucket (own files)
@@ -450,7 +462,7 @@ export default function Study() {
           if (resp.ok) blob = await resp.blob();
         }
 
-        if (!blob) return buildNoteSourceItem(note);
+        if (!blob) throw new Error('Not dosyası indirilemedi. Tekrar dene.');
         const filename = note.file_name || `${note.title}.pdf`;
         const file = new File([blob], filename, { type: note.file_type || blob.type });
         const extracted = await extractFile(file);
@@ -463,14 +475,16 @@ export default function Study() {
           });
         }
         if (extracted.kind === 'image') {
-          return buildNoteSourceItem(note, undefined, [
-            { data: extracted.data, mimeType: extracted.mime, pageLabel: filename },
-          ]);
+          const image = { data: extracted.data, mimeType: extracted.mime, pageLabel: filename };
+          const text = await readStudyImage(image);
+          if (!text) throw new Error(RETRY_NOTE);
+          return buildNoteSourceItem(note, text, [image]);
         }
-      } catch {
-        // Fallback to note metadata/description text
+      } catch (error) {
+        if (error instanceof Error) throw error;
+        throw new Error('Not dosyası açılamadı. Tekrar dene.');
       }
-      return buildNoteSourceItem(note);
+      throw new Error('Bu dosya biçiminden yazılı not oluşturulamıyor.');
     },
     [],
   );
@@ -519,6 +533,17 @@ export default function Study() {
     async (items: ExtractedSourceItem[]) => {
       if (items.length === 0) return;
 
+      for (const item of items) {
+        assertReadableNote(item.text || '');
+        if (entry !== 'advanced' && (item.audio || !item.text?.trim() ||
+          /\[(?:Taranmış PDF|Görsel Ders Notu:|Ses Kaydı:)/iu.test(item.text))) {
+          throw new Error('Metin okunamadı. Daha net bir dosya yükle, metni yapıştır veya Tüm araçlar bölümünü kullan.');
+        }
+      }
+      if (entry === 'choose') {
+        historyStart.current = activeNotebook?.messages.length || 0;
+        setEntry('chat');
+      }
       // Analyze EVERY uploaded/added source independently from its own content & filename
       const enrichedItems = items.map((item) => enrichSourceWithCourseDetection(item));
 
@@ -530,7 +555,7 @@ export default function Study() {
         const existingIds = new Set(nb.sources.map((s) => s.id));
         const newItems = enrichedItems.filter((it) => !existingIds.has(it.id));
         const mergedSources = [...newItems, ...nb.sources];
-        const nextChecked = Array.from(
+        const nextChecked = entry === 'choose' ? enrichedItems.map(s => s.id) : Array.from(
           new Set([...newItems.map((it) => it.id), ...nb.checkedSourceIds]),
         );
 
@@ -555,7 +580,8 @@ export default function Study() {
           ...nb,
           title: autoTitle,
           course: singleDetectedCourse,
-          sources: mergedSources,
+          sources: mergedSources.map(s => enrichedItems.find(item => item.id === s.id) || s),
+          checkedMaterialIds: entry === 'choose' ? [] : nb.checkedMaterialIds,
           checkedSourceIds: nextChecked,
         };
       });
@@ -564,8 +590,8 @@ export default function Study() {
       if (unconfirmedCount > 0) {
         toast.info(
           unconfirmedCount === 1
-            ? `"${enrichedItems[0].name}" eklendi. Ders bilgisi kesin tespit edilemediği için otomatik atama yapılmadı — lütfen sol panelden "Ders Seç" ile doğrulayın.`
-            : `${enrichedItems.length} kaynak eklendi. ${unconfirmedCount} kaynağın dersini sol panelden "Ders Seç" ile seçebilirsiniz.`,
+            ? `"${enrichedItems[0].name}" eklendi. Ders bilgisi kesin tespit edilemediği için otomatik atama yapılmadı — çalışmayı oluştururken dersini doğrulayabilirsin.`
+            : `${enrichedItems.length} kaynak eklendi. ${unconfirmedCount} kaynağın dersini oluşturma sırasında doğrulayabilirsin.`,
         );
       } else {
         const detectedSummary =
@@ -579,7 +605,7 @@ export default function Study() {
         );
       }
     },
-    [indexSourceSilent, updateActiveNotebook],
+    [indexSourceSilent, updateActiveNotebook, entry, activeNotebook?.messages.length],
   );
 
   const handleUpdateSourceCourse = useCallback(
@@ -648,9 +674,8 @@ export default function Study() {
       const target =
         ownNotes.find((n) => n.id === noteId) || platformNotes.find((n) => n.id === noteId);
       if (target) {
-        void handleExtractRemoteNoteFile(target).then((src) => {
-          void handleAddNotebookSources([src]);
-        });
+        void handleExtractRemoteNoteFile(target).then(src => handleAddNotebookSources([src]))
+          .catch(err => toast.error(err instanceof Error ? err.message : RETRY_NOTE));
       }
     }
   }, [
@@ -772,7 +797,7 @@ export default function Study() {
       attachmentPreviews: params.images?.map((i) => i.dataUrl),
     };
 
-    const priorHistory = activeNotebook.messages.slice(-10).map((m) => ({
+    const priorHistory = activeNotebook.messages.slice(guided ? historyStart.current : 0).slice(-10).map((m) => ({
       role: m.role,
       content: m.content,
     }));
@@ -789,10 +814,11 @@ export default function Study() {
       const checkedSources = activeNotebook.sources.filter((s) =>
         activeNotebook.checkedSourceIds.includes(s.id),
       );
-      const checkedMaterials = materials.filter((m) =>
+      const checkedMaterials = guided ? [] : materials.filter((m) =>
         activeNotebook.checkedMaterialIds.includes(m.id),
       );
 
+      for (const source of checkedSources) assertReadableNote(source.text || '');
       // Ensure active sources are indexed in IndexedDB with their OWN independent course
       const existingDocs = await getIndexedDocuments().catch(() => []);
       const existingDocIds = new Set(existingDocs.map((d) => d.docId));
@@ -836,7 +862,7 @@ export default function Study() {
           name: i.name,
         })),
         fallbackContextText: fallbackContextParts.join('\n\n'),
-        notebookTitle: activeNotebook.title,
+        notebookTitle: guided ? checkedSources.map(src => src.name).join(' · ').slice(0, 120) : activeNotebook.title,
         course: canonicalAnalysis.primaryCourseLabel || null,
         onToken: (partial) => setStreamingText(partial),
       });
@@ -916,6 +942,7 @@ export default function Study() {
   };
 
   const handleClearChat = () => {
+    historyStart.current = 0;
     updateActiveNotebook((nb) => ({ ...nb, messages: [] }));
   };
 
@@ -1002,6 +1029,11 @@ export default function Study() {
       return;
     }
 
+    if (allSelectedSources.some(s => unreadableNote(s.text || ''))) {
+      toast.error(RETRY_NOTE);
+      return;
+    }
+
     // Build shared Canonical Source Analysis over the exact checked sources
     // Özet üretiminde önceki AI özetlerinin başlıklarını yeni analize kesinlikle enjekte etme
     const freshAnalysis = options?.videoScenarioPlan && videoAnalysis ? videoAnalysis : buildCanonicalSourceAnalysis({
@@ -1037,7 +1069,8 @@ export default function Study() {
       return;
     }
 
-    const bundle = buildBundleFromCanonicalAnalysis(freshAnalysis, activeNotebook.title);
+    const title = guided && checkedSources.length ? checkedSources.map(s => s.name).join(' · ').slice(0, 100) : activeNotebook.title;
+    const bundle = buildBundleFromCanonicalAnalysis(freshAnalysis, title);
 
     // Collect prior questions & flashcards for the exact same sourceFingerprint so repeated runs never duplicate
     const sameSourceMaterials = materials.filter((m) => {
@@ -1090,7 +1123,7 @@ export default function Study() {
           setActiveMaterial(saved);
           setShowSummaryProgress(false);
           if (saved.content.studyPack) {
-            toast.success('Çalışman hazır. Defterindeki Özetler bölümünden tekrar açabilirsin.');
+            toast.success('Çalışman hazır. Tüm araçlar bölümünden Özetler’e giderek yeniden açabilirsin.');
             return;
           }
           const qaScore = completedJob.qualityAudit?.overallScore;
@@ -1746,6 +1779,11 @@ export default function Study() {
           <NeuralWorkspaceFrame
             material={activeMaterial}
             onBack={() => setActiveMaterial(null)}
+            onReplaceNote={() => {
+              setActiveMaterial(null);
+              setEntry('choose');
+              setActiveTab('workspace');
+            }}
             onConvertTo={handleConvertTo}
             convertingTo={convertingTo}
             onExpandSection={handleExpandSection}
@@ -1765,8 +1803,9 @@ export default function Study() {
           />
         ) : (
           <>
-            {!focusMode && <ContextualTipBanner tipId="study_pdf" className="mb-2" />}
+            {!guided && !focusMode && <ContextualTipBanner tipId="study_pdf" className="mb-2" />}
             <NeuralCommandShell
+              guided={guided}
               activeTab={resolvedTab}
               onTabChange={(next) => setActiveTab(normalizeTab(next))}
               engine={engine}
@@ -1781,6 +1820,12 @@ export default function Study() {
             >
               {resolvedTab === 'workspace' && activeNotebook && (
                 <NotebookStudioWorkspace
+                  entry={entry}
+                  onEntryChange={(next) => {
+                    if (next === 'chat') historyStart.current = activeNotebook.messages.length;
+                    setEntry(next);
+                  }}
+                  historyStart={historyStart.current}
                   userId={user.id}
                   notebooks={notebooks}
                   activeNotebook={activeNotebook}

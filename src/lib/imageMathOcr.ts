@@ -115,7 +115,7 @@ async function getSharedOcrWorker(onProgress?: OcrProgressHandler): Promise<Tess
  * Fast canvas contrast optimization capped at 1180px JPEG (0.88) so Tesseract scans
  * full textbook pages in ~2-3 seconds instead of 15-20 seconds.
  */
-async function prepareFastHighContrastJpeg(srcUrl: string): Promise<string> {
+async function prepareFastHighContrastJpeg(srcUrl: string, maxSize = 1180): Promise<string> {
   if (typeof document === 'undefined' || isHeadlessTestEnv()) {
     return srcUrl;
   }
@@ -135,7 +135,7 @@ async function prepareFastHighContrastJpeg(srcUrl: string): Promise<string> {
         }
 
         const maxDim = Math.max(rawW, rawH);
-        const scale = maxDim > 1180 ? 1180 / maxDim : maxDim < 760 ? Math.min(1.6, 980 / maxDim) : 1;
+        const scale = maxDim > maxSize ? maxSize / maxDim : maxDim < 760 ? Math.min(1.6, 980 / maxDim) : 1;
         const pad = 16;
         const targetW = Math.max(1, Math.round(rawW * scale));
         const targetH = Math.max(1, Math.round(rawH * scale));
@@ -216,6 +216,7 @@ function recognizeSingleImageCached(
   img: AssistantImageItem,
   onProgress?: OcrProgressHandler,
 ): Promise<string> {
+  const studyPage = img.id.startsWith('study-page-');
   const existing = ocrCache.get(img.id);
   if (existing) {
     onProgress?.(55, `Görsel metni tamamlanıyor (${img.name})...`);
@@ -238,11 +239,13 @@ function recognizeSingleImageCached(
         };
 
         const worker = await getSharedOcrWorker(onProgress);
-        const enhancedUrl = await prepareFastHighContrastJpeg(img.previewUrl);
+        const enhancedUrl = await prepareFastHighContrastJpeg(img.previewUrl, studyPage ? 2100 : 1180);
         onProgress?.(38, `Görseldeki soru ve sayılar taranıyor (${img.name})...`);
         const result = await worker.recognize(enhancedUrl);
         onProgress?.(96, 'Görsel okuma tamamlandı.');
-        resolve(cleanOcrMathText(result?.data?.text || ''));
+        const confidence = result?.data?.confidence;
+        resolve(studyPage && typeof confidence === 'number' && confidence < 55
+          ? '' : cleanOcrMathText(result?.data?.text || ''));
       } catch (err) {
         ocrCache.delete(img.id);
         reject(err);
@@ -252,7 +255,7 @@ function recognizeSingleImageCached(
     });
   });
 
-  ocrCache.set(img.id, task);
+  if (!studyPage) ocrCache.set(img.id, task);
   return task;
 }
 

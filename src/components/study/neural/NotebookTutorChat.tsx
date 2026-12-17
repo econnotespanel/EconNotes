@@ -56,6 +56,7 @@ import {
 } from './studioDesign';
 
 interface NotebookTutorChatProps {
+  guided?: boolean;
   notebookTitle: string;
   notebookEmoji: string;
   activeSources: ExtractedSourceItem[];
@@ -116,6 +117,7 @@ function fileToAttachmentImage(file: File): Promise<NotebookAttachmentImage> {
 }
 
 export function NotebookTutorChat({
+  guided,
   notebookTitle,
   notebookEmoji,
   activeSources,
@@ -150,6 +152,13 @@ export function NotebookTutorChat({
   const imageInputRef = useRef<HTMLInputElement | null>(null);
   const bottomRef = useRef<HTMLDivElement | null>(null);
   const recognitionRef = useRef<any>(null);
+
+  useEffect(() => {
+    const field = composerRef.current;
+    if (!guided || !field) return;
+    field.style.height = 'auto';
+    field.style.height = Math.min(112, field.scrollHeight + 2) + 'px';
+  }, [input, guided]);
 
   const totalActiveCount = activeSources.length + activeMaterials.length;
 
@@ -214,8 +223,9 @@ export function NotebookTutorChat({
   }, [canonicalAnalysis, activeMaterials]);
 
   useEffect(() => {
+    if (guided && !messages.length && !streamingText) return;
     bottomRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
-  }, [messages.length, streamingText, busy]);
+  }, [messages.length, streamingText, busy, guided]);
 
   useEffect(() => {
     return () => {
@@ -347,7 +357,8 @@ export function NotebookTutorChat({
   const activeModeMeta = TUTOR_MODES.find((m) => m.id === coachMode) || TUTOR_MODES[0];
 
   return (
-    <div className={STUDIO_PANEL_SHELL}>
+    <div className={cn(STUDIO_PANEL_SHELL, guided && "!min-h-0")}>
+      {!guided && <>
       {/* Unified Center Panel Header */}
       <div className={STUDIO_PANEL_HEADER}>
         <div className="flex min-w-0 items-center gap-2.5">
@@ -448,6 +459,7 @@ export function NotebookTutorChat({
         )}
       </div>
 
+      </>}
       {/* Center Panel Main Body */}
       <div className={cn(STUDIO_PANEL_BODY, 'px-4 py-4')}>
         {centerTab === 'document' ? (
@@ -665,23 +677,23 @@ export function NotebookTutorChat({
               /* Clean Academic Briefing Card */
               <div className="space-y-4">
                 {!!activeSources.length && onStudyRequest && (
-                  <div className="rounded-2xl border border-primary/20 bg-primary/5 p-4">
-                    <h3 className="flex items-center gap-2 text-sm font-semibold"><Sparkles className="size-4 text-primary"/>Nasıl çalışmak istersin?</h3>
-                    <p className="mt-1 text-xs leading-relaxed text-muted-foreground">İsteğini aşağıya yaz veya bir örnek seçip düzenle.</p>
+                  <div className={guided ? 'sm:pt-3' : 'rounded-2xl border border-primary/20 bg-primary/5 p-4'}>
+                    <h3 className="flex items-center gap-2 text-base font-semibold"><Sparkles className="size-5 text-primary"/>Nasıl çalışmak istersin?</h3>
+                    <p className="mt-1 text-xs leading-relaxed text-muted-foreground">Sorunu yazabilir veya bir örnek seçip düzenleyebilirsin.</p>
                     <div className="mt-3 grid gap-2 sm:grid-cols-2">
                       {['Ayrıntılı ders notu, kısa özet, 10 test sorusu ve şemalı video hazırla.',
                         'Temel kavramları sade bir dille anlatan kısa bir video özeti hazırla.'].map(example => (
                         <button type="button" key={example} onClick={() => {
                           setInput(example); setAction('create'); setChosen(null);
                           composerRef.current?.focus();
-                        }} className="rounded-xl border border-border/80 bg-background p-3 text-left text-xs leading-relaxed transition-colors hover:border-primary/50">
+                        }} className="rounded-xl border border-border/80 bg-muted/40 p-3 text-left text-[13px] leading-relaxed transition-colors hover:border-primary/50 hover:bg-primary/5">
                           {example}
                         </button>
                       ))}
                     </div>
                   </div>
                 )}
-                <div className={cn(STUDIO_CARD_ACTIVE, 'p-4 sm:p-5')}>
+                {!guided && <><div className={cn(STUDIO_CARD_ACTIVE, 'p-4 sm:p-5')}>
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0 space-y-2">
                       <div className="flex flex-wrap items-center gap-1.5">
@@ -809,6 +821,7 @@ export function NotebookTutorChat({
                     </button>
                   ))}
                 </div>
+                </>}
               </div>
             ) : (
               /* Clean Minimalist Empty Welcome Hero */
@@ -1110,7 +1123,7 @@ export function NotebookTutorChat({
                 {activeSources.length ? <Sparkles className="size-3.5" /> : <FileUp className="size-3.5" />}
                 {activeSources.length ? 'Çalışma hazırla' : 'Önce not yükle'}
               </button>
-              <button type="button" aria-pressed={!creating} onClick={() => setAction('ask')}
+              <button type="button" aria-pressed={!creating && (!guided || action === 'ask' || !!input)} onClick={() => setAction('ask')}
                 className="min-h-8 rounded-lg px-2 font-medium aria-pressed:bg-muted">Soru sor</button>
               {!!activeSources.length && <span className="ml-auto truncate text-muted-foreground">{activeSources.length} not seçili</span>}
             </div>
@@ -1140,7 +1153,7 @@ export function NotebookTutorChat({
           </div>
         )}
         {/* Learning Mode Pills */}
-        {!creating && (
+        {!guided && !creating && (
         <div className="mb-2 flex items-center gap-1.5 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
           {TUTOR_MODES.map((m) => {
             const active = coachMode === m.id;
@@ -1249,7 +1262,7 @@ export function NotebookTutorChat({
               }
             }}
             placeholder={
-              attachments.length > 0
+              guided && !attachments.length ? 'İsteğini veya sorunu yaz…' : attachments.length > 0
                 ? 'Görselle ilgili notun varsa yaz veya direkt Gönder’e bas...'
                 : creating || (activeSources.length && action === 'auto')
                 ? 'Örn. Ayrıntılı ders notu, kısa özet, 10 test sorusu ve şemalı video hazırla'
@@ -1258,7 +1271,7 @@ export function NotebookTutorChat({
                 : `${activeModeMeta.label}: Ders sorusu sor veya soru fotoğrafı yükle...`
             }
             rows={1}
-            className="max-h-28 min-h-[36px] flex-1 resize-none border-0 bg-transparent px-1 py-2 text-xs shadow-none focus-visible:ring-0 sm:text-sm"
+            className={cn('max-h-28 min-h-[36px] min-w-0 flex-1 resize-none border-0 bg-transparent px-1 py-2 shadow-none focus-visible:ring-0 sm:text-sm', guided ? 'text-base' : 'text-xs')}
           />
 
           <Button
@@ -1277,7 +1290,8 @@ export function NotebookTutorChat({
         </div>
 
         <p className="mt-1.5 text-center text-[10.5px] text-muted-foreground">
-          {creating ? 'İstediğin konuyu ve soru türünü yaz. Enter ile oluştur.' : activeModeMeta.shortDesc}
+          {guided ? (creating ? 'Seçili içerikleri değiştirebilirsin.' : 'Yanıtlar seçtiğin notlara dayanır.') :
+            creating ? 'İstediğin konuyu ve soru türünü yaz. Enter ile oluştur.' : activeModeMeta.shortDesc}
         </p>
       </div>
     </div>

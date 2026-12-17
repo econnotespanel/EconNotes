@@ -118,7 +118,6 @@ export async function composeStudyGuide(opts: Options, plan: AnalyzedDocumentPla
   const sourceMode = !assisted ? 'local' : assisted === sections.length ? 'ai' : 'fallback';
   const analyzedAt = new Date().toISOString();
   const notices = Array.from(new Set([...plan.profile.warnings, ...warnings]));
-  if (sourceMode === 'fallback') notices.push('Bazı bölümler doğrudan kaynak cümlelerinden derlendi.');
   // Preserve the source order in the full notes, but feature the passages selected
   // for this student's goal in the overview. Revalidate resumed checkpoints.
   const first = checkpoints.flatMap(cp => cp.sections.map((section, i) => {

@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
+import { garbledText } from '@/lib/sourceReadability';
 import { ArrowLeft, Bot, Expand, Flag, Maximize2, Minimize2, PanelRightClose, PanelRightOpen, Shrink } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Sheet, SheetContent, SheetTrigger } from '@/components/ui/sheet';
@@ -15,6 +16,7 @@ import {
 } from './studioDesign';
 
 interface NeuralWorkspaceFrameProps {
+  onReplaceNote?: () => void;
   material: StudyMaterial;
   onBack: () => void;
   onConvertTo: (targetType: MaterialType) => void;
@@ -35,6 +37,7 @@ interface NeuralWorkspaceFrameProps {
 
 export function NeuralWorkspaceFrame({
   material,
+  onReplaceNote,
   onBack,
   onConvertTo,
   convertingTo,
@@ -53,6 +56,26 @@ export function NeuralWorkspaceFrame({
 }: NeuralWorkspaceFrameProps) {
   const [coachOpen, setCoachOpen] = useState(false);
   const [injectedPrompt, setInjectedPrompt] = useState<{ id: number; text: string; mode?: CoachMode } | null>(null);
+
+  // Older records may contain a corrupted PDF text layer. Preserve the record but
+  // give the reader a recovery path instead of presenting it as a valid summary.
+  const [reviewId, setReviewId] = useState<string | null>(null);
+  const damaged = useMemo(() => {
+    if (material.material_type !== 'summary') return false;
+    const { overview, sections } = material.content;
+    return garbledText(String(overview || '')) || (Array.isArray(sections) &&
+      garbledText(sections.slice(0, 12).map(s => s?.heading + ' ' + s?.content).join(' ')));
+  }, [material]);
+  if (damaged && reviewId !== material.id) {
+    return <section role="alert" className="mx-auto mt-10 max-w-lg space-y-4 rounded-2xl border bg-card p-6">
+      <h1 className="text-lg font-bold">Bu özette bozuk karakterler var</h1>
+      <p className="text-sm text-muted-foreground">Güvenilir bir özet için asıl dosyayı yeniden yükle. Önceki kaydın korunacak.</p>
+      <div className="flex flex-wrap gap-2">
+        <Button onClick={onReplaceNote || onBack}>Not seçimine dön</Button>
+        <Button variant="outline" onClick={() => setReviewId(material.id)}>Eski kaydı göster</Button>
+      </div>
+    </section>;
+  }
 
   const handleAskCoach = (prompt: string, mode?: CoachMode) => {
     setCoachOpen(true);

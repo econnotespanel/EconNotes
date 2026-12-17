@@ -42,6 +42,9 @@ describe('Ders notuyla çalışma isteği', () => {
     expect(request.questionCount).toBe(3);
     expect(settings.deepResearch).toBe(false);
     expect(isCreationRequest(instruction)).toBe(true);
+    expect(isCreationRequest('Kısa özet')).toBe(true);
+    expect(isCreationRequest('Bu notu özetler misin?')).toBe(true);
+    expect(isCreationRequest('Özet nedir?')).toBe(false);
     expect(isCreationRequest('Bu soruyu çözebilir misin?')).toBe(false);
     expect(parseStudyRequest('Kısa bir video özeti hazırla').outputs).toEqual(['video']);
     expect(parseStudyRequest('20 adet klasik soru hazırla').formats).toEqual(['written']);

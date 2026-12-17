@@ -173,12 +173,6 @@ export function analyzeSingleSource(rawSrc: ExtractedSourceItem): AnalyzedSource
         .join(', ')}).`,
     );
   }
-  if (src.isScannedOcr && warnings.length === 0) {
-    warnings.push(
-      `"${src.name}" taranmış/görsel kaynak olarak işlendi; okunamayan veya silik bölümler varsa özet içinde belirtilecektir.`,
-    );
-  }
-
   const resolvedCourse = src.courseConfirmedByUser && !isGenericCoursePlaceholder(src.course)
     ? src.course!.trim()
     : detection.course;
