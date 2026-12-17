@@ -82,7 +82,7 @@ export const AccessibilityDialog: React.FC<AccessibilityDialogProps> = ({
               ].map(opt => (
                 <button
                   key={opt.id}
-                  onClick={() => update({ subtitleSize: opt.id as any })}
+                  onClick={() => update({ subtitleSize: opt.id as AccessibilitySettings['subtitleSize'] })}
                   className={`flex flex-col items-center justify-center rounded-xl border p-2.5 transition ${
                     settings.subtitleSize === opt.id
                       ? 'border-cyan-400 bg-cyan-500/20 text-white font-bold ring-1 ring-cyan-400/40'
@@ -110,7 +110,7 @@ export const AccessibilityDialog: React.FC<AccessibilityDialogProps> = ({
               ].map(lvl => (
                 <button
                   key={lvl.id}
-                  onClick={() => update({ explanationLevel: lvl.id as any })}
+                  onClick={() => update({ explanationLevel: lvl.id as AccessibilitySettings['explanationLevel'] })}
                   className={`flex flex-col items-start rounded-xl border p-2.5 text-left transition ${
                     settings.explanationLevel === lvl.id
                       ? 'border-purple-400 bg-purple-500/20 text-white font-bold ring-1 ring-purple-400/40'
@@ -165,7 +165,7 @@ export const AccessibilityDialog: React.FC<AccessibilityDialogProps> = ({
               <div>
                 <p className="font-semibold text-white">Düşük İnternet Modu (Data Saver)</p>
                 <p className="text-[11px] text-slate-400">
-                  Zayıf bağlantılarda ses önbelleğini genişletir ve ağır render efektlerini kapatır.
+                  Bulut seslendirmesini kapatır ve görüntünün yenileme hızını düşürür.
                 </p>
               </div>
               <input

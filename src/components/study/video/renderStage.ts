@@ -29,7 +29,7 @@ export interface StageFrame {
   mouthOpen: number;
   inBreathPause: boolean;
   layoutMode: StageLayoutMode;
-  subtitleSize?: 'sm' | 'md' | 'lg';
+  subtitleSize?: 'sm' | 'md' | 'lg' | 'xl';
 }
 
 interface Area {
@@ -1064,8 +1064,7 @@ function drawSubtitleBar(ctx: CanvasRenderingContext2D, f: StageFrame): void {
   const sentence = f.scene.sourceLabel !== undefined ? raw : sanitizeCardCopy(raw);
   if (!sentence) return;
 
-  const fontSize = f.subtitleSize === 'lg' ? 34 : f.subtitleSize === 'sm' ? 24 : 29;
-  const lineH = fontSize + 10;
+  let fontSize = ({ sm: 24, md: 30, lg: 35, xl: 40 })[f.subtitleSize || 'md'];
   const isDeniz = f.activeSpeaker === 'Deniz';
   const spkName = isDeniz ? 'Dr. Deniz' : 'Barış';
   const spkColor = isDeniz ? '#38bdf8' : '#fbbf24';
@@ -1098,18 +1097,19 @@ function drawSubtitleBar(ctx: CanvasRenderingContext2D, f: StageFrame): void {
   ctx.fillText(spkName, boxX + 40, boxY + 38);
 
   // Altyazı Metni
-  ctx.font = font(600, fontSize);
+  const width = boxW - chipW - 72;
+  let lines: string[];
+  do {
+    ctx.font = font(600, fontSize);
+    lines = wrapText(ctx, sentence, width, 3);
+    if (lines.length <= 2 || fontSize <= 24) break;
+    fontSize -= 1;
+  } while (fontSize > 0);
+  const lineH = fontSize + 8;
   ctx.fillStyle = '#f8fafc';
-  ctx.textBaseline = 'top';
-  drawWrappedText(
-    ctx,
-    sentence,
-    boxX + 24 + chipW + 22,
-    boxY + 22,
-    boxW - chipW - 72,
-    lineH,
-    2,
-  );
+  ctx.textBaseline = 'middle';
+  lines.forEach((line, i) => ctx.fillText(line, boxX + 24 + chipW + 22,
+    boxY + boxH / 2 + (i - (lines.length - 1) / 2) * lineH, width));
   ctx.restore();
 }
 
@@ -1139,7 +1139,8 @@ function drawGuideSlide(ctx: CanvasRenderingContext2D, f: StageFrame, dark: bool
   const active = Math.min(Math.max(0, f.sentenceIndex), scene.sentences.length - 1);
   const compare = scene.diagram.type === 'comparison' || scene.diagram.type === 'table';
   const steps = scene.diagram.type === 'timeline' || scene.diagram.type === 'scenario';
-  const pageSize = compare ? 2 : 3;
+  const focus = f.layoutMode === 'focus';
+  const pageSize = focus ? 1 : compare ? 2 : 3;
   const start = Math.floor(active / pageSize) * pageSize;
   const lines = scene.sentences.slice(start, start + pageSize);
   const ink = dark ? '#f2f6ff' : '#122141';
@@ -1177,7 +1178,7 @@ function drawGuideSlide(ctx: CanvasRenderingContext2D, f: StageFrame, dark: bool
   const sequence = steps && lines.length > 1;
   const rootWidth = 434;
   const gap = columns ? 44 : 18;
-  const leaf = columns ? x : sequence ? x + 122 : x + rootWidth + 148;
+  const leaf = columns || focus ? x : sequence ? x + 122 : x + rootWidth + 148;
   const cardW = columns ? (width - gap) / 2 : width - (leaf - x);
   const nodeH = columns ? height - 76 : (height - (lines.length - 1) * gap) / lines.length;
   const centers = lines.map((_, i) => columns ? mid + 38 : top + nodeH / 2 + i * (nodeH + gap));
@@ -1207,7 +1208,7 @@ function drawGuideSlide(ctx: CanvasRenderingContext2D, f: StageFrame, dark: bool
       ctx.fillText(String(start + i + 1), x + 43, cy - 17);
       ctx.textAlign = 'left';
     });
-  } else {
+  } else if (!focus) {
     // A neutral branch denotes membership, not a made-up causal relationship.
     const stem = x + rootWidth, joint = stem + 70;
     const caption = scene.title;
@@ -1266,7 +1267,7 @@ function drawGuideSlide(ctx: CanvasRenderingContext2D, f: StageFrame, dark: bool
     ctx.font = font(700, 23);
     ctx.fillText(sequence ? 'Adım ' + (index + 1) + '   /   ' + role : String(index + 1).padStart(2, '0') + '   /   ' + role, left + 32, y + 19, cardW - 80);
     const maxWidth = cardW - 64;
-    let size = formula && sentence.length < 42 ? 55 : lines.length === 1 ? 48 : 37;
+    let size = focus ? 78 : formula && sentence.length < 42 ? 55 : lines.length === 1 ? 48 : 37;
     let wrapped: string[];
     do {
       ctx.font = font(selected ? 700 : 550, size);

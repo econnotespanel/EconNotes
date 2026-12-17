@@ -10,6 +10,7 @@ import {
   Subtitles,
   FileText,
 } from 'lucide-react';
+import { sentenceTime } from './playback';
 import { StudioScene, formatTime } from './sceneModel';
 
 interface SearchResultItem {
@@ -55,6 +56,15 @@ export const SearchTranscriptModal: React.FC<SearchTranscriptModalProps> = ({
     return unique.length > 0 ? unique : ['tanım', 'neden', 'sonuç', 'süreç', 'fark', 'ilke'];
   }, [scenes]);
 
+  const offsets = useMemo(() => {
+    let time = 0;
+    return scenes.map(sc => {
+      const start = time;
+      time += sc.durationSec;
+      return start;
+    });
+  }, [scenes]);
+
   const searchResults = useMemo<SearchResultItem[]>(() => {
     const q = query.trim().toLocaleLowerCase('tr-TR');
     if (!q || q.length < 2) return [];
@@ -65,9 +75,7 @@ export const SearchTranscriptModal: React.FC<SearchTranscriptModalProps> = ({
       // 1. Cümleler ve Altyazı Dökümü
       sc.sentences.forEach((sent, sIdx) => {
         if (sent.toLocaleLowerCase('tr-TR').includes(q)) {
-          const charOffset = sc.sentenceOffsets[sIdx] || 0;
-          const ratio = sc.totalChars > 0 ? charOffset / sc.totalChars : 0;
-          const timeSec = Math.floor(ratio * sc.durationSec);
+          const timeSec = sentenceTime(sc, sIdx);
           const speaker = sc.sentenceSpeakers?.[sIdx] || sc.speaker;
 
           results.push({
@@ -101,6 +109,7 @@ export const SearchTranscriptModal: React.FC<SearchTranscriptModalProps> = ({
 
       // 3. Hap Bilgiler / Önemli Notlar
       sc.keyTakeaways.forEach((tk, tkIdx) => {
+        if (sc.sentences.includes(tk)) return;
         if (tk.toLocaleLowerCase('tr-TR').includes(q)) {
           const fraction = tkIdx / Math.max(1, sc.keyTakeaways.length);
           const timeSec = Math.floor(fraction * sc.durationSec);
@@ -119,23 +128,25 @@ export const SearchTranscriptModal: React.FC<SearchTranscriptModalProps> = ({
     return results;
   }, [scenes, query]);
 
-  // Vurgulu Metin Render Fonksiyonu
-  const highlightMatch = (text: string, q: string) => {
-    if (!q.trim()) return text;
-    const parts = text.split(new RegExp(`(${q})`, 'gi'));
-    return (
-      <span>
-        {parts.map((part, i) =>
-          part.toLocaleLowerCase('tr-TR') === q.toLocaleLowerCase('tr-TR') ? (
-            <mark key={i} className="rounded bg-cyan-400/30 px-1 text-cyan-200 font-semibold">
-              {part}
-            </mark>
-          ) : (
-            part
-          )
-        )}
-      </span>
-    );
+  // Formulas and punctuation are literal search text.
+  const highlightMatch = (text: string, query: string) => {
+    const needle = query.trim().toLocaleLowerCase('tr-TR');
+    if (!needle) return text;
+    const haystack = text.toLocaleLowerCase('tr-TR');
+    const parts: React.ReactNode[] = [];
+    let offset = 0;
+    let index = haystack.indexOf(needle);
+    while (index !== -1) {
+      parts.push(text.slice(offset, index));
+      offset = index + needle.length;
+      parts.push(
+        <mark key={index} className="rounded bg-cyan-400/30 px-1 text-cyan-200 font-semibold">
+          {text.slice(index, offset)}
+        </mark>,
+      );
+      index = haystack.indexOf(needle, offset);
+    }
+    return <span>{parts}{text.slice(offset)}</span>;
   };
 
   return (
@@ -148,6 +159,8 @@ export const SearchTranscriptModal: React.FC<SearchTranscriptModalProps> = ({
             <input
               type="text"
               autoFocus
+              aria-label="Ders metninde ara"
+              onKeyDown={event => { if (event.key === 'Escape') onClose(); }}
               value={query}
               onChange={e => setQuery(e.target.value)}
               placeholder="Ders anlatımı, altyazılar, kavramlar veya notlar içinde ara..."
@@ -180,7 +193,7 @@ export const SearchTranscriptModal: React.FC<SearchTranscriptModalProps> = ({
               <div>
                 <h4 className="text-sm font-semibold text-slate-300">Ders İçerisinde Anlık Arama</h4>
                 <p className="text-xs text-slate-500 mt-1 max-w-sm">
-                  Aramak istediğiniz terimi veya konuyu yazın. Hoca ve soru soranın tüm cümleleri ve konuşma saniyeleri taranacaktır.
+                  Aradığın kavramı yaz. Bir sonuca dokunduğunda video o noktadan başlar.
                 </p>
               </div>
               <div className="flex flex-wrap justify-center gap-1.5 pt-2">
@@ -212,19 +225,20 @@ export const SearchTranscriptModal: React.FC<SearchTranscriptModalProps> = ({
               </div>
 
               {searchResults.map((item, idx) => (
-                <div
+                <button
+                  type="button"
                   key={idx}
                   onClick={() => {
                     onJumpTo(item.sceneIdx, item.timeSec);
                     onClose();
                   }}
-                  className="group flex items-start justify-between gap-3 rounded-2xl border border-white/[0.07] bg-white/[0.025] p-3.5 cursor-pointer transition hover:border-cyan-400/50 hover:bg-cyan-500/[0.06]"
+                  className="group flex w-full items-start justify-between gap-3 rounded-2xl text-left border border-white/[0.07] bg-white/[0.025] p-3.5 cursor-pointer transition hover:border-cyan-400/50 hover:bg-cyan-500/[0.06]"
                 >
                   <div className="space-y-1.5 min-w-0 flex-1">
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       <span className="font-mono text-xs font-bold text-cyan-300 flex items-center gap-1">
                         <Clock className="h-3 w-3" />
-                        {formatTime(item.timeSec)}
+                        {formatTime(offsets[item.sceneIdx] + item.timeSec)}
                       </span>
                       <span className="text-slate-500">·</span>
                       <span className="text-[11px] font-semibold text-slate-300 truncate">
@@ -258,7 +272,7 @@ export const SearchTranscriptModal: React.FC<SearchTranscriptModalProps> = ({
                   <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-white/[0.04] text-slate-400 group-hover:bg-cyan-500 group-hover:text-slate-950 transition">
                     <Play className="h-3.5 w-3.5 ml-0.5 fill-current" />
                   </div>
-                </div>
+                </button>
               ))}
             </div>
           )}

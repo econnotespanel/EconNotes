@@ -16,6 +16,7 @@ import {
   Loader2,
   Maximize2,
   Minimize2,
+  MoreHorizontal,
   Network,
   PanelRightClose,
   PanelRightOpen,
@@ -50,7 +51,6 @@ import SpacedRepetitionFlashcards from '../video/SpacedRepetitionFlashcards';
 import { downloadVideoStudyNotes, printVideoStudyNotesPdf } from '../video/exportVideoStudyNotes';
 import { STAGE_H, STAGE_W, renderStage } from '../video/renderStage';
 import {
-  CHARS_PER_SEC,
   buildStudioContent,
   formatTime,
   positionFromElapsed,
@@ -63,9 +63,8 @@ import {
   discoverTurkishVoices,
   playSceneConversationally,
   preloadAssignedNeuralVoices,
-  prepareSceneFirstTurn,
   previewSpeakerVoice,
-  prewarmSceneAudio,
+  stopVoicePreview,
   selectVoicesForSpeakers,
   WARM_NARRATOR,
   setStudioMasterVolume,
@@ -74,6 +73,7 @@ import {
   type Viseme,
   type VoiceOption,
 } from '../video/speechEngine';
+import { loadCursor, locateTime, saveCursor, sentenceTime } from '../video/playback';
 import { subscribeVitsStatus, type VitsEngineStatus } from '../video/vitsTurkishEngine';
 
 export interface VideoMaterialRecord {
@@ -104,7 +104,7 @@ export interface NeuralVideoStudioProps {
 }
 
 type StudioLayoutMode = 'standard' | 'whiteboard' | 'focus';
-type DrawerTab = 'chapters' | 'notes' | 'voices';
+type DrawerTab = 'text' | 'chapters' | 'notes' | 'voices';
 type ActiveOverlay = null | 'wrapup' | 'lab' | 'map' | 'srs' | 'search' | 'a11y';
 
 const DEFAULT_A11Y: AccessibilitySettings = {
@@ -133,23 +133,34 @@ const SPEED_OPTIONS = [0.85, 1, 1.15, 1.25, 1.5, 1.75];
 const LAYOUT_OPTIONS: Array<{ id: StudioLayoutMode; label: string }> = [
   { id: 'standard', label: 'Videolu Özet' },
   { id: 'whiteboard', label: 'Koyu Tahta' },
-  { id: 'focus', label: 'Stüdyo Sunum' },
+  { id: 'focus', label: 'Odak' },
 ];
 
-export const NeuralVideoStudio: React.FC<NeuralVideoStudioProps> = ({
+export const NeuralVideoStudio: React.FC<NeuralVideoStudioProps> = props => {
+  const { material, onClose } = props;
+  const studio = useMemo(() => buildStudioContent(material.content, material.title, material.course || '', {
+    disableCurriculumExpansion: true,
+  }), [material.content, material.title, material.course]);
+
+  if (!studio.scenes.length) {
+    return (
+      <div role="alert" className="mx-auto max-w-lg space-y-4 rounded-2xl border p-6 text-center">
+        <h2 className="text-lg font-semibold">Video metni okunamadı</h2>
+        <p>Notun metnini kontrol edip videoyu yeniden oluştur. Taranmış bir belgeyse daha net bir kopya yükleyebilirsin.</p>
+        {onClose && <Button onClick={onClose}>Geri dön</Button>}
+      </div>
+    );
+  }
+  return <VideoPlayer key={material.id} {...props} studio={studio} />;
+};
+
+const VideoPlayer: React.FC<NeuralVideoStudioProps & { studio: StudioContent }> = ({
   material,
+  studio,
   onClose,
   onReport,
   onOpenCoach,
 }) => {
-  const studio = useMemo<StudioContent>(() => {
-    const rawScenes = Array.isArray((material.content as { scenes?: unknown[] } | null)?.scenes)
-      ? ((material.content as { scenes?: unknown[] }).scenes || [])
-      : [];
-    return buildStudioContent(material.content, material.title, material.course || '', {
-      disableCurriculumExpansion: rawScenes.length >= 2,
-    });
-  }, [material.content, material.title, material.course]);
   const { scenes, totalDurationSec, keyFacts, examQuestions, matchingPairs } = studio;
 
   const isEconomicsStudio = useMemo(() => {
@@ -175,7 +186,12 @@ export const NeuralVideoStudio: React.FC<NeuralVideoStudioProps> = ({
     return Array.isArray(raw) ? raw.map(String).filter(Boolean) : [];
   }, [material.content]);
 
-  const [activeSceneIndex, setActiveSceneIndex] = useState(0);
+  const cursorKey = 'econnotes_video_cursor_v1_' + material.id;
+  const [resume] = useState(() => loadCursor(cursorKey, scenes));
+  const [activeSceneIndex, setActiveSceneIndex] = useState(resume.index);
+  const [seekVersion, setSeekVersion] = useState(0);
+  const [scrubbing, setScrubbing] = useState(false);
+  const [captionsOnly, setCaptionsOnly] = useState(false);
   const [completedScenes, setCompletedScenes] = useState<Set<number>>(() => {
     try {
       const raw = localStorage.getItem(`econnotes_completed_scenes_${material.id}`);
@@ -186,7 +202,7 @@ export const NeuralVideoStudio: React.FC<NeuralVideoStudioProps> = ({
   });
   const [isPlaying, setIsPlaying] = useState(false);
   const [hasStartedOnce, setHasStartedOnce] = useState(false);
-  const [elapsedSceneTime, setElapsedSceneTime] = useState(0);
+  const [elapsedSceneTime, setElapsedSceneTime] = useState(resume.time);
   const [isMuted, setIsMuted] = useState(false);
   const [volume, setVolume] = useState(1);
   const guide = material.content as { guideLocal?: boolean; guidePace?: string; guideVoice?: string } | null;
@@ -194,7 +210,8 @@ export const NeuralVideoStudio: React.FC<NeuralVideoStudioProps> = ({
   const [playbackSpeed, setPlaybackSpeed] = useState(guide?.guidePace === 'calm' ? 0.85 : guide?.guidePace === 'brisk' ? 1.15 : 1);
   const [showSubtitles, setShowSubtitles] = useState(true);
   const [layoutMode, setLayoutMode] = useState<StudioLayoutMode>('standard');
-  const [liveSpeaker, setLiveSpeaker] = useState<Speaker>('Deniz');
+  const [liveSpeaker, setLiveSpeaker] = useState<Speaker>(() =>
+    positionFromElapsed(scenes[resume.index], resume.time).activeSpeaker);
   const [inBreathPause, setInBreathPause] = useState(false);
   const [isBufferingSpeech, setIsBufferingSpeech] = useState(false);
 
@@ -210,6 +227,7 @@ export const NeuralVideoStudio: React.FC<NeuralVideoStudioProps> = ({
     activeLabel: '',
   });
 
+  const [toolsOpen, setToolsOpen] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [drawerTab, setDrawerTab] = useState<DrawerTab>('chapters');
   const [chapterPopoverOpen, setChapterPopoverOpen] = useState(false);
@@ -242,29 +260,49 @@ export const NeuralVideoStudio: React.FC<NeuralVideoStudioProps> = ({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const portalRootRef = useRef<HTMLDivElement | null>(null);
   const stopSpeechRef = useRef<(() => void) | null>(null);
-  const sceneClockRef = useRef(0);
+  const sceneClockRef = useRef(resume.time);
   const lastSentenceRef = useRef(0);
   const lastCharRef = useRef(0);
   const visemeRef = useRef<{ viseme: Viseme; open: number }>({ viseme: 'rest', open: 0 });
-  const isPlayingRef = useRef(false);
-  const isBufferingRef = useRef(false);
-  const speedRef = useRef(1);
+  const currentVolume = useRef(volume);
+  currentVolume.current = volume;
+  const silent = isMuted || volume <= 0.01;
+  const running = isPlaying && !scrubbing;
+  const savedScene = useRef(activeSceneIndex);
+  const finished = useRef(false);
 
-  isPlayingRef.current = isPlaying;
-  isBufferingRef.current = isBufferingSpeech;
-  speedRef.current = playbackSpeed;
+  useEffect(() => {
+    const save = () => saveCursor(cursorKey, savedScene.current, sceneClockRef.current, finished.current);
+    const interval = window.setInterval(save, 5000);
+    window.addEventListener('pagehide', save);
+    return () => {
+      window.clearInterval(interval);
+      window.removeEventListener('pagehide', save);
+      save();
+      stopVoicePreview();
+    };
+  }, [cursorKey]);
+
+  useEffect(() => {
+    if (!running) {
+      setElapsedSceneTime(sceneClockRef.current);
+      saveCursor(cursorKey, savedScene.current, sceneClockRef.current, finished.current);
+    }
+  }, [running, cursorKey, seekVersion]);
 
   const activeScene = scenes[activeSceneIndex] || scenes[0];
+  const activeSentence = positionFromElapsed(activeScene, elapsedSceneTime).sentenceIndex;
 
+  const deviceOnly = offline || a11y.lowDataMode;
   const voiceAssignments = useMemo(
     () =>
       selectVoicesForSpeakers(
-        offline ? voices.filter(v => v.engine !== 'browser' || v.voice?.localService) : voices,
+        deviceOnly ? voices.filter(v => v.engine !== 'browser' || v.voice?.localService) : voices,
         preferredDenizVoice || undefined,
         preferredBarisVoice || undefined,
-        offline,
+        deviceOnly,
       ),
-    [voices, preferredDenizVoice, preferredBarisVoice, offline],
+    [voices, preferredDenizVoice, preferredBarisVoice, deviceOnly],
   );
 
   const allTerms = useMemo(
@@ -313,15 +351,16 @@ export const NeuralVideoStudio: React.FC<NeuralVideoStudioProps> = ({
 
   useEffect(() => {
     const unsub = subscribeVitsStatus(setVitsStatus);
-    const refreshVoices = () => setVoices(discoverTurkishVoices());
-    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-      window.speechSynthesis.onvoiceschanged = refreshVoices;
-    }
+    const refreshVoices = () => {
+      const next = discoverTurkishVoices();
+      setVoices(prev => prev.length === next.length && prev.every((v, i) =>
+        v.id === next[i].id && v.voice?.localService === next[i].voice?.localService) ? prev : next);
+    };
+    window.speechSynthesis?.addEventListener?.('voiceschanged', refreshVoices);
+    refreshVoices();
     return () => {
       unsub();
-      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-        window.speechSynthesis.onvoiceschanged = null;
-      }
+      window.speechSynthesis?.removeEventListener?.('voiceschanged', refreshVoices);
     };
   }, []);
 
@@ -341,11 +380,6 @@ export const NeuralVideoStudio: React.FC<NeuralVideoStudioProps> = ({
     if (a11y.lowDataMode || preferredDenizVoice === WARM_NARRATOR) return;
     preloadAssignedNeuralVoices(voiceAssignments);
   }, [voiceAssignments, a11y.lowDataMode, preferredDenizVoice]);
-
-  useEffect(() => {
-    if (!activeScene || a11y.lowDataMode || isMuted || !volume) return;
-    prewarmSceneAudio(activeScene, voiceAssignments, !offline);
-  }, [activeScene, voiceAssignments, a11y.lowDataMode, isMuted, volume, offline]);
 
   const stopSpeech = useCallback(() => {
     if (stopSpeechRef.current) {
@@ -369,7 +403,11 @@ export const NeuralVideoStudio: React.FC<NeuralVideoStudioProps> = ({
       const clampedTime = targetScene
         ? Math.max(0, Math.min(targetScene.durationSec - 0.1, sceneTimeSec))
         : 0;
+      finished.current = false;
+      savedScene.current = clamped;
       sceneClockRef.current = clampedTime;
+      setSeekVersion(current => current + 1);
+      setIsPlaying(autoPlay);
       setActiveSceneIndex(clamped);
       setElapsedSceneTime(clampedTime);
       setChapterPopoverOpen(false);
@@ -382,7 +420,6 @@ export const NeuralVideoStudio: React.FC<NeuralVideoStudioProps> = ({
       if (autoPlay) {
         unlockStudioAudio();
         setHasStartedOnce(true);
-        setIsPlaying(true);
       }
     },
     [scenes, stopSpeech],
@@ -390,7 +427,7 @@ export const NeuralVideoStudio: React.FC<NeuralVideoStudioProps> = ({
 
   // Konuşma motoru döngüsü
   useEffect(() => {
-    if (!isPlaying || !activeScene) {
+    if (!running || !activeScene) {
       stopSpeech();
       return;
     }
@@ -401,96 +438,86 @@ export const NeuralVideoStudio: React.FC<NeuralVideoStudioProps> = ({
     lastCharRef.current = pos.charInSentence;
     setLiveSpeaker(activeScene.sentenceSpeakers[pos.sentenceIndex] || activeScene.speaker);
 
-    const startPlayback = async () => {
-      setIsBufferingSpeech(true);
-      try {
-        if (!isMuted && volume > 0.01) await prepareSceneFirstTurn(activeScene, voiceAssignments, !a11y.lowDataMode && !offline, pos.sentenceIndex);
-      } catch {
-        // fallback handled by speechEngine
-      }
-      if (cancelled) return;
-      setIsBufferingSpeech(false);
+    setCaptionsOnly(false);
+    const stopFn = playSceneConversationally({
+      scene: activeScene,
+      nextScene: a11y.lowDataMode ? undefined : scenes[activeSceneIndex + 1],
+      assignments: voiceAssignments,
+      playbackSpeed,
+      volume: currentVolume.current,
+      currentVolume: () => currentVolume.current,
+      muted: silent,
+      preferCloudNeural: !a11y.lowDataMode && !offline,
+      startSentenceIndex: pos.sentenceIndex,
+      startChar: pos.charInSentence,
+      onVoiceUnavailable: () => {
+        if (cancelled) return;
+        setCaptionsOnly(true);
+        setShowSubtitles(true);
+        if (warnedVoice.current) return;
+        warnedVoice.current = true;
+        toast.info('Seçilen ses kullanılamıyor. Altyazılar açık. Ses & Mod bölümünden farklı bir anlatıcı seçebilirsin.');
+      },
+      onSpeakerChange: (spk) => {
+        if (!cancelled) setLiveSpeaker(spk);
+      },
+      onBoundaryProgress: (sentIdx, charIdx) => {
+        if (cancelled) return;
+        lastSentenceRef.current = sentIdx;
+        lastCharRef.current = charIdx;
+        const s = activeScene.sentences[sentIdx] || '';
+        const ch = s[Math.min(s.length - 1, Math.max(0, Math.floor(charIdx)))] || ' ';
+        visemeRef.current = visemeFromTurkishChar(ch);
+        sceneClockRef.current = sentenceTime(activeScene, sentIdx, charIdx);
+      },
+      onAudioEnergy: (open, viseme) => {
+        if (!cancelled) visemeRef.current = { viseme, open };
+      },
+      onBreathPause: (paused) => {
+        if (!cancelled) setInBreathPause(paused);
+      },
+      onBuffering: (buf) => {
+        if (!cancelled) setIsBufferingSpeech(buf);
+      },
+      onComplete: () => {
+        if (cancelled) return;
+        persistCompleted(activeSceneIndex);
+        if (activeSceneIndex + 1 < scenes.length) {
+          jumpToScene(activeSceneIndex + 1, 0, true);
+        } else {
+          finished.current = true;
+          sceneClockRef.current = activeScene.durationSec;
+          setElapsedSceneTime(activeScene.durationSec);
+          setIsPlaying(false);
+          if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') mediaRecorderRef.current.stop();
+          setActiveOverlay('wrapup');
+        }
+      },
+    });
+    stopSpeechRef.current = stopFn;
 
-      const stopFn = playSceneConversationally({
-        scene: activeScene,
-        assignments: voiceAssignments,
-        playbackSpeed,
-        volume,
-        muted: isMuted,
-        preferCloudNeural: !a11y.lowDataMode && !offline,
-        startSentenceIndex: pos.sentenceIndex,
-        onVoiceUnavailable: () => {
-          if (warnedVoice.current || cancelled) return;
-          warnedVoice.current = true;
-          setShowSubtitles(true);
-          toast.info('Seçilen ses kullanılamıyor. Altyazılar açık. Ses & Mod bölümünden farklı bir anlatıcı seçebilirsin.');
-        },
-        onSpeakerChange: (spk) => {
-          if (!cancelled) setLiveSpeaker(spk);
-        },
-        onBoundaryProgress: (sentIdx, charIdx) => {
-          if (cancelled) return;
-          lastSentenceRef.current = sentIdx;
-          lastCharRef.current = charIdx;
-          const s = activeScene.sentences[sentIdx] || '';
-          const ch = s[Math.min(s.length - 1, Math.max(0, charIdx))] || ' ';
-          visemeRef.current = visemeFromTurkishChar(ch);
-          const offset = activeScene.sentenceOffsets[sentIdx] || 0;
-          const approxSec = Math.min(
-            activeScene.durationSec,
-            (offset + charIdx) / CHARS_PER_SEC,
-          );
-          if (Math.abs(sceneClockRef.current - approxSec) > 1.35) {
-            sceneClockRef.current = approxSec;
-          }
-        },
-        onAudioEnergy: (open, viseme) => {
-          if (!cancelled) visemeRef.current = { viseme, open };
-        },
-        onBreathPause: (paused) => {
-          if (!cancelled) setInBreathPause(paused);
-        },
-        onBuffering: (buf) => {
-          if (!cancelled) setIsBufferingSpeech(buf);
-        },
-        onComplete: () => {
-          if (cancelled) return;
-          persistCompleted(activeSceneIndex);
-          if (activeSceneIndex + 1 < scenes.length) {
-            jumpToScene(activeSceneIndex + 1, 0, true);
-          } else {
-            setIsPlaying(false);
-            if (mediaRecorderRef.current?.state === 'recording') mediaRecorderRef.current.stop();
-            setActiveOverlay('wrapup');
-          }
-        },
-      });
-      stopSpeechRef.current = stopFn;
-    };
-
-    void startPlayback();
 
     return () => {
       cancelled = true;
       stopSpeech();
     };
   }, [
-    isPlaying,
+    running,
+    seekVersion,
     activeScene,
     activeSceneIndex,
-    scenes.length,
+    scenes,
     playbackSpeed,
     offline,
     voiceAssignments,
     a11y.lowDataMode,
-    volume,
-    isMuted,
+    silent,
     stopSpeech,
     persistCompleted,
     jumpToScene,
   ]);
 
-  // 60 FPS Tuval Render Döngüsü (CPU/GPU hızlandırmalı 2D Stage)
+  // Draw idle slides once. Playback time comes exclusively from the audio/caption engine.
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas || !activeScene) return;
@@ -498,29 +525,21 @@ export const NeuralVideoStudio: React.FC<NeuralVideoStudioProps> = ({
     if (!ctx) return;
 
     let rafId = 0;
-    let lastTs = performance.now();
-    let uiSyncAccumulator = 0;
-
+    const fps = a11y.reduceMotion || a11y.lowDataMode ? 15 : 30;
+    let lastDraw = -Infinity;
+    let lastSync = -Infinity;
     const tick = (now: number) => {
-      const dtSec = Math.min(0.1, (now - lastTs) / 1000);
-      lastTs = now;
-
-      if (isPlayingRef.current && !isBufferingRef.current) {
-        sceneClockRef.current = Math.min(
-          activeScene.durationSec,
-          sceneClockRef.current + dtSec * speedRef.current,
-        );
-      }
-
-      uiSyncAccumulator += dtSec;
-      if (uiSyncAccumulator >= 0.1) {
-        uiSyncAccumulator = 0;
+      if (running) rafId = requestAnimationFrame(tick);
+      if (now - lastDraw < 1000 / fps - 1) return;
+      lastDraw = now;
+      if (now - lastSync >= 90) {
+        lastSync = now;
         setElapsedSceneTime(sceneClockRef.current);
       }
 
       const pos = positionFromElapsed(activeScene, sceneClockRef.current);
-      const sentIdx = isPlayingRef.current ? lastSentenceRef.current : pos.sentenceIndex;
-      const charIdx = isPlayingRef.current ? lastCharRef.current : pos.charInSentence;
+      const sentIdx = running ? lastSentenceRef.current : pos.sentenceIndex;
+      const charIdx = running ? lastCharRef.current : pos.charInSentence;
       const progress = activeScene.durationSec > 0
         ? Math.min(1, sceneClockRef.current / activeScene.durationSec)
         : 0;
@@ -539,8 +558,8 @@ export const NeuralVideoStudio: React.FC<NeuralVideoStudioProps> = ({
         sentenceIndex: sentIdx,
         charInSentence: charIdx,
         activeSpeaker: liveSpeaker,
-        playing: isPlayingRef.current,
-        poster: !hasStartedOnce,
+        playing: running,
+        poster: !hasStartedOnce && !seekVersion && !resume.index && !resume.time,
         now,
         courseLabel: material.course || 'Akademik Stüdyo',
         showSubtitles,
@@ -548,10 +567,9 @@ export const NeuralVideoStudio: React.FC<NeuralVideoStudioProps> = ({
         mouthOpen: visemeRef.current.open,
         inBreathPause,
         layoutMode,
-        subtitleSize: a11y.subtitleSize as any,
+        subtitleSize: a11y.subtitleSize,
       });
 
-      rafId = requestAnimationFrame(tick);
     };
 
     rafId = requestAnimationFrame(tick);
@@ -563,47 +581,60 @@ export const NeuralVideoStudio: React.FC<NeuralVideoStudioProps> = ({
     sceneStartOffsets,
     totalDurationSec,
     hasStartedOnce,
+    running,
+    seekVersion,
+    resume,
     material.course,
     showSubtitles,
     liveSpeaker,
     inBreathPause,
     layoutMode,
+    a11y.reduceMotion,
+    a11y.lowDataMode,
     a11y.subtitleSize,
   ]);
 
   const togglePlay = useCallback(() => {
-    unlockStudioAudio();
     if (isPlaying) {
       setIsPlaying(false);
+    } else if (finished.current) {
+      jumpToScene(0);
     } else {
+      unlockStudioAudio();
       setHasStartedOnce(true);
       setIsPlaying(true);
     }
-  }, [isPlaying]);
+  }, [isPlaying, jumpToScene]);
 
-  const seekBy = useCallback(
-    (deltaSec: number) => {
-      if (!activeScene) return;
-      const target = sceneClockRef.current + deltaSec;
-      if (target < 0 && activeSceneIndex > 0) {
-        const prev = scenes[activeSceneIndex - 1];
-        jumpToScene(activeSceneIndex - 1, Math.max(0, prev.durationSec + target), isPlaying);
-        return;
-      }
-      if (target >= activeScene.durationSec && activeSceneIndex + 1 < scenes.length) {
-        jumpToScene(activeSceneIndex + 1, 0, isPlaying);
-        return;
-      }
-      jumpToScene(activeSceneIndex, Math.max(0, Math.min(activeScene.durationSec - 0.1, target)), isPlaying);
-    },
-    [activeScene, activeSceneIndex, scenes, isPlaying, jumpToScene],
-  );
+  const toggleMute = useCallback(() => {
+    if (!volume) setVolume(1);
+    setIsMuted(!silent);
+  }, [silent, volume]);
+
+  const seekTo = useCallback((seconds: number) => {
+    const { index, time } = locateTime(sceneStartOffsets, totalDurationSec, seconds);
+    jumpToScene(index, time, isPlaying);
+  }, [sceneStartOffsets, totalDurationSec, jumpToScene, isPlaying]);
+
+  const seekBy = useCallback((delta: number) => {
+    seekTo(sceneStartOffsets[activeSceneIndex] + sceneClockRef.current + delta);
+  }, [seekTo, activeSceneIndex, sceneStartOffsets]);
 
   // Klavye kısayolları
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      const tag = (e.target as HTMLElement | null)?.tagName;
-      if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+      if (e.key === 'Escape' && !activeOverlay) {
+        setChapterPopoverOpen(false);
+        setSpeedMenuOpen(false);
+        setToolsOpen(false);
+        setDrawerOpen(false);
+        stopVoicePreview();
+        return;
+      }
+      const target = e.target as HTMLElement | null;
+      if (activeOverlay || e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey ||
+          target?.isContentEditable || target?.closest?.('input, textarea, select, [role="dialog"]') ||
+          (e.code === 'Space' && target?.closest?.('button, a'))) return;
       if (e.code === 'Space') {
         e.preventDefault();
         togglePlay();
@@ -614,26 +645,14 @@ export const NeuralVideoStudio: React.FC<NeuralVideoStudioProps> = ({
         e.preventDefault();
         seekBy(-10);
       } else if (e.key.toLowerCase() === 'm') {
-        setIsMuted((prev) => !prev);
+        toggleMute();
       } else if (e.key.toLowerCase() === 'c') {
         setShowSubtitles((prev) => !prev);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [togglePlay, seekBy]);
-
-  const handleTimelineSeek = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const sec = Number(e.target.value);
-    for (let i = 0; i < scenes.length; i++) {
-      const start = sceneStartOffsets[i];
-      const end = start + scenes[i].durationSec;
-      if (sec <= end || i === scenes.length - 1) {
-        jumpToScene(i, Math.max(0, sec - start), isPlaying);
-        return;
-      }
-    }
-  };
+  }, [togglePlay, seekBy, toggleMute, activeOverlay]);
 
   const handleAddNote = () => {
     const trimmed = noteDraft.trim();
@@ -642,7 +661,7 @@ export const NeuralVideoStudio: React.FC<NeuralVideoStudioProps> = ({
       id: `${Date.now()}`,
       sceneIndex: activeSceneIndex,
       sceneTitle: activeScene.title,
-      timestampSec: Math.round(totalElapsedSec),
+      timestampSec: totalElapsedSec,
       text: trimmed,
       createdAt: new Date().toISOString(),
     };
@@ -695,6 +714,12 @@ export const NeuralVideoStudio: React.FC<NeuralVideoStudioProps> = ({
     if (!ok) toast.error('Açılır pencere engellendi, lütfen izin verin.');
   };
 
+  useEffect(() => {
+    const sync = () => setIsFullscreen(document.fullscreenElement === portalRootRef.current);
+    document.addEventListener('fullscreenchange', sync);
+    return () => document.removeEventListener('fullscreenchange', sync);
+  }, []);
+
   const toggleFullscreen = async () => {
     const el = portalRootRef.current;
     if (!el) return;
@@ -707,7 +732,7 @@ export const NeuralVideoStudio: React.FC<NeuralVideoStudioProps> = ({
         setIsFullscreen(false);
       }
     } catch {
-      // fullscreen API unavailable
+      toast.info('Bu tarayıcı tam ekranı desteklemiyor. Telefonu yatay çevirebilirsin.');
     }
   };
 
@@ -761,7 +786,10 @@ export const NeuralVideoStudio: React.FC<NeuralVideoStudioProps> = ({
         release?.();
         const blob = new Blob(recordedChunksRef.current, { type: 'video/webm' });
         recordedChunksRef.current = [];
-        if (blob.size < 1024) return;
+        if (blob.size < 1024) {
+          toast.error('Kaydedilecek görüntü bulunamadı. Videoyu birkaç saniye oynatıp tekrar dene.');
+          return;
+        }
         const slug = (studio.title || 'video-ders')
           .toLocaleLowerCase('tr-TR')
           .replace(/[^a-z0-9çğıöşü]+/gi, '-')
@@ -804,17 +832,74 @@ export const NeuralVideoStudio: React.FC<NeuralVideoStudioProps> = ({
     };
   }, []);
 
+  useEffect(() => {
+    const recorder = mediaRecorderRef.current;
+    if (!isRecordingWebm || !recorder) return;
+    if (running && !isBufferingSpeech) {
+      if (recorder.state === 'paused') recorder.resume();
+    } else if (recorder.state === 'recording') recorder.pause();
+  }, [running, isBufferingSpeech, isRecordingWebm]);
+
   const overallPercent = totalDurationSec > 0 ? Math.round((completedScenes.size / scenes.length) * 100) : 0;
+
+  const openVoiceSettings = () => {
+    setDrawerTab('voices');
+    setDrawerOpen(true);
+  };
+  const resumed = !hasStartedOnce && !seekVersion && totalElapsedSec > 0;
+  const transcript = (
+    <section aria-label="Bölüm metni" className="flex min-h-0 flex-1 flex-col gap-2 py-2">
+      <div className="flex shrink-0 items-center justify-between gap-2 px-1">
+        <h2 className="min-w-0 truncate text-sm font-semibold text-white">{activeScene.title}</h2>
+        <span className="shrink-0 text-xs tabular-nums text-cyan-300">{activeSentence + 1} / {activeScene.sentences.length}</span>
+      </div>
+      {activeScene.sourceLabel && <p className="shrink-0 truncate px-1 text-xs text-slate-400">{activeScene.sourceLabel}</p>}
+      <div className="space-y-1.5 overflow-y-auto overscroll-contain">
+        {activeScene.sentences.map((line, i) => {
+          const time = sentenceTime(activeScene, i);
+          const current = activeSentence === i;
+          return (
+            <button key={i} type="button" aria-current={current ? 'true' : undefined}
+              onClick={() => jumpToScene(activeSceneIndex, time)}
+              className={'flex w-full items-start gap-3 rounded-xl border px-3 py-2.5 text-left ' +
+                (current ? 'border-cyan-400/40 bg-cyan-400/10 text-white' : 'border-white/5 bg-white/[0.03] text-slate-300 hover:bg-white/10')}>
+              <span className="mt-1 font-mono text-xs text-cyan-300">{formatTime(sceneStartOffsets[activeSceneIndex] + time)}</span>
+              <span className={'min-w-0 break-words leading-relaxed ' +
+                ({ sm: 'text-xs', md: 'text-sm', lg: 'text-base', xl: 'text-lg' }[a11y.subtitleSize])}>{line}</span>
+            </button>
+          );
+        })}
+      </div>
+    </section>
+  );
+  useEffect(() => {
+    const reveal = () => {
+      const current = portalRootRef.current?.querySelectorAll<HTMLElement>('section[aria-label="Bölüm metni"] [aria-current]');
+      current?.forEach(row => {
+        const list = row.parentElement;
+        if (!list?.clientHeight) return;
+        const top = row.getBoundingClientRect().top - list.getBoundingClientRect().top;
+        if (top < 0 || top + row.offsetHeight > list.clientHeight) list.scrollTop += top - 8;
+      });
+    };
+    reveal();
+    window.addEventListener('resize', reveal);
+    return () => window.removeEventListener('resize', reveal);
+  }, [activeSceneIndex, activeSentence, drawerOpen, drawerTab]);
 
   const studioTree = (
     <div
       ref={portalRootRef}
-      className={`fixed inset-0 z-[200] flex flex-col bg-[#040711] text-slate-100 select-none ${
+      style={{ paddingTop: 'env(safe-area-inset-top)', paddingBottom: 'env(safe-area-inset-bottom)' }}
+      onClick={e => {
+        if (!(e.target as HTMLElement).closest('[data-tools-toggle]')) setToolsOpen(false);
+      }}
+      className={`fixed inset-0 z-[200] flex flex-col bg-[#040711] text-slate-100 select-none [&_button:hover]:text-cyan-100 ${
         a11y.highContrast ? 'contrast-125' : ''
       }`}
     >
       {/* Üst Sinema Barı */}
-      <header className="flex h-14 shrink-0 items-center justify-between gap-3 border-b border-white/[0.08] bg-[#070c19]/95 px-3 sm:px-5 backdrop-blur-xl">
+      <header className="relative z-20 flex h-14 shrink-0 items-center justify-between gap-3 border-b border-white/[0.08] bg-[#070c19]/95 px-3 sm:px-5 backdrop-blur-xl">
         <div className="flex items-center gap-3 min-w-0">
           {onClose && (
             <Button
@@ -836,15 +921,15 @@ export const NeuralVideoStudio: React.FC<NeuralVideoStudioProps> = ({
             <EconLogo onDark className="h-7 w-auto" />
           </div>
           <div className="min-w-0">
-            <div className="flex items-center gap-1.5 text-[11px] font-medium text-slate-400">
-              <span>Studio</span>
-              <span>›</span>
+            <div className="flex items-center gap-1.5 whitespace-nowrap text-[11px] font-medium text-slate-400 max-[360px]:hidden">
+              <span className="hidden sm:inline">Stüdyo</span>
+              <span className="hidden sm:inline">›</span>
               <span className="text-amber-300 font-semibold flex items-center gap-1">
                 <Sparkles className="h-3 w-3" />
                 Videolu Özet
               </span>
               {material.course && (
-                <span className="ml-1.5 hidden sm:inline-flex items-center rounded-full border border-white/15 bg-white/[0.06] px-2 py-0.5 text-[10px] text-slate-200">
+                <span className="ml-1.5 hidden max-w-[12rem] truncate xl:block rounded-full border border-white/15 bg-white/[0.06] px-2 py-0.5 text-[10px] text-slate-200">
                   {material.course}
                 </span>
               )}
@@ -856,7 +941,18 @@ export const NeuralVideoStudio: React.FC<NeuralVideoStudioProps> = ({
         </div>
 
         {/* Üst Hızlı Akademik Araçlar */}
-        <div className="flex items-center gap-1.5 shrink-0">
+        <div className="flex shrink-0 items-center gap-1">
+          <Button type="button" size="icon" variant="ghost" aria-label="Anlatıcı sesi ve ayarlar"
+            onClick={openVoiceSettings} className="h-9 w-9 text-cyan-300 hover:bg-white/10">
+            <Headphones />
+          </Button>
+          <Button type="button" size="icon" variant="ghost" aria-label="Ders araçları"
+            data-tools-toggle aria-expanded={toolsOpen} onClick={() => setToolsOpen(prev => !prev)}
+            className="h-9 w-9 text-slate-200 hover:bg-white/10 lg:hidden">
+            <MoreHorizontal />
+          </Button>
+          <div className={(toolsOpen ? 'flex' : 'hidden') +
+            ' absolute right-2 top-full max-w-[95vw] flex-wrap items-center gap-1 rounded-xl border border-white/10 bg-[#0b1428] p-2 shadow-xl lg:static lg:flex lg:border-0 lg:bg-transparent lg:p-0 lg:shadow-none'}>
           <Button
             type="button"
             size="sm"
@@ -865,6 +961,7 @@ export const NeuralVideoStudio: React.FC<NeuralVideoStudioProps> = ({
               setIsPlaying(false);
               setActiveOverlay('wrapup');
             }}
+            title="Sınav Modu"
             className="h-8 gap-1.5 border-amber-400/30 bg-amber-500/10 text-xs text-amber-200 hover:bg-amber-500/20"
           >
             <Trophy className="h-3.5 w-3.5" />
@@ -918,7 +1015,7 @@ export const NeuralVideoStudio: React.FC<NeuralVideoStudioProps> = ({
             type="button"
             size="sm"
             variant="ghost"
-            onClick={() => setActiveOverlay('search')}
+            onClick={() => { setIsPlaying(false); setActiveOverlay('search'); }}
             title="Transkript İçinde Ara"
             className="h-8 w-8 p-0 text-slate-300 hover:bg-white/10"
           >
@@ -983,11 +1080,18 @@ export const NeuralVideoStudio: React.FC<NeuralVideoStudioProps> = ({
               <Bug className="h-3.5 w-3.5" />
             </Button>
           )}
+          </div>
           <Button
             type="button"
             size="sm"
             variant="outline"
-            onClick={() => setDrawerOpen((prev) => !prev)}
+            aria-label="Bölümler, metin ve notlar"
+            aria-expanded={drawerOpen}
+            onClick={() => {
+              if (drawerOpen) stopVoicePreview();
+              else setDrawerTab('chapters');
+              setDrawerOpen(prev => !prev);
+            }}
             className="h-8 gap-1.5 border-white/15 bg-white/[0.04] text-xs text-slate-100 hover:bg-white/10"
           >
             {drawerOpen ? <PanelRightClose className="h-3.5 w-3.5" /> : <PanelRightOpen className="h-3.5 w-3.5" />}
@@ -999,22 +1103,24 @@ export const NeuralVideoStudio: React.FC<NeuralVideoStudioProps> = ({
       {/* Ana Sahne + Yan Çekmece */}
       <div className="relative flex flex-1 min-h-0 overflow-hidden">
         {/* Orta Tuval Alanı */}
-        <main className="relative flex flex-1 items-center justify-center bg-radial from-[#0b1428] via-[#050914] to-[#02040a] p-2 sm:p-4 overflow-hidden">
-          <div className="relative flex h-full w-full items-center justify-center">
+        <main className="relative flex min-w-0 flex-1 flex-col items-center justify-center landscape:max-lg:flex-row landscape:max-lg:gap-3 bg-radial from-[#0b1428] via-[#050914] to-[#02040a] p-2 sm:p-4 overflow-hidden">
+          <div className="flex min-h-0 w-full flex-1 flex-col items-center justify-center portrait:max-lg:flex-none landscape:max-lg:h-full landscape:max-lg:min-w-0">
+          <div className="relative flex min-h-0 w-full flex-1 items-center justify-center portrait:max-lg:aspect-video portrait:max-lg:max-h-[41dvh] portrait:max-lg:flex-none">
             <canvas
               ref={canvasRef}
+              aria-label={activeScene.title}
               width={STAGE_W}
               height={STAGE_H}
               onClick={togglePlay}
               className="max-h-full max-w-full cursor-pointer rounded-2xl border border-white/10 shadow-[0_24px_80px_rgba(0,0,0,0.75)]"
             />
 
-            {!isPlaying && (
+            {!isPlaying && !scrubbing && !resumed && !hasStartedOnce && !seekVersion && (
               <button
                 type="button"
                 onClick={togglePlay}
                 aria-label="Video Dersi Başlat"
-                className="group absolute flex h-20 w-20 items-center justify-center rounded-full border border-cyan-400/50 bg-cyan-500/20 text-white backdrop-blur-md shadow-[0_0_50px_rgba(34,211,238,0.35)] transition hover:scale-105 hover:bg-cyan-500/30"
+                className="group absolute flex h-14 w-14 sm:h-20 sm:w-20 items-center justify-center rounded-full border border-cyan-400/50 bg-[#092653]/85 text-white backdrop-blur-md shadow-[0_0_50px_rgba(34,211,238,0.35)] transition hover:scale-105 hover:bg-cyan-500/30"
               >
                 {isBufferingSpeech ? (
                   <Loader2 className="h-8 w-8 animate-spin text-cyan-200" />
@@ -1027,19 +1133,33 @@ export const NeuralVideoStudio: React.FC<NeuralVideoStudioProps> = ({
             {isBufferingSpeech && isPlaying && (
               <div className="pointer-events-none absolute top-5 right-5 flex items-center gap-2 rounded-full border border-cyan-400/40 bg-[#071022]/90 px-3 py-1.5 text-xs text-cyan-200 backdrop-blur-md">
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                Neural Stüdyo Sesi Sentezleniyor...
+                Ses hazırlanıyor…
               </div>
             )}
           </div>
+          {resumed && (
+            <div className="flex w-full shrink-0 items-center justify-center gap-4 py-2 text-xs text-slate-200">
+              <button onClick={togglePlay} className="font-semibold text-cyan-300">{formatTime(totalElapsedSec)} · Devam et</button>
+              <button onClick={() => jumpToScene(0)} className="underline underline-offset-4">Baştan oynat</button>
+            </div>
+          )}
+          {captionsOnly && !silent && (
+            <button type="button" onClick={openVoiceSettings} className="shrink-0 py-2 text-xs text-amber-200">
+              Ses kullanılamıyor · Altyazıyla devam ediliyor · Ses seç
+            </button>
+          )}
+          </div>
+          <div className="hidden h-full min-h-0 w-full flex-1 max-lg:flex landscape:max-lg:max-w-[39%]">{transcript}</div>
         </main>
 
         {/* Sağ Çekmece (Bölümler, Notlar, Ses Motoru) */}
         {drawerOpen && (
-          <aside className="flex w-full sm:w-96 shrink-0 flex-col border-l border-white/[0.08] bg-[#070c19] overflow-hidden">
+          <aside className="flex w-full max-md:absolute max-md:inset-0 max-md:z-10 md:w-96 shrink-0 flex-col border-l border-white/[0.08] bg-[#070c19] overflow-hidden">
             <div className="flex border-b border-white/[0.08] p-2 gap-1">
               {(
                 [
                   { id: 'chapters', label: `Bölümler (${scenes.length})` },
+                  { id: 'text', label: 'Metin' },
                   { id: 'notes', label: `Notlar (${notes.length})` },
                   { id: 'voices', label: 'Ses & Mod' },
                 ] as const
@@ -1048,7 +1168,7 @@ export const NeuralVideoStudio: React.FC<NeuralVideoStudioProps> = ({
                   key={t.id}
                   type="button"
                   onClick={() => setDrawerTab(t.id)}
-                  className={`flex-1 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition ${
+                  className={`flex-1 rounded-lg px-1 py-1.5 text-xs font-semibold transition ${
                     drawerTab === t.id
                       ? 'bg-cyan-500/20 text-cyan-200 border border-cyan-400/30'
                       : 'text-slate-400 hover:bg-white/5 hover:text-slate-200'
@@ -1059,7 +1179,8 @@ export const NeuralVideoStudio: React.FC<NeuralVideoStudioProps> = ({
               ))}
             </div>
 
-            <div className="flex-1 overflow-y-auto p-3 space-y-2.5">
+            <div className={drawerTab === 'text' ? 'flex min-h-0 flex-1 px-3' : 'flex-1 overflow-y-auto p-3 space-y-2.5'}>
+              {drawerTab === 'text' && transcript}
               {drawerTab === 'chapters' && (
                 <>
                   {extractionNotices.length > 0 && (
@@ -1091,7 +1212,7 @@ export const NeuralVideoStudio: React.FC<NeuralVideoStudioProps> = ({
                       <button
                         key={sc.id}
                         type="button"
-                        onClick={() => jumpToScene(idx, 0, true)}
+                        onClick={() => { setDrawerOpen(false); jumpToScene(idx); }}
                         className={`w-full rounded-xl border p-3 text-left transition ${
                           isCurrent
                             ? 'border-cyan-400/50 bg-cyan-500/10'
@@ -1146,7 +1267,7 @@ export const NeuralVideoStudio: React.FC<NeuralVideoStudioProps> = ({
                         <div className="flex items-center justify-between">
                           <button
                             type="button"
-                            onClick={() => jumpToScene(n.sceneIndex, 0, true)}
+                            onClick={() => { setDrawerOpen(false); jumpToScene(n.sceneIndex, n.timestampSec - sceneStartOffsets[n.sceneIndex]); }}
                             className="inline-flex items-center gap-1 font-semibold text-cyan-300 hover:underline"
                           >
                             <Star className="h-3 w-3" />
@@ -1177,12 +1298,12 @@ export const NeuralVideoStudio: React.FC<NeuralVideoStudioProps> = ({
                     <select
                       aria-label="Anlatıcı sesi"
                       value={preferredDenizVoice}
-                      onChange={(e) => { warnedVoice.current = false; setPreferredDenizVoice(e.target.value); }}
+                      onChange={(e) => { stopVoicePreview(); warnedVoice.current = false; setPreferredDenizVoice(e.target.value); }}
                       className="w-full rounded-lg border border-white/15 bg-[#0a1226] px-2.5 py-2 text-xs text-white"
                     >
                       <option value={WARM_NARRATOR}>Deniz · Kadın sesi · Sıcak ve canlı</option>
                       <option value="">Klasik anlatıcı</option>
-                      {voices.filter(v => !offline || v.engine !== 'browser' || v.voice?.localService).map((v) => (
+                      {voices.filter(v => !deviceOnly || v.engine !== 'browser' || v.voice?.localService).map((v) => (
                         <option key={v.id} value={v.id}>
                           {v.cleanName} ({v.quality})
                         </option>
@@ -1193,11 +1314,12 @@ export const NeuralVideoStudio: React.FC<NeuralVideoStudioProps> = ({
                       size="sm"
                       variant="outline"
                       onClick={() => {
+                        stopSpeech();
                         setIsPlaying(false);
                         void previewSpeakerVoice(voiceAssignments.Deniz, 'Deniz', 1, !offline && !a11y.lowDataMode)
                           .catch(err => toast.info(err.message || 'Ses örneği açılamadı.'));
                       }}
-                      className="w-full h-8 border-white/15 bg-white/5 text-xs"
+                      className="w-full h-9 border-white/15 bg-white/5 text-xs text-cyan-200 hover:bg-white/10 hover:text-white"
                     >
                       Anlatıcıyı dinle
                     </Button>
@@ -1211,6 +1333,7 @@ export const NeuralVideoStudio: React.FC<NeuralVideoStudioProps> = ({
                     )}
                   </div>
 
+                  {scenes.some(sc => sc.sentenceSpeakers.includes('Barış')) && (
                   <div className="rounded-xl border border-white/10 bg-white/[0.03] p-3 space-y-2">
                     <p className="font-semibold text-white flex items-center gap-1.5">
                       <Sparkles className="h-3.5 w-3.5 text-purple-400" />
@@ -1218,11 +1341,11 @@ export const NeuralVideoStudio: React.FC<NeuralVideoStudioProps> = ({
                     </p>
                     <select
                       value={preferredBarisVoice}
-                      onChange={(e) => setPreferredBarisVoice(e.target.value)}
+                      onChange={(e) => { stopVoicePreview(); setPreferredBarisVoice(e.target.value); }}
                       className="w-full rounded-lg border border-white/15 bg-[#0a1226] px-2.5 py-2 text-xs text-white"
                     >
                       <option value="">Otomatik En İyi Neural HD</option>
-                      {voices.filter(v => !offline || v.engine !== 'browser' || v.voice?.localService).map((v) => (
+                      {voices.filter(v => !deviceOnly || v.engine !== 'browser' || v.voice?.localService).map((v) => (
                         <option key={v.id} value={v.id}>
                           {v.cleanName} ({v.quality})
                         </option>
@@ -1232,12 +1355,18 @@ export const NeuralVideoStudio: React.FC<NeuralVideoStudioProps> = ({
                       type="button"
                       size="sm"
                       variant="outline"
-                      onClick={() => previewSpeakerVoice(voiceAssignments.Barış, 'Barış')}
-                      className="w-full h-8 border-white/15 bg-white/5 text-xs"
+                      onClick={() => {
+                        stopSpeech();
+                        setIsPlaying(false);
+                        void previewSpeakerVoice(voiceAssignments.Barış, 'Barış', 1, !offline && !a11y.lowDataMode)
+                          .catch(err => toast.info(err.message || 'Ses örneği açılamadı.'));
+                      }}
+                      className="w-full h-9 border-white/15 bg-white/5 text-xs text-cyan-200 hover:bg-white/10 hover:text-white"
                     >
                       Barış Sesini Test Et
                     </Button>
                   </div>
+                  )}
 
                   <div className="rounded-xl border border-white/10 bg-white/[0.03] p-3 space-y-2">
                     <p className="font-semibold text-white flex items-center gap-1.5">
@@ -1279,16 +1408,23 @@ export const NeuralVideoStudio: React.FC<NeuralVideoStudioProps> = ({
             max={Math.max(1, totalDurationSec)}
             step={0.5}
             value={totalElapsedSec}
-            onChange={handleTimelineSeek}
+            onPointerDown={event => {
+              if (!event.currentTarget.setPointerCapture) return;
+              event.currentTarget.setPointerCapture(event.pointerId);
+              setScrubbing(true);
+            }}
+            onLostPointerCapture={() => setScrubbing(false)}
+            onChange={event => seekTo(event.currentTarget.valueAsNumber)}
+            aria-valuetext={formatTime(totalElapsedSec) + ' / ' + formatTime(totalDurationSec)}
             aria-label="Video Zaman Çizelgesi"
-            className="h-1.5 flex-1 cursor-pointer accent-cyan-400"
+            className="h-4 min-w-0 flex-1 cursor-pointer accent-cyan-400"
           />
           <span className="w-11">{formatTime(totalDurationSec)}</span>
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-2">
           {/* Sol Kontroller */}
-          <div className="flex items-center gap-1.5 sm:gap-2">
+          <div className="flex items-center gap-1 max-sm:w-full max-sm:justify-between sm:gap-2">
             <Button
               type="button"
               size="sm"
@@ -1314,10 +1450,10 @@ export const NeuralVideoStudio: React.FC<NeuralVideoStudioProps> = ({
               type="button"
               size="sm"
               onClick={togglePlay}
-              className="h-9 gap-1.5 rounded-xl bg-cyan-400 px-4 text-xs font-bold text-slate-950 hover:bg-cyan-300"
+              className="h-9 gap-1.5 rounded-xl bg-cyan-400 px-2 sm:px-4 text-xs font-bold text-slate-950 hover:bg-cyan-300 hover:!text-slate-950"
             >
               {isPlaying ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
-              {isPlaying ? 'Duraklat' : 'Oynat'}
+              {isPlaying ? 'Duraklat' : finished.current ? 'Tekrar' : 'Oynat'}
             </Button>
             <Button
               type="button"
@@ -1342,12 +1478,12 @@ export const NeuralVideoStudio: React.FC<NeuralVideoStudioProps> = ({
             </Button>
 
             {/* Ses seviyesi */}
-            <div className="hidden md:flex items-center gap-1.5 pl-2">
+            <div className="flex items-center gap-1.5 lg:pl-2">
               <button
                 type="button"
-                onClick={() => setIsMuted((m) => !m)}
-                aria-label="Sesi Kapat / Aç"
-                className="text-slate-300 hover:text-white"
+                onClick={toggleMute}
+                aria-label="Sesi Kapat / Aç" aria-pressed={silent}
+                className="flex h-8 w-8 items-center justify-center text-slate-300 hover:text-white"
               >
                 {isMuted || volume === 0 ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
               </button>
@@ -1363,7 +1499,7 @@ export const NeuralVideoStudio: React.FC<NeuralVideoStudioProps> = ({
                   if (val > 0 && isMuted) setIsMuted(false);
                 }}
                 aria-label="Ses Seviyesi"
-                className="h-1 w-20 cursor-pointer accent-cyan-400"
+                className="hidden lg:block h-1 w-20 cursor-pointer accent-cyan-400"
               />
             </div>
 
@@ -1372,7 +1508,7 @@ export const NeuralVideoStudio: React.FC<NeuralVideoStudioProps> = ({
               size="sm"
               variant="ghost"
               onClick={() => setShowSubtitles((s) => !s)}
-              title="Altyazı Göster / Gizle"
+              title="Altyazı Göster / Gizle" aria-pressed={showSubtitles}
               className={`h-8 w-8 p-0 ${showSubtitles ? 'text-cyan-300 bg-cyan-500/15' : 'text-slate-300 hover:bg-white/10'}`}
             >
               <Subtitles className="h-4 w-4" />
@@ -1380,13 +1516,14 @@ export const NeuralVideoStudio: React.FC<NeuralVideoStudioProps> = ({
           </div>
 
           {/* Orta Bölüm Seçici Hapı */}
-          <div className="relative">
+          <div className="relative min-w-0 flex-1 sm:max-w-sm">
             <button
               type="button"
-              onClick={() => setChapterPopoverOpen((p) => !p)}
-              className="flex items-center gap-2 rounded-xl border border-white/10 bg-white/[0.04] px-3 py-1.5 text-xs hover:bg-white/10"
+              onClick={() => { setSpeedMenuOpen(false); setChapterPopoverOpen(p => !p); }}
+              aria-expanded={chapterPopoverOpen}
+              className="flex w-full items-center justify-center gap-2 rounded-xl border border-white/10 bg-white/[0.04] px-3 py-1.5 text-xs hover:bg-white/10"
             >
-              <span className="font-semibold text-cyan-300">{liveSpeaker === 'Deniz' ? 'Dr. Deniz' : 'Barış'}</span>
+              <span className="hidden xl:inline font-semibold text-cyan-300">{liveSpeaker === 'Deniz' ? 'Dr. Deniz' : 'Barış'}</span>
               <span className="max-w-[200px] sm:max-w-[320px] truncate text-slate-200">
                 {activeSceneIndex + 1}/{scenes.length} · {activeScene?.title}
               </span>
@@ -1394,7 +1531,7 @@ export const NeuralVideoStudio: React.FC<NeuralVideoStudioProps> = ({
             </button>
 
             {chapterPopoverOpen && (
-              <div className="absolute bottom-11 left-1/2 z-50 w-80 -translate-x-1/2 rounded-2xl border border-white/15 bg-[#091124] p-2 shadow-2xl max-h-72 overflow-y-auto space-y-1">
+              <div className="absolute bottom-11 left-0 sm:left-1/2 z-50 w-80 max-w-[90vw] sm:-translate-x-1/2 rounded-2xl border border-white/15 bg-[#091124] p-2 shadow-2xl max-h-[min(45dvh,18rem)] overflow-y-auto space-y-1">
                 {scenes.map((sc, idx) => (
                   <button
                     key={sc.id}
@@ -1428,7 +1565,7 @@ export const NeuralVideoStudio: React.FC<NeuralVideoStudioProps> = ({
                 )
               }
               title="Sahne Düzenini Değiştir"
-              className="hidden sm:inline-flex h-8 gap-1 px-2 text-xs text-slate-300 hover:bg-white/10"
+              className="hidden xl:inline-flex h-8 gap-1 px-2 text-xs text-slate-300 hover:bg-white/10"
             >
               <Layout className="h-3.5 w-3.5" />
               {LAYOUT_OPTIONS.find((o) => o.id === layoutMode)?.label}
@@ -1439,7 +1576,7 @@ export const NeuralVideoStudio: React.FC<NeuralVideoStudioProps> = ({
                 type="button"
                 size="sm"
                 variant="outline"
-                onClick={() => setSpeedMenuOpen((p) => !p)}
+                aria-label="Oynatma hızı" aria-expanded={speedMenuOpen} onClick={() => { setChapterPopoverOpen(false); setSpeedMenuOpen(p => !p); }}
                 className="h-8 gap-1 border-white/15 bg-white/[0.04] px-2.5 text-xs text-slate-100 hover:bg-white/10"
               >
                 <Sliders className="h-3.5 w-3.5" />
@@ -1475,7 +1612,7 @@ export const NeuralVideoStudio: React.FC<NeuralVideoStudioProps> = ({
                   setIsPlaying(false);
                   onOpenCoach();
                 }}
-                className="hidden sm:inline-flex h-8 gap-1 border-cyan-400/30 bg-cyan-500/10 px-2.5 text-xs text-cyan-200 hover:bg-cyan-500/20"
+                className="hidden lg:inline-flex h-8 gap-1 border-cyan-400/30 bg-cyan-500/10 px-2.5 text-xs text-cyan-200 hover:bg-cyan-500/20"
               >
                 <Send className="h-3 w-3" />
                 AI Koç

@@ -3,6 +3,8 @@
 // tekrarsız, derinlikli üniversite semineri kalitesinde Dr. Deniz & Barış diyaloğuna ve
 // zengin görsel türlere (Görseller, Şekiller, Tablolar, Grafikler, Senaryolar, Zaman Akışı, Kıyaslama) dönüştürür.
 
+import { garbledText } from '@/lib/sourceReadability';
+
 export type DiagramType =
   | 'visual'
   | 'shapes'
@@ -371,7 +373,7 @@ export function extractNodeFromSentence(sentence: string, fallbackIndex: number)
       return w.length > 2 && !NON_MODIFIER_WORDS_TR.has(lw) && !FINITE_VERB_RE.test(w) && isValidModifierWord(w);
     });
 
-  let picked = contentWords.slice(0, 3);
+  const picked = contentWords.slice(0, 3);
   while (
     picked.length > 1 &&
     DANGLING_TAIL_WORDS_TR.has(picked[picked.length - 1].toLocaleLowerCase('tr-TR'))
@@ -659,7 +661,8 @@ function deterministicValue(seedText: string, idx: number): number {
   return Math.max(42, Math.min(96, base + jitter));
 }
 
-function sanitizeNode(n: any, idx: number): DiagramNode {
+function sanitizeNode(value: unknown, idx: number): DiagramNode {
+  const n = asRecord(value);
   const rawLabel = cleanLabel(n?.label);
   const sub = cleanText(n?.subtext);
   const badge = cleanLabel(n?.badge) || DEFAULT_BADGES[idx % DEFAULT_BADGES.length];
@@ -772,8 +775,20 @@ function extractVisualDataNodes(rawSceneInput: unknown): { typeHint: DiagramType
   return { typeHint, nodes: out.filter(n => n.label && n.subtext && !isGreetingOrChatter(n.subtext)) };
 }
 
+type SourceScene = Record<string, unknown> & {
+  diagramData?: {
+    nodes?: unknown[];
+    diagramType?: DiagramType;
+    mainTitle?: string;
+    highlightMetric?: string;
+    visualTheme?: VisualTheme;
+  };
+  visual?: DiagramType;
+  labels?: string[];
+};
+
 function buildDiagram(
-  s: any,
+  s: SourceScene,
   sceneIdx: number,
   courseLabel: string,
   title: string,
@@ -808,7 +823,7 @@ function buildDiagram(
 
   if (dd && Array.isArray(dd.nodes) && dd.nodes.length >= 2) {
     const nodes = dd.nodes
-      .map((n: any, i: number) => sanitizeNode(n, i))
+      .map(sanitizeNode)
       .filter((n: DiagramNode) => n.label && !isGreetingOrChatter(n.subtext));
     if (nodes.length >= 2) {
       let type: DiagramType = VALID_DIAGRAM_TYPES.includes(dd.diagramType)
@@ -936,7 +951,7 @@ function removeRepeatedDialogue(
  * Sahnedeki tüm kavramları, çıkarımları ve sınav uyarılarını derinlikli akademik Türkçe ile işler.
  */
 function buildConversationalSentences(
-  rawScene: any,
+  rawScene: SourceScene,
   leadSpeaker: Speaker,
   sceneIdx: number,
   sceneTitle: string,
@@ -947,7 +962,7 @@ function buildConversationalSentences(
 ): { sentences: string[]; speakers: Speaker[]; fullNarration: string } {
   const explicitTurns: DialogueTurn[] = Array.isArray(rawScene?.turns)
     ? rawScene.turns
-        .map((t: any, i: number) => ({
+        .map((t: Partial<DialogueTurn>, i: number) => ({
           speaker: normalizeSpeaker(t?.speaker, i),
           text: cleanText(t?.text),
         }))
@@ -1861,22 +1876,22 @@ function ensureRichFiveMinuteCurriculum(
 }
 
 export function buildStudioContent(
-  content: any,
+  content: unknown,
   fallbackTitle: string,
   courseLabel = '',
   options?: { disableCurriculumExpansion?: boolean },
 ): StudioContent {
-  const c = content || {};
+  const c = asRecord(content) || {};
   const cleanFallback = fallbackTitle.replace(/^Video\s*(Özeti|Dersi)\s*:\s*/i, '').trim() || fallbackTitle;
   const title = cleanText(c.podcastTitle) || cleanText(c.videoTitle) || cleanFallback;
   const outline = cleanText(c.outline);
-  const rawScenes: any[] = Array.isArray(c.scenes) ? c.scenes : [];
+  const rawScenes: SourceScene[] = Array.isArray(c.scenes) ? c.scenes.filter(asRecord) : [];
 
-  if (c.guideVideo && rawScenes.length) {
+  if (c.guideVideo) {
     const scenes = rawScenes.map((raw, index) => {
       const sentences: string[] = Array.isArray(raw?.sentences)
         ? raw.sentences.filter((s: unknown) => typeof s === 'string' && s.trim()) : [];
-      if (!sentences.length) return null;
+      if (!sentences.length || garbledText(sentences.join(' '))) return null;
       const heading = cleanText(raw.title) || title;
       const nodes = sentences.map((line, i) => ({
         label: raw.labels?.[i] || heading, subtext: line, badge: String(i + 1),
@@ -1893,15 +1908,18 @@ export function buildStudioContent(
       scene.sourceLabel = String(raw.ref || '');
       return scene;
     }).filter((scene): scene is StudioScene => scene !== null);
-    if (scenes.length) {
-      const pairs = scenes.flatMap((scene, sceneIndex) => scene.keyTerms.map(term => ({ ...term, sceneIndex })));
-      const questions: ExamQuestion[] = Array.isArray(c.examQuestions) ? c.examQuestions : [];
-      return {
-        scenes, title, outline, searches: [], matchingPairs: pairs, examQuestions: questions,
-        keyFacts: Array.isArray(c.keyFacts) ? c.keyFacts : [],
-        totalDurationSec: scenes.reduce((sum, scene) => sum + scene.durationSec, 0),
-      };
+    // Never replace a damaged saved lesson with an unrelated generated curriculum.
+    if (!scenes.length || scenes.length !== rawScenes.length) {
+      return { title, outline: '', searches: [], matchingPairs: [], scenes: [],
+        examQuestions: [], keyFacts: [], totalDurationSec: 0 };
     }
+    const pairs = scenes.flatMap((scene, sceneIndex) => scene.keyTerms.map(term => ({ ...term, sceneIndex })));
+    const questions: ExamQuestion[] = Array.isArray(c.examQuestions) ? c.examQuestions : [];
+    return {
+      scenes, title, outline, searches: [], matchingPairs: pairs, examQuestions: questions,
+      keyFacts: Array.isArray(c.keyFacts) ? c.keyFacts : [],
+      totalDurationSec: scenes.reduce((sum, scene) => sum + scene.durationSec, 0),
+    };
   }
 
   const source =
@@ -1921,7 +1939,7 @@ export function buildStudioContent(
       .filter(Boolean)
       .slice(0, 5);
     const terms: KeyTerm[] = (Array.isArray(s?.keyTerms) ? s.keyTerms : [])
-      .map((t: any) => ({
+      .map((t: Partial<KeyTerm>) => ({
         term: cleanLabel(t?.term).replace(/…|\.{2,}/g, '').trim(),
         definition: cleanText(t?.definition).replace(/…|\.{2,}/g, '').trim(),
       }))
@@ -2067,7 +2085,7 @@ function completeCleanDefinition(text: string, stripLeadingTerm?: string, maxPre
     const tl = t.toLocaleLowerCase('tr-TR');
     const kl = termClean.toLocaleLowerCase('tr-TR');
     if (kl && tl.startsWith(kl)) {
-      const rest = t.slice(termClean.length).replace(/^\s*[:–—\-]\s*/, '');
+      const rest = t.slice(termClean.length).replace(/^\s*[:–—-]\s*/, '');
       if (rest.length >= 14 && rest.length < t.length - termClean.length) {
         t = capitalizeTr(rest);
       }
@@ -2190,7 +2208,7 @@ export function buildMatchingPairs(scenes: StudioScene[], raw?: unknown): MatchP
     });
   };
   const fromModel: MatchPair[] = (Array.isArray(raw) ? raw : [])
-    .map((p: any) => {
+    .map((p: Record<string, unknown>) => {
       const term = cleanLabel(p?.term ?? p?.left);
       const rawDef = cleanText(p?.definition ?? p?.right ?? '');
       if (hasTruncation(term) || hasTruncation(rawDef)) {
@@ -2214,7 +2232,7 @@ export function buildMatchingPairs(scenes: StudioScene[], raw?: unknown): MatchP
 export function buildExamQuestions(scenes: StudioScene[], raw?: unknown): ExamQuestion[] {
   const hasTruncation = (s: string) => s.includes('…') || /\.\.\./.test(s);
   const fromModel: ExamQuestion[] = (Array.isArray(raw) ? raw : [])
-    .map((q: any) => {
+    .map((q: Partial<ExamQuestion>) => {
       const rawQuestion = cleanText(q?.question);
       const options: string[] = (Array.isArray(q?.options) ? q.options : []).map(cleanText).filter(Boolean);
       const correctIndex = Number.isInteger(q?.correctIndex) ? q.correctIndex : -1;
@@ -2301,7 +2319,7 @@ export function buildExamQuestions(scenes: StudioScene[], raw?: unknown): ExamQu
 /** Zaman (saniye) bilgisini sahne içi cümle, konuşmacı ve karakter konumuna çevirir. */
 export function positionFromElapsed(scene: StudioScene, elapsed: number) {
   const ratio = Math.max(0, Math.min(1, elapsed / Math.max(0.1, scene.durationSec)));
-  const pos = ratio * scene.totalChars;
+  const pos = ratio * scene.totalChars + 1e-8;
   let sentenceIndex = 0;
   for (let i = 0; i < scene.sentenceOffsets.length; i++) {
     if (pos >= scene.sentenceOffsets[i]) sentenceIndex = i;
