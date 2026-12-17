@@ -159,7 +159,7 @@ const MobileHomeScreenPrompt = ({ splashActive = false }: MobileHomeScreenPrompt
     if (autoAttemptedRef.current || hasAttemptedAutoInstallInSession()) return;
 
     const triggerOnFirstGesture = (ev: Event) => {
-      if (!ev.isTrusted) return;
+      if (!ev.isTrusted || document.querySelector('[data-mobile-intro]')) return;
       // Ignore taps on the dismiss or explicit install button inside our card
       const target = ev.target as HTMLElement | null;
       if (target?.closest?.('[data-pwa-dismiss="true"]')) {

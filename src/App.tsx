@@ -7,6 +7,7 @@ import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { AuthProvider, useAuth } from "@/contexts/AuthContext";
 import { OnboardingProvider } from "@/contexts/OnboardingContext";
+import MobileIntro from "@/components/onboarding/MobileIntro";
 import GuidedPlatformTour from "@/components/onboarding/GuidedPlatformTour";
 import ForcePasswordChange from "@/components/ForcePasswordChange";
 import { MfaGate } from "@/components/TwoFactor";
@@ -139,6 +140,7 @@ const App = () => {
                         <DailyWelcomePosterModal />
                         <WhatsNewModal />
                         <GuidedPlatformTour />
+                        <MobileIntro splash={showSplash} />
                         <Routes>
                         <Route path="/" element={<Index />} />
                         <Route path="/login" element={<Login />} />

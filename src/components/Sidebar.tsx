@@ -1,3 +1,4 @@
+import './mobileGlass.css';
 import { useAuth } from '@/contexts/AuthContext';
 import { useNavigate, useLocation } from 'react-router-dom';
 import {
@@ -9,6 +10,7 @@ import {
 } from '@/components/ui/dialog';
 import {
   Home,
+  CirclePlay,
   FileText,
   Megaphone,
   MessageSquare,
@@ -60,6 +62,7 @@ const Sidebar = () => {
   const [unreadMessages, setUnreadMessages] = useState(0);
   const [unreadSupport, setUnreadSupport] = useState(0);
   const [unreadAnnouncements, setUnreadAnnouncements] = useState(0);
+  const menuRef = useRef<HTMLElement>(null);
   const firstItemRef = useRef<HTMLButtonElement>(null);
 
   const fetchUnread = useCallback(async () => {
@@ -154,19 +157,38 @@ const Sidebar = () => {
 
   useEffect(() => {
     if (!open) return;
+    const wide = window.matchMedia('(min-width: 768px)');
+    if (wide.matches) { setOpen(false); return; }
+    const closeOnWide = () => { if (wide.matches) setOpen(false); };
+    wide.addEventListener('change', closeOnWide);
     const prev = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     const onKey = (e: KeyboardEvent) => {
+      if (document.documentElement.dataset.econnotesTourActive === 'true' ||
+          document.querySelector('[role="dialog"][data-state="open"]')) return;
       if (e.key === 'Escape') setOpen(false);
+      if (e.key !== 'Tab' || !menuRef.current) return;
+      const nodes = menuRef.current.querySelectorAll<HTMLButtonElement>('button:not(:disabled)');
+      const first = nodes[0], last = nodes[nodes.length - 1];
+      if (!menuRef.current.contains(document.activeElement) ||
+          document.activeElement === (e.shiftKey ? first : last)) {
+        e.preventDefault();
+        (e.shiftKey ? last : first)?.focus();
+      }
     };
     window.addEventListener('keydown', onKey);
     const t = setTimeout(() => {
       if (document.documentElement.dataset.econnotesTourActive !== 'true') {
-        firstItemRef.current?.focus();
+        const active = menuRef.current?.querySelector<HTMLButtonElement>('[aria-current="page"]');
+        (active || firstItemRef.current)?.focus();
       }
     }, 120);
     return () => {
       document.body.style.overflow = prev;
+      wide.removeEventListener('change', closeOnWide);
+      if (!wide.matches && document.documentElement.dataset.econnotesTourActive !== 'true') {
+        document.querySelector<HTMLButtonElement>('[data-tour="mobile-nav-menu"]')?.focus({ preventScroll: true });
+      }
       window.removeEventListener('keydown', onKey);
       clearTimeout(t);
     };
@@ -206,10 +228,10 @@ const Sidebar = () => {
         ref={isFirst ? firstItemRef : undefined}
         type="button"
         data-tour={link.tourId}
-        onClick={() => navigate(link.path)}
+        onClick={() => { setOpen(false); navigate(link.path); }}
         aria-current={active ? 'page' : undefined}
         className={cn(
-          'group relative flex h-10 w-full items-center gap-2.5 rounded-full px-3 text-[13px] select-none transition-all duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40',
+          'econ-menu-link group relative flex h-10 w-full items-center gap-2.5 rounded-full px-3 text-[13px] select-none transition-all duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40',
           active
             ? isNovember10
               ? 'bg-zinc-900 text-white font-semibold shadow-sm dark:bg-zinc-100 dark:text-zinc-950'
@@ -277,6 +299,7 @@ const Sidebar = () => {
             {link.badge > 99 ? '99+' : link.badge}
           </span>
         ) : null}
+        <ChevronRight aria-hidden="true" className="econ-next size-[18px] shrink-0 md:hidden" strokeWidth={1.7}/>
       </button>
     );
   };
@@ -296,12 +319,12 @@ const Sidebar = () => {
     return (
       <div
         className={cn(
-          'flex flex-col gap-1',
+          'econ-menu-group flex flex-col gap-1',
           !isFirstSection && 'mt-3.5 border-t border-slate-200/70 dark:border-slate-800/75 pt-3.5',
         )}
       >
         {showHeading && (
-          <div className="px-3 pb-1 text-[10.5px] font-bold uppercase tracking-[0.12em] text-slate-400 dark:text-slate-500">
+          <div className="econ-menu-label px-3 pb-1 text-[10.5px] font-bold uppercase tracking-[0.12em] text-slate-400 dark:text-slate-500">
             {title}
           </div>
         )}
@@ -336,19 +359,21 @@ const Sidebar = () => {
         aria-hidden="true"
         onClick={() => setOpen(false)}
         className={cn(
-          'fixed inset-0 z-[65] bg-[#040d21]/70 backdrop-blur-[4px] md:hidden transition-opacity duration-300',
+          'fixed inset-0 z-[65] bg-slate-950/10 md:hidden transition-opacity duration-200 motion-reduce:transition-none',
           open ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none',
         )}
       />
 
       <aside
         id="mobile-sidebar"
+        ref={menuRef}
+        data-open={open}
         role="navigation"
         aria-label="Ana menü"
         className={cn(
-          'fixed inset-y-0 left-0 z-[70] md:z-40 flex h-[100dvh] w-[286px] max-w-[85vw] flex-col overflow-hidden rounded-r-[28px] border-r border-slate-200/85 dark:border-slate-800/90 bg-white dark:bg-[#091224] text-foreground',
+          'econ-glass-menu fixed inset-y-0 left-0 z-[70] md:z-40 flex h-[100dvh] w-[286px] max-w-[85vw] flex-col overflow-hidden rounded-r-[28px] border-r border-slate-200/85 dark:border-slate-800/90 bg-white dark:bg-[#091224] text-foreground',
           'shadow-[12px_0_40px_rgba(2,8,24,0.35)] md:inset-y-2.5 md:left-2.5 md:h-[calc(100dvh-1.25rem)] md:w-[16rem] md:max-w-none md:rounded-[24px] md:border md:shadow-[0_10px_30px_-10px_rgba(15,23,42,0.08)] dark:md:shadow-[0_12px_36px_-10px_rgba(0,6,20,0.55)]',
-          'transition-transform duration-300 ease-[cubic-bezier(.22,1,.36,1)] md:translate-x-0',
+          'transition-transform duration-300 md:translate-x-0',
           open ? 'translate-x-0 pointer-events-auto' : '-translate-x-full pointer-events-none md:pointer-events-auto',
         )}
         style={{
@@ -358,10 +383,10 @@ const Sidebar = () => {
         }}
       >
         {/* Top Centered Logo Header + Mobile Close Button */}
-        <div className="relative flex h-[70px] sm:h-[74px] shrink-0 items-center justify-center border-b border-slate-200/65 dark:border-slate-800/75 px-12 md:px-5">
+        <div className="econ-menu-head relative flex h-[70px] sm:h-[74px] shrink-0 items-center justify-center border-b border-slate-200/65 dark:border-slate-800/75 px-12 md:px-5">
           <button
             type="button"
-            onClick={() => navigate('/')}
+            onClick={() => { setOpen(false); navigate('/'); }}
             className="flex items-center justify-center gap-2 rounded-full py-1 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
           >
             <EconLogo className="h-[24px] w-auto sm:h-[26px]" />
@@ -373,6 +398,13 @@ const Sidebar = () => {
             )}
           </button>
 
+          <button type="button" className="econ-intro-link md:hidden" aria-label="Tanıtım videosunu izle"
+            onClick={() => {
+              setOpen(false);
+              window.dispatchEvent(new Event('econnotes:play-intro'));
+            }}>
+            <CirclePlay className="size-5" strokeWidth={1.8}/>Tanıtım
+          </button>
           <button
             type="button"
             aria-label="Menüyü kapat"
@@ -384,16 +416,17 @@ const Sidebar = () => {
         </div>
 
         {/* Scrollable Navigation Sections */}
-        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pt-5 pb-4 [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden">
+        <div className="econ-menu-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pt-5 pb-4 [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden">
           <nav className="flex flex-col" aria-label="Sol navigasyon">
             <Section title="Panel" items={visible(primary)} showHeading={false} isFirstSection />
             <Section title="Araçlar" items={visible(tools)} />
             <Section title="Hesap" items={visible(account)} />
+            <span className="mt-4 px-3 text-xs text-muted-foreground md:hidden">{APP_VERSION}</span>
           </nav>
         </div>
 
         {/* Bottom Dock: EconNotes Pro + Ayarlar / Versiyon */}
-        <div className="shrink-0 space-y-2.5 border-t border-slate-200/65 dark:border-slate-800/75 px-3 pt-3 pb-3.5">
+        <div className="econ-menu-foot shrink-0 space-y-2.5 border-t border-slate-200/65 dark:border-slate-800/75 px-3 pt-3 pb-3.5">
           {/* EconNotes Pro Pill (clean, zero nested translucent circles) */}
           <button
             type="button"

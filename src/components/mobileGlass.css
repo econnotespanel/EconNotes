@@ -1,0 +1,141 @@
+/* Keep the desktop rail and its tour anchors in the same DOM. */
+@media (max-width: 767px) {
+  aside.econ-glass-menu {
+    --menu-blue: #1257ce;
+    --menu-ink: #0b2045;
+    --menu-divider: #174c961a;
+    --menu-surface: rgb(248 251 255 / 77%);
+    --menu-glint: rgb(255 255 255 / 85%);
+    --menu-wash: rgb(95 166 255 / 23%);
+    --menu-select: rgb(255 255 255 / 72%);
+    width: 100%;
+    max-width: none;
+    height: 100vh;
+    height: 100dvh;
+    padding-right: env(safe-area-inset-right, 0);
+    border: none;
+    border-radius: 0;
+    box-shadow: inset 0 1px var(--menu-glint);
+    background:
+      radial-gradient(ellipse at 97% 0, var(--menu-wash),transparent 46%),
+      radial-gradient(ellipse at 0 98%,rgb(131 115 246 / 13%),transparent 43%),
+      var(--menu-surface);
+    -webkit-backdrop-filter: blur(24px) saturate(145%);
+    backdrop-filter: blur(24px) saturate(145%);
+    color: var(--menu-ink);
+    visibility: hidden;
+    opacity: 0;
+    transform: translate3d(0, -10px, 0);
+    transition: opacity .18s ease, transform .22s ease, visibility 0s .22s;
+  }
+  .dark aside.econ-glass-menu {
+    --menu-ink: #eff5ff;
+    --menu-blue: #91c5ff;
+    --menu-surface: rgb(6 17 39 / 82%);
+    --menu-wash: rgb(47 111 219 / 28%);
+    --menu-select: #679ff72b;
+    --menu-glint: #ffffff24;
+    --menu-divider: #ffffff1a;
+    color-scheme: dark;
+  }
+  aside.econ-glass-menu[data-open="true"] {
+    visibility: visible;
+    opacity: 1;
+    transform: none;
+    transition-delay: 0s;
+  }
+  .econ-glass-menu .econ-menu-head {
+    padding: 0 clamp(14px,5vw,28px);
+    height: clamp(64px,9dvh,88px);
+    justify-content: start;
+    border-color: var(--menu-divider);
+    gap: 10px;
+  }
+  .econ-menu-head > button:first-child { min-width: 0; }
+  .econ-menu-head .econnotes-logo { flex-shrink: 1; }
+  .econ-menu-head .econ-intro-link {
+    display: inline-flex; gap: 5px; align-items: center;
+    min-height: 44px; margin-left: auto;
+    font-size: 13px; font-weight: 600; color: var(--menu-blue);
+  }
+  .econ-menu-head button[aria-label="Menüyü kapat"] {
+    position: static; transform: none;
+    width: 44px; height: 44px; flex: none;
+    color: var(--menu-ink); background: var(--menu-select);
+    border: 1px solid var(--menu-glint);
+    box-shadow: 0 3px 14px #05225d0d;
+  }
+  .econ-menu-head button[aria-label="Menüyü kapat"] svg { width: 21px; height: 21px; }
+  .econ-glass-menu .econ-menu-scroll {
+    padding: 14px clamp(12px, 3vw, 22px) 20px;
+    scroll-padding-block: 24px;
+    -webkit-overflow-scrolling: touch;
+  }
+  .econ-menu-scroll .econ-menu-group:not(:first-child) {
+    margin-top: 12px;
+    padding-top: 8px;
+    border: 0;
+  }
+  .econ-menu-scroll .econ-menu-label {
+    color: var(--menu-ink); opacity: .64;
+    font-size: 11px; letter-spacing: .14em;
+  }
+  .econ-menu-scroll .econ-menu-link {
+    color: var(--menu-ink);
+    font-size: clamp(17px, 4.8vw, 23px);
+    font-weight: 600;
+    border-radius: 18px;
+    line-height: 1.24;
+    height: auto; min-height: clamp(48px, 6.05dvh, 62px);
+    padding-block: 9px; gap: clamp(8px,3.1vw,17px);
+    background: transparent; box-shadow: none;
+    transition: background-color .15s;
+  }
+  .econ-menu-link span:first-of-type {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    line-height: 1.25;
+    letter-spacing: -.025em;
+  }
+  .econ-menu-scroll .econ-menu-link > svg:first-child {
+    width: 21px; height: 21px; color: var(--menu-blue);
+  }
+  .econ-menu-link .econ-next { opacity: .45; }
+  .econ-menu-scroll .econ-menu-link[aria-current="page"],
+  .econ-menu-scroll .econ-menu-link:active {
+    color: var(--menu-blue);
+    background: var(--menu-select);
+    box-shadow: inset 0 0 0 1px var(--menu-glint), 0 5px 20px #1746940c;
+  }
+  .econ-menu-link[aria-current="page"]::before {
+    content: ''; position: absolute; left: 0; height: 19px; width: 3px;
+    border-radius: 4px; background: currentColor;
+  }
+  .econ-menu-scroll .econ-menu-link[aria-current="page"] > span:not(:first-of-type) {
+    color: var(--menu-blue);
+    background: var(--menu-divider);
+  }
+  .econ-glass-menu .econ-menu-foot {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 10px clamp(16px, 4vw, 28px); gap: 8px;
+    border-color: var(--menu-divider);
+  }
+  .econ-menu-foot > button { width: auto; min-height: 46px; padding: 10px 14px; gap: 7px; }
+  .econ-menu-foot > button span span:last-child { display: none; }
+  .econ-menu-foot > div:last-child { margin: 0; flex-direction: column; gap: 0; }
+  .econ-menu-foot > div button { height: 44px; font-size: 14px; }
+  .econ-menu-foot > div > span { display: none; }
+  @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+    aside.econ-glass-menu { --menu-surface: hsl(var(--background)); }
+  }
+  @media (max-height: 450px) {
+    .econ-glass-menu .econ-menu-head { height: 50px; }
+    .econ-glass-menu .econ-menu-foot { padding-block: 4px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    aside.econ-glass-menu, .econ-menu-scroll .econ-menu-link { transition: none; }
+  }
+  @media (prefers-reduced-transparency: reduce) {
+    aside.econ-glass-menu { background: hsl(var(--background)); backdrop-filter: none; -webkit-backdrop-filter: none; }
+  }
+}

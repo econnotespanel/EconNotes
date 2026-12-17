@@ -1,3 +1,4 @@
+import { CourseFolder, DocumentCover } from '@/components/notes/CourseFolder';
 import Layout from '@/components/Layout';
 import PageHeader from '@/components/PageHeader';
 import ContextualTipBanner from '@/components/onboarding/ContextualTipBanner';
@@ -29,7 +30,7 @@ import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, 
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
-import { Plus, FileText, Download, Trash2, Edit, Share2, Eye, Search, SortAsc, SortDesc, FolderOpen, ChevronLeft, Lock, MessageSquare, Smile, Pencil, ShieldCheck, Building2, GraduationCap, Sparkles, X, Loader2, Upload, Cake, Gift, Clock } from 'lucide-react';
+import { UserRound, Plus, FileText, Download, Trash2, Edit, Share2, Eye, Search, SortAsc, SortDesc, FolderOpen, ChevronLeft, Lock, MessageSquare, Smile, Pencil, ShieldCheck, Building2, GraduationCap, Sparkles, X, Loader2, Upload, Cake, Gift, Clock } from 'lucide-react';
 import {
   fetchNoteEngagementCounts,
   formatEngagementNumber,
@@ -826,14 +827,6 @@ const Notes = () => {
     return fileType.startsWith('image/') || fileType === 'application/pdf' || isPowerPoint(fileType, fileName);
   };
 
-  const getFileIcon = (fileType: string | null) => {
-    if (!fileType) return '📄';
-    if (fileType.startsWith('image/')) return '🖼️';
-    if (fileType === 'application/pdf') return '📕';
-    if (fileType.includes('presentation') || fileType.includes('pptx')) return '📊';
-    return '📄';
-  };
-
   const getThumbnail = (note: any) => {
     if (!note.file_url || !note.file_type) return null;
     if (note.file_type.startsWith('image/')) return note.file_url;
@@ -1332,23 +1325,23 @@ const Notes = () => {
           <div className="flex flex-col gap-3 lg:flex-row">
             <div className="relative min-w-0 flex-1">
               <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-              <Input placeholder="Not, ders, üniversite, bölüm veya kişi ara..." value={searchTerm} onChange={(e) => { setSearchTerm(e.target.value); setSelectedCourse(null); }} className="h-11 rounded-full pl-10" />
+              <Input placeholder="Not, ders veya kişi ara..." aria-label="Not, ders, üniversite, bölüm veya kişi ara" value={searchTerm} onChange={(e) => { setSearchTerm(e.target.value); setSelectedCourse(null); }} className="h-11 rounded-full pl-10" />
             </div>
             <Button variant="outline" className="h-11 rounded-full px-4 shrink-0" onClick={() => setSortOrder(sortOrder === 'desc' ? 'asc' : 'desc')}>
               {sortOrder === 'desc' ? <SortDesc className="mr-1.5 h-4 w-4" /> : <SortAsc className="mr-1.5 h-4 w-4" />}
               {sortOrder === 'desc' ? 'Yeniden Eskiye' : 'Eskiden Yeniye'}
             </Button>
           </div>
-          <div className="mt-3 flex flex-col gap-2.5 sm:flex-row sm:flex-wrap">
+          <div className="mt-3 flex flex-col gap-2.5 sm:flex-row sm:flex-wrap [&_button]:min-w-0">
             <Select value={filterUniversity} onValueChange={(v) => { setFilterUniversity(v); setFilterDepartment('all'); setSelectedCourse(null); }}>
-              <SelectTrigger className="h-10 sm:w-72"><Building2 className="mr-2 h-4 w-4 text-primary" /><SelectValue placeholder="Üniversite seç" /></SelectTrigger>
+              <SelectTrigger className="h-11 sm:w-64"><Building2 className="mr-2 h-4 w-4 text-primary" /><SelectValue placeholder="Üniversite seç" /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="all">Tüm Üniversiteler</SelectItem>
                 {universityOptions.map(u => <SelectItem key={u} value={u}>{u}</SelectItem>)}
               </SelectContent>
             </Select>
             <Select value={filterDepartment} onValueChange={(v) => { setFilterDepartment(v); setSelectedCourse(null); }}>
-              <SelectTrigger className="h-10 sm:w-72"><GraduationCap className="mr-2 h-4 w-4 text-primary" /><SelectValue placeholder="Bölüm seç" /></SelectTrigger>
+              <SelectTrigger className="h-11 sm:w-64"><GraduationCap className="mr-2 h-4 w-4 text-primary" /><SelectValue placeholder="Bölüm seç" /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="all">Tüm Bölümler</SelectItem>
                 {departmentOptions.map(d => <SelectItem key={d} value={d}>{d}</SelectItem>)}
@@ -1365,9 +1358,9 @@ const Notes = () => {
         {/* Course folders view */}
         {!selectedCourse && !searchTerm && filterDepartment === 'all' && (
           <section className="space-y-4">
-            <div className="flex items-end justify-between gap-3">
-              <div>
-                <h2 className="flex items-center gap-2 text-lg font-semibold">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="min-w-0 flex-1 basis-64">
+                <h2 className="flex items-center gap-2 text-lg font-semibold [overflow-wrap:anywhere] [&_svg]:shrink-0">
                   {filterUniversity === 'all' ? <Building2 className="h-5 w-5 text-primary" /> : <FolderOpen className="h-5 w-5 text-primary" />}
                   {filterUniversity === 'all' ? 'Üniversitelere Göre Notlar' : `${filterUniversity} · Ders Klasörleri`}
                 </h2>
@@ -1388,61 +1381,44 @@ const Notes = () => {
                 </CardContent>
               </Card>
             ) : filterUniversity === 'all' ? (
-              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              <div className="grid gap-3 sm:grid-cols-2 md:grid-cols-1 lg:grid-cols-2 xl:grid-cols-3">
                 {Object.entries(universityGroups).map(([university, universityNotes]) => {
                   const universityLogo = getUniversityLogo(university);
                   return (
                   <button
                     key={university}
                     onClick={() => { setFilterUniversity(university); setSelectedCourse(null); }}
-                    className="group relative flex min-h-40 flex-col justify-between overflow-hidden rounded-[20px] border border-slate-200/85 dark:border-slate-800/90 bg-card p-5 pt-7 text-left shadow-[var(--panel-shadow)] transition-all duration-200 hover:-translate-y-0.5 hover:border-blue-300/80 dark:hover:border-blue-500/40 hover:shadow-[var(--panel-shadow-hover)]"
+                    className="group relative flex min-h-44 min-w-0 flex-col justify-between overflow-hidden rounded-[22px] border border-blue-200/60 dark:border-blue-800/50 bg-gradient-to-tr from-card via-card to-blue-100/70 dark:to-blue-950/50 p-5 text-left shadow-[var(--panel-shadow)] transition-shadow duration-200 motion-safe:hover:-translate-y-0.5 hover:border-blue-300/80 dark:hover:border-blue-500/40 hover:shadow-[var(--panel-shadow-hover)]"
                   >
-                    <span className="absolute left-5 top-0 h-1.5 w-20 rounded-b-full bg-gradient-to-r from-[#1b5ce5] to-[#5ba0ff]" />
-                    <span className="pointer-events-none absolute inset-x-5 top-4 border-t border-dashed border-border/70" />
-                    <div className="absolute -right-5 -top-7 h-28 w-28 rounded-full bg-primary/10 blur-2xl transition-colors group-hover:bg-primary/20" />
+                    <span aria-hidden="true" className="absolute -right-12 -top-20 size-48 rounded-full border-[20px] border-blue-500/[.055] ring-[18px] ring-blue-500/[.035]" />
                     <div className="relative flex w-full items-start justify-between gap-3">
-                      <span className="flex h-12 w-28 items-center justify-center rounded-xl border border-primary/15 bg-background/70 px-2 shadow-sm">
+                      <span className="flex h-14 w-32 min-w-0 items-center justify-start">
                         {universityLogo ? (
                           <img
                             src={universityLogo}
                             alt={`${university} logosu`}
-                            className="max-h-9 w-auto max-w-full object-contain"
+                            className="max-h-14 w-auto max-w-full object-contain"
                           />
                         ) : (
                           <Building2 className="h-5 w-5 text-primary" />
                         )}
                       </span>
-                      <span className="rounded-full bg-background/75 px-2.5 py-1 text-xs font-medium text-muted-foreground">{universityNotes.length} not</span>
+                      <span className="shrink-0 rounded-full bg-primary/10 px-2.5 py-1 text-xs font-semibold text-primary">{universityNotes.length} not</span>
                     </div>
                     <div className="relative mt-4">
-                      <span className="block truncate text-base font-semibold text-foreground">{university}</span>
-                      <span className="mt-1 block text-xs text-muted-foreground">Ders klasörlerini görüntüle</span>
+                      <span className="block break-words text-lg font-bold tracking-tight text-foreground">{university}</span>
+                      <span className="mt-1 block text-xs text-muted-foreground">Ders klasörlerini görüntüle <span aria-hidden="true">↗</span></span>
                     </div>
                   </button>
                   );
                 })}
               </div>
             ) : (
-              <div className="grid gap-3 grid-cols-2 sm:grid-cols-3 lg:grid-cols-4">
+              <div className="course-shelf">
                 {Object.entries(courseGroups).map(([course, courseNotes]) => (
-                  <button
-                    key={course}
-                    onClick={() => setSelectedCourse(course)}
-                    className="group relative flex min-h-36 flex-col items-start justify-between overflow-hidden rounded-2xl border border-border/70 bg-card p-4 pt-6 text-left shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:border-primary/40 hover:bg-primary/[0.04] hover:shadow-lg"
-                  >
-                    <span className="absolute left-4 top-0 h-1.5 w-16 rounded-b-full bg-gradient-to-r from-primary to-secondary opacity-80" />
-                    <span className="pointer-events-none absolute inset-x-4 top-4 border-t border-dashed border-primary/15" />
-                    <div className="flex w-full items-start justify-between">
-                      <span className="rounded-xl border border-primary/15 bg-primary/10 p-2.5 text-primary shadow-sm transition-transform group-hover:scale-105"><FolderOpen className="h-5 w-5" /></span>
-                      <span className="rounded-full bg-muted px-2 py-1 text-xs text-muted-foreground">{courseNotes.length}</span>
-                    </div>
-                    <div className="mt-3 w-full min-w-0">
-                      <span className="block truncate text-sm font-semibold text-foreground">{course}</span>
-                      <span className="mt-1 block truncate text-xs text-muted-foreground">
-                        {Array.from(new Set(courseNotes.map((note) => note.semester).filter(Boolean))).join(' · ') || 'Ders notları'}
-                      </span>
-                    </div>
-                  </button>
+                  <CourseFolder key={course} course={course} count={courseNotes.length}
+                    terms={courseNotes.map(note => note.semester)}
+                    onOpen={() => setSelectedCourse(course)} />
                 ))}
               </div>
             )}
@@ -1453,11 +1429,11 @@ const Notes = () => {
         )}
 
         {selectedCourse && (
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <Button variant="ghost" size="sm" onClick={() => setSelectedCourse(null)}>
               <ChevronLeft className="h-4 w-4 mr-1" /> Tüm Klasörler
             </Button>
-            <span className="text-sm font-semibold">{selectedCourse}</span>
+            <span className="text-sm font-semibold [overflow-wrap:anywhere]">{selectedCourse}</span>
             <span className="text-xs text-muted-foreground">({displayNotes.length} not)</span>
           </div>
         )}
@@ -1468,7 +1444,7 @@ const Notes = () => {
           displayNotes.length === 0 ? (
             <Card className="glass-card"><CardContent className="p-8 text-center text-muted-foreground">Bu klasörde henüz not yok.</CardContent></Card>
           ) : (
-            <><div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+            <><div className="grid gap-4 sm:grid-cols-2 md:grid-cols-1 lg:grid-cols-2 xl:grid-cols-3">
               {displayNotes.map((note) => {
                 const thumbnail = getThumbnail(note);
                 const locked = isNoteLocked(note);
@@ -1477,7 +1453,7 @@ const Notes = () => {
                   && createdAt <= Date.now()
                   && Date.now() - createdAt <= 7 * 24 * 60 * 60 * 1000;
                 return (
-                  <Card key={note.id} className="group relative overflow-hidden rounded-2xl border-border/70 bg-card/95 shadow-[0_8px_24px_hsl(var(--primary)/0.04)] transition-all duration-300 hover:-translate-y-1 hover:border-primary/30 hover:shadow-[0_18px_40px_hsl(var(--primary)/0.12)]">
+                  <Card key={note.id} className="group relative min-w-0 overflow-hidden rounded-[22px] border-border/70 bg-card/95 shadow-[0_8px_24px_hsl(var(--primary)/0.04)] transition-shadow duration-200 motion-safe:hover:-translate-y-0.5 hover:border-primary/30 hover:shadow-[0_18px_40px_hsl(var(--primary)/0.12)]">
                     {locked ? (
                       <CardContent className="p-6 text-center space-y-3">
                         <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl border border-primary/15 bg-gradient-to-br from-primary/15 to-secondary/15 text-primary shadow-inner">
@@ -1511,7 +1487,7 @@ const Notes = () => {
                     ) : (
                       <>
                         {thumbnail ? (
-                          <div className="relative h-44 w-full cursor-pointer overflow-hidden bg-muted" onClick={() => handlePreviewClick(note)}>
+                          <button type="button" aria-label={note.title} className="relative block h-44 w-full cursor-pointer overflow-hidden bg-muted focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary" onClick={() => handlePreviewClick(note)}>
                             <SignedImage source={thumbnail} noteId={note.id} alt={note.title} className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-[1.03]" />
                             <div className="absolute inset-0 bg-gradient-to-t from-slate-950/85 via-slate-950/10 to-transparent" />
                             {previewLoadingId === note.id && (
@@ -1526,33 +1502,25 @@ const Notes = () => {
                               </span>
                             </div>
                             <div className="absolute bottom-0 left-0 right-0 p-4">
-                              <p className="truncate text-base font-semibold text-white drop-shadow-sm">{note.title}</p>
+                              <p className="line-clamp-2 break-words text-base font-semibold text-white drop-shadow-sm">{note.title}</p>
                               {note.file_name && <p className="mt-1 truncate text-xs text-white/70">{note.file_name}</p>}
                             </div>
-                          </div>
+                          </button>
                         ) : note.file_url ? (
-                          <div className="relative flex h-44 w-full cursor-pointer items-center justify-center overflow-hidden bg-gradient-to-br from-primary/10 via-secondary/10 to-accent/20" onClick={() => handlePreviewClick(note)}>
+                          <DocumentCover title={note.title} course={note.course} file={note.file_name}
+                            slides={isPowerPoint(note.file_type, note.file_name)} onOpen={() => handlePreviewClick(note)}>
                             {previewLoadingId === note.id && (
                               <div className="absolute inset-0 z-20 flex flex-col items-center justify-center bg-slate-950/70 backdrop-blur-sm text-white">
                                 <Loader2 className="h-7 w-7 animate-spin text-primary" />
                                 <span className="mt-2 text-xs font-medium">Önizleme yükleniyor...</span>
                               </div>
                             )}
-                            <div className="absolute -left-10 -top-16 h-40 w-40 rounded-full bg-primary/20 blur-3xl transition-all duration-500 group-hover:bg-primary/30" />
-                            <div className="absolute -bottom-20 -right-8 h-44 w-44 rounded-full bg-secondary/20 blur-3xl transition-all duration-500 group-hover:bg-secondary/30" />
-                            <div className="relative flex max-w-[85%] flex-col items-center text-center">
-                              <span className="flex h-16 w-16 items-center justify-center rounded-2xl border border-white/60 bg-background/75 text-3xl shadow-lg shadow-primary/10 backdrop-blur-sm transition-transform duration-300 group-hover:-translate-y-1 group-hover:scale-105 dark:border-white/10">{getFileIcon(note.file_type)}</span>
-                              <p className="mt-3 max-w-full truncate text-xs font-medium text-foreground/75">{note.file_name}</p>
-                            </div>
-                            <div className="absolute bottom-0 left-0 right-0 border-t border-white/40 bg-background/75 px-4 py-2.5 text-center backdrop-blur-md dark:border-white/10">
-                              <p className="truncate text-sm font-semibold leading-5 text-foreground">{note.title}</p>
-                            </div>
-                          </div>
+                          </DocumentCover>
                         ) : (
                           <CardHeader className="border-b border-border/50 bg-gradient-to-br from-primary/5 via-transparent to-secondary/10 pb-3">
                             <CardTitle className="text-base flex items-center gap-2">
                               <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary"><FileText className="h-4 w-4" /></span>
-                              <span className="truncate">{note.title}</span>
+                              <span className="min-w-0 break-words">{note.title}</span>
                             </CardTitle>
                           </CardHeader>
                         )}
@@ -1579,7 +1547,7 @@ const Notes = () => {
                           )}
                           <div className="flex flex-wrap gap-1.5">
                             {isNew && <span className="inline-flex items-center gap-1 rounded-full border border-success/20 bg-success/10 px-2.5 py-1 text-xs font-semibold text-success"><Sparkles className="h-3 w-3" /> Yeni</span>}
-                            <span className="rounded-full border border-primary/15 bg-primary/10 px-2.5 py-1 text-xs font-medium text-primary">{note.grade}. Sınıf</span>
+                            {note.grade && <span className="rounded-full border border-primary/15 bg-primary/10 px-2.5 py-1 text-xs font-medium text-primary">{note.grade}. Sınıf</span>}
                             <span className="rounded-full bg-gradient-to-r from-primary to-secondary px-2.5 py-1 text-xs font-medium text-white shadow-sm shadow-primary/20">{note.course}</span>
                             <span className="rounded-full border border-border/70 bg-muted/70 px-2.5 py-1 text-xs font-medium text-muted-foreground">{note.semester}</span>
                             {note.has_password && <span className="flex items-center gap-1 rounded-full border border-warning/20 bg-warning/10 px-2.5 py-1 text-xs font-medium text-warning"><Lock className="h-3 w-3" /> Şifreli</span>}
@@ -1604,7 +1572,7 @@ const Notes = () => {
                               </div>
                             )}
                             <div className="flex items-start gap-1.5">
-                              <span className="shrink-0 text-primary/75">♙</span>
+                              <UserRound className="mt-0.5 size-3.5 shrink-0 text-primary/75" aria-hidden="true"/>
                               <span className="font-medium text-foreground/80">Yükleyen</span>
                               <span className="min-w-0 truncate text-muted-foreground">{note.uploader_name} · {formatDateTime(note.created_at)}</span>
                             </div>
@@ -1642,7 +1610,7 @@ const Notes = () => {
                               <strong className="font-semibold text-foreground tabular-nums">{formatEngagementNumber((comments[note.id] || []).length)}</strong>
                             </span>
                           </div>
-                          <div className="flex flex-wrap gap-2 border-t border-border/50 pt-3">
+                          <div className="flex flex-wrap gap-2 border-t border-border/50 pt-3 max-md:[&_button]:min-h-11 max-md:[&_button]:min-w-11">
                             {note.file_url && (
                               <>
                                 <Button

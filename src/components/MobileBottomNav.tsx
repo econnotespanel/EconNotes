@@ -327,12 +327,14 @@ const MobileBottomNav = () => {
                   data-tour={`mobile-nav-${item.id}`}
                   aria-current={isActive ? 'page' : undefined}
                   aria-label={item.label}
+                  aria-expanded={item.isMenu ? isSidebarOpen : undefined}
+                  aria-controls={item.isMenu ? 'mobile-sidebar' : undefined}
                   onClick={() => {
                     if (suppressNextClickRef.current) return;
                     activateTabByIndex(idx);
                   }}
                   className={cn(
-                    'group flex h-full w-full min-w-0 flex-col items-center justify-center gap-[3px] rounded-full px-1 transition-colors duration-200 active:scale-[0.94] focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/60',
+                    'group flex h-full w-full min-w-0 flex-col items-center justify-center gap-[3px] rounded-full px-1 max-[360px]:px-0 transition-colors duration-200 active:scale-[0.94] focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/60',
                     isActive
                       ? 'text-white'
                       : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white',
@@ -348,7 +350,7 @@ const MobileBottomNav = () => {
                   </span>
                   <span
                     className={cn(
-                      'max-w-full truncate text-[11px] leading-none tracking-[-0.01em] transition-colors duration-200',
+                      'max-w-full truncate text-[11px] max-[360px]:text-[10px] leading-none tracking-[-0.01em] transition-colors duration-200',
                       isActive ? 'font-semibold' : 'font-medium',
                     )}
                   >
