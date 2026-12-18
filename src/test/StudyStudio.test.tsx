@@ -268,6 +268,11 @@ describe('Redesigned EconNotes Çalışma Stüdyosu', () => {
     expect(screen.getByText('Nasıl çalışmak istersin?')).toBeInTheDocument();
     expect(screen.queryByText('Ortak Kaynak Analizi Hazır')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Tüm araçlar' }));
+    const tools = screen.getByTestId('studio-toggle-right-panel');
+    expect(tools).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.getByTestId('studio-toggle-left-panel')).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.getByRole('button', { name: 'Notu oku' })).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(tools);
     // Generate a quiz from the pasted source -> opens full-page NeuralWorkspaceFrame cleanly
     const quizTile = screen.getByRole('button', { name: /Deneme Sınavı/i });
     expect(quizTile).toBeEnabled();

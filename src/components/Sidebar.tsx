@@ -427,6 +427,13 @@ const Sidebar = () => {
 
         {/* Bottom Dock: EconNotes Pro + Ayarlar / Versiyon */}
         <div className="econ-menu-foot shrink-0 space-y-2.5 border-t border-slate-200/65 dark:border-slate-800/75 px-3 pt-3 pb-3.5">
+          <button type="button" className="hidden min-h-10 w-full items-center gap-2.5 rounded-full px-4 text-sm font-semibold text-primary hover:bg-muted md:flex" aria-label="Tanıtım videosunu izle"
+            onClick={() => {
+              setOpen(false);
+              window.dispatchEvent(new Event('econnotes:play-intro'));
+            }}>
+            <CirclePlay className="size-5" strokeWidth={1.8}/>Tanıtım videosu
+          </button>
           {/* EconNotes Pro Pill (clean, zero nested translucent circles) */}
           <button
             type="button"

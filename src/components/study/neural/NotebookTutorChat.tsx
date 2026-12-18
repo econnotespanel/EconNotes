@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowUpRight,
@@ -51,7 +51,6 @@ import {
   STUDIO_CARD_ACTIVE,
   STUDIO_CARD_SUBTLE,
   STUDIO_PANEL_BODY,
-  STUDIO_PANEL_HEADER,
   STUDIO_PANEL_SHELL,
   STUDIO_SEGMENTED_ITEM_ACTIVE,
   STUDIO_SEGMENTED_ITEM_IDLE,
@@ -122,7 +121,6 @@ function fileToAttachmentImage(file: File): Promise<NotebookAttachmentImage> {
 export function NotebookTutorChat({
   guided,
   notebookTitle,
-  notebookEmoji,
   activeSources,
   activeMaterials,
   notebookMaterials = [],
@@ -142,7 +140,9 @@ export function NotebookTutorChat({
   onStudyRequest,
   onRequestCourseConfirm,
 }: NotebookTutorChatProps) {
-  const [centerTab, setCenterTab] = useState<'study' | 'document' | 'summaries'>('study');
+  const [centerTab, setCenterTab] = useState<'study' | 'document' | 'summaries'>(
+    !guided && activeSources.length && !messages.length ? 'document' : 'study',
+  );
   const [selectedDocId, setSelectedDocId] = useState<string | null>(null);
   const [input, setInput] = useState('');
   const [attachments, setAttachments] = useState<NotebookAttachmentImage[]>([]);
@@ -153,15 +153,18 @@ export function NotebookTutorChat({
 
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const imageInputRef = useRef<HTMLInputElement | null>(null);
-  const bottomRef = useRef<HTMLDivElement | null>(null);
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const readingPositions = useRef(new Map<string, number>());
+  const followChat = useRef(true);
+  const [largeType, setLargeType] = useState(false);
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
 
   useEffect(() => {
     const field = composerRef.current;
-    if (!guided || !field) return;
+    if (!field || centerTab !== 'study') return;
     field.style.height = 'auto';
     field.style.height = Math.min(112, field.scrollHeight + 2) + 'px';
-  }, [input, guided]);
+  }, [input, centerTab]);
 
   const totalActiveCount = activeSources.length + activeMaterials.length;
 
@@ -175,13 +178,17 @@ export function NotebookTutorChat({
   useEffect(() => {
     setChosen(null);
     setAction('auto');
-    if (selection) setCenterTab('study');
+    if (!selection) setCenterTab('study');
   }, [selection]);
 
   const summaryMaterials = useMemo(
     () => notebookMaterials.filter((m) => m.material_type === 'summary'),
     [notebookMaterials],
   );
+
+  useEffect(() => {
+    if (centerTab === 'summaries' && !summaryMaterials.length) setCenterTab('study');
+  }, [centerTab, summaryMaterials.length]);
 
   const selectedDocument = useMemo(() => {
     if (activeSources.length === 0) return null;
@@ -225,10 +232,25 @@ export function NotebookTutorChat({
     };
   }, [canonicalAnalysis, activeMaterials]);
 
-  useEffect(() => {
-    if (guided && !messages.length && !streamingText) return;
-    bottomRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
-  }, [messages.length, streamingText, busy, guided]);
+  const readingId = selectedDocument?.id;
+  // Restore the reading position per source without scrolling the whole page.
+  useLayoutEffect(() => {
+    const body = bodyRef.current;
+    if (!body) return;
+    if (centerTab === 'document' && readingId) {
+      body.scrollTop = readingPositions.current.get(readingId) ?? 0;
+    } else {
+      followChat.current = true;
+      body.scrollTop = 0;
+    }
+  }, [centerTab, readingId]);
+
+  useLayoutEffect(() => {
+    const body = bodyRef.current;
+    if (body && centerTab === 'study' && messages.length && followChat.current) {
+      body.scrollTop = body.scrollHeight;
+    }
+  }, [messages.length, streamingText, busy, centerTab]);
 
   useEffect(() => {
     return () => {
@@ -343,6 +365,7 @@ export function NotebookTutorChat({
       setAttachments([]);
     }
 
+    followChat.current = true;
     await onSendMessage({
       text: text || 'Bu görseldeki soruyu adım adım, her basamağını açıklayarak çöz.',
       mode: overrideMode || coachMode,
@@ -360,114 +383,53 @@ export function NotebookTutorChat({
     }
   };
 
-  const activeModeMeta = TUTOR_MODES.find((m) => m.id === coachMode) || TUTOR_MODES[0];
 
   return (
-    <div className={cn(STUDIO_PANEL_SHELL, guided && "!min-h-0")}>
-      {!guided && <>
-      {/* Unified Center Panel Header */}
-      <div className={STUDIO_PANEL_HEADER}>
-        <div className="flex min-w-0 items-center gap-2.5">
-          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-primary/20 bg-primary/10 text-sm">
-            {notebookEmoji}
-          </span>
-          <div className="min-w-0">
-            <div className="flex items-center gap-2">
-              <h2 className="truncate text-sm font-semibold tracking-tight text-foreground">
-                {notebookTitle}
-              </h2>
-              {briefing.courseLabel && (
-                <span
-                  className={cn(STUDIO_BADGE_COURSE, 'hidden max-w-[200px] sm:inline-flex')}
-                  title={briefing.courseLabel}
-                >
-                  <span className="truncate">{briefing.courseLabel}</span>
-                </span>
-              )}
-            </div>
-            <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
-              {totalActiveCount > 0 ? (
-                <span className="inline-flex items-center gap-1 font-medium text-primary">
-                  <BookOpenCheck className="h-3.5 w-3.5 shrink-0" />
-                  {totalActiveCount} kaynak bağlı · Kaynağa sadık çalışma alanı
-                </span>
-              ) : (
-                <span>Kaynak ekleyerek çalışmaya başla veya doğrudan soru sor</span>
-              )}
-            </div>
+    <div className={cn(STUDIO_PANEL_SHELL, "!min-h-0")}>
+      {(activeSources.length > 0 || (!guided && (summaryMaterials.length > 0 || messages.length > 0 || totalActiveCount > 0))) && (
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border/60 px-3 py-2">
+          <div className={cn(STUDIO_SEGMENTED_WRAP, "max-sm:[&>button]:px-2")}>
+            {(['study', 'document', 'summaries'] as const).map(tab => {
+              if (tab === 'document' && !activeSources.length) return null;
+              if (tab === 'summaries' && (guided || !summaryMaterials.length)) return null;
+              return (
+                <button key={tab} type="button" aria-pressed={centerTab === tab} onClick={() => setCenterTab(tab)}
+                  className={centerTab === tab ? STUDIO_SEGMENTED_ITEM_ACTIVE : STUDIO_SEGMENTED_ITEM_IDLE}>
+                  {tab === 'study' ? 'Sohbet' : tab === 'document' ? 'Notu oku' : 'Özetler'}
+                </button>
+              );
+            })}
+          </div>
+          <div className="flex items-center gap-0.5 sm:gap-2">
+            {centerTab === 'document' && (
+              <button type="button" className="h-9 rounded-lg px-2 font-semibold text-primary aria-pressed:bg-primary/10"
+                aria-label="Yazıyı büyüt" aria-pressed={largeType} onClick={() => setLargeType(value => !value)}>Aa</button>
+            )}
+            {!guided && messages.length > 0 && centerTab === 'study' && (
+              <button type="button" onClick={onClearChat} className={cn(STUDIO_BTN_GHOST, 'flex items-center gap-1')}
+                title="Sohbeti temizle" aria-label="Sohbeti temizle">
+                <RotateCcw className="size-4" />
+              </button>
+            )}
+            {!guided && totalActiveCount > 0 && onGenerateType && (
+              <Button type="button" size="sm" disabled={isGenerating} onClick={() => onGenerateType('summary')}
+                className={cn(STUDIO_BTN_PRIMARY, 'gap-1.5 px-2 sm:px-4')} title="Ayrıntılı özet oluştur">
+                {isGenerating ? <Loader2 className="size-4 animate-spin"/> : <FileText className="size-4"/>}
+                Özetle
+              </Button>
+            )}
           </div>
         </div>
-
-        <div className="flex shrink-0 items-center gap-1.5">
-          {messages.length > 0 && centerTab === 'study' && (
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              onClick={onClearChat}
-              className={cn(STUDIO_BTN_GHOST, 'h-8 gap-1 px-2.5 text-[11px]')}
-              title="Sohbeti temizle"
-            >
-              <RotateCcw className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">Temizle</span>
-            </Button>
-          )}
-        </div>
-      </div>
-
-      {/* Minimalist Center Workspace View Switcher: Çalışma Alanı · Kaynak İçeriği · Özetler */}
-      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border/70 bg-muted/20 px-4 py-2">
-        <div className={STUDIO_SEGMENTED_WRAP}>
-          <button
-            type="button"
-            onClick={() => setCenterTab('study')}
-            className={
-              centerTab === 'study' ? STUDIO_SEGMENTED_ITEM_ACTIVE : STUDIO_SEGMENTED_ITEM_IDLE
-            }
-          >
-            Çalışma Alanı
-          </button>
-          <button
-            type="button"
-            onClick={() => setCenterTab('document')}
-            className={
-              centerTab === 'document' ? STUDIO_SEGMENTED_ITEM_ACTIVE : STUDIO_SEGMENTED_ITEM_IDLE
-            }
-          >
-            Kaynak İçeriği{activeSources.length > 0 ? ` (${activeSources.length})` : ''}
-          </button>
-          <button
-            type="button"
-            onClick={() => setCenterTab('summaries')}
-            className={
-              centerTab === 'summaries' ? STUDIO_SEGMENTED_ITEM_ACTIVE : STUDIO_SEGMENTED_ITEM_IDLE
-            }
-          >
-            Özetler{summaryMaterials.length > 0 ? ` (${summaryMaterials.length})` : ''}
-          </button>
-        </div>
-
-        {totalActiveCount > 0 && onGenerateType && (
-          <Button
-            type="button"
-            size="sm"
-            disabled={isGenerating}
-            onClick={() => onGenerateType('summary')}
-            className={cn(STUDIO_BTN_PRIMARY, 'h-8 gap-1.5 px-3 text-[11px]')}
-          >
-            {isGenerating ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-            ) : (
-              <FileText className="h-3.5 w-3.5" />
-            )}
-            <span>Ayrıntılı Özet Üret</span>
-          </Button>
-        )}
-      </div>
-
-      </>}
+      )}
       {/* Center Panel Main Body */}
-      <div className={cn(STUDIO_PANEL_BODY, 'px-4 py-4')}>
+      <div ref={bodyRef} className={cn(STUDIO_PANEL_BODY, 'overscroll-contain sm:p-6')}
+        onScroll={({ currentTarget: body }) => {
+          if (centerTab === 'document' && selectedDocument) {
+            readingPositions.current.set(selectedDocument.id, body.scrollTop);
+          } else if (centerTab === 'study') {
+            followChat.current = body.scrollHeight - body.scrollTop - body.clientHeight < 80;
+          }
+        }}>
         {centerTab === 'document' ? (
           <div className="mx-auto max-w-3xl space-y-4">
             {activeSources.length === 0 ? (
@@ -475,7 +437,7 @@ export function NotebookTutorChat({
                 <FileText className="mb-2.5 h-6 w-6 text-primary" />
                 <p className="text-sm font-semibold text-foreground">Seçili kaynak bulunmuyor</p>
                 <p className="mt-1 max-w-sm text-xs text-muted-foreground">
-                  Sol panelden PDF, PowerPoint, Word belgesi veya EconNotes ders notu eklediğinde belge içeriğini burada okuyabilirsin.
+                  Kaynaklar bölümünden bir not seç veya yeni bir dosya ekle.
                 </p>
                 <Button
                   type="button"
@@ -497,7 +459,7 @@ export function NotebookTutorChat({
                         <button
                           key={src.id}
                           type="button"
-                          onClick={() => setSelectedDocId(src.id)}
+                          aria-pressed={active} onClick={() => setSelectedDocId(src.id)}
                           className={cn(
                             'inline-flex h-8 max-w-[240px] items-center gap-1.5 rounded-xl border px-3 text-xs font-medium transition-colors',
                             active
@@ -515,7 +477,7 @@ export function NotebookTutorChat({
 
                 {selectedDocument && (
                   <div className="space-y-4">
-                    <div className={cn(STUDIO_CARD_ACTIVE, 'p-4')}>
+                    <div className="border-b border-border/60 pb-4">
                       <div className="flex flex-wrap items-start justify-between gap-2">
                         <div className="min-w-0 space-y-1">
                           <div className="flex flex-wrap items-center gap-2">
@@ -538,10 +500,10 @@ export function NotebookTutorChat({
                       </div>
 
                       {selectedDocOutline.length > 0 && (
-                        <div className="mt-3 border-t border-border/70 pt-3">
-                          <p className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-                            Belgedeki Ana Başlıklar ({selectedDocOutline.length})
-                          </p>
+                        <details className="mt-3">
+                          <summary className="mb-2 cursor-pointer text-xs font-semibold text-primary">
+                            Bir başlığı açıkla ({selectedDocOutline.length})
+                          </summary>
                           <div className="flex flex-wrap gap-1.5">
                             {selectedDocOutline.slice(0, 14).map((item, idx) => (
                               <button
@@ -565,26 +527,14 @@ export function NotebookTutorChat({
                               </button>
                             ))}
                           </div>
-                        </div>
+                        </details>
                       )}
                     </div>
-
-                    <div className={cn(STUDIO_CARD_SUBTLE, 'p-4')}>
-                      <div className="mb-2.5 flex items-center justify-between border-b border-border/60 pb-2">
-                        <span className="text-xs font-semibold text-foreground">
-                          Çıkarılan Belge Metni
-                        </span>
-                        <span className="text-[11px] text-muted-foreground">
-                          İlk {Math.min(selectedDocument.text.length, 32000).toLocaleString('tr-TR')} karakter
-                        </span>
-                      </div>
-                      <pre className="max-h-[460px] overflow-y-auto whitespace-pre-wrap break-words font-sans text-xs leading-relaxed text-foreground/90">
-                        {selectedDocument.text.slice(0, 32000)}
-                        {selectedDocument.text.length > 32000
-                          ? '\n\n... (Belgenin tamamı ayrıntılı özet üretiminde parçalara bölünerek işlenir.)'
-                          : ''}
-                      </pre>
-                    </div>
+                    <article aria-label="Not metni"
+                      className={cn('mx-auto max-w-[70ch] whitespace-pre-wrap pb-8 [overflow-wrap:anywhere]',
+                        largeType ? 'text-xl leading-[1.9]' : 'text-base leading-[1.85]')}>
+                      {selectedDocument.text || 'Bu kaynakta okunabilir metin bulunamadı.'}
+                    </article>
                   </div>
                 )}
               </>
@@ -705,7 +655,9 @@ export function NotebookTutorChat({
                     </div>
                   </div>
                 )}
-                {!guided && <><div className={cn(STUDIO_CARD_ACTIVE, 'p-4 sm:p-5')}>
+                {!guided && <details open={briefing.hasUnconfirmed || briefing.warnings.length > 0 || !activeSources.length} className="space-y-3">
+                  <summary className="cursor-pointer py-2 text-sm font-semibold text-primary">Kaynak analizi ve soru önerileri</summary>
+                  <div className={cn(STUDIO_CARD_ACTIVE, 'p-4 sm:p-5')}>
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0 space-y-2">
                       <div className="flex flex-wrap items-center gap-1.5">
@@ -833,90 +785,27 @@ export function NotebookTutorChat({
                     </button>
                   ))}
                 </div>
-                </>}
+                </details>}
               </div>
             ) : (
-              /* Clean Minimalist Empty Welcome Hero */
-              <div className="flex flex-col items-center justify-center py-6 text-center">
-                <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-[#003791] text-white shadow-sm">
-                  <BookOpen className="h-6 w-6" strokeWidth={1.85} />
+              <div className="flex flex-col items-center py-2 text-center sm:py-10">
+                <span className="mb-4 grid size-14 place-items-center rounded-2xl bg-primary/10 text-primary">
+                  <BookOpen className="size-7" strokeWidth={1.8} />
+                </span>
+                <h3 className="text-xl font-bold tracking-tight">Hangi notla çalışalım?</h3>
+                <p className="mt-2 text-sm leading-relaxed text-muted-foreground">Bir dosya ekle veya ders arşivinden bir not seç.</p>
+                <div className="mt-5 flex flex-wrap justify-center gap-2">
+                  <Button type="button" onClick={() => onOpenAddSource('upload')} className="gap-2 rounded-xl">
+                    <FileUp className="size-4"/> Not yükle
+                  </Button>
+                  <Button type="button" variant="outline" onClick={() => onOpenAddSource('notes')} className="gap-2 rounded-xl">
+                    <Layers className="size-4"/> EconNotes’tan seç
+                  </Button>
                 </div>
-                <h3 className="text-base font-bold tracking-tight text-foreground sm:text-lg">
-                  Çalışma Alanın Hazır
-                </h3>
-                <p className="mt-1.5 max-w-md text-xs leading-relaxed text-muted-foreground sm:text-sm">
-                  Ders notlarını yükleyip ayrıntılı özet, deneme sınavı ve çalışma kartları oluştur — ya da soru fotoğrafı yükleyip adım adım çözüm iste.
-                </p>
-
-                <div className="mt-5 grid w-full max-w-xl gap-2.5 sm:grid-cols-3">
-                  <button
-                    type="button"
-                    onClick={() => onOpenAddSource('upload')}
-                    className={cn(
-                      STUDIO_CARD_SUBTLE,
-                      'group flex flex-col items-center p-4 text-center hover:border-primary/45 hover:bg-primary/[0.04]',
-                    )}
-                  >
-                    <span className="mb-2.5 flex h-10 w-10 items-center justify-center rounded-xl border border-primary/20 bg-primary/10 text-primary">
-                      <FileUp className="h-5 w-5" strokeWidth={1.75} />
-                    </span>
-                    <span className="text-xs font-semibold text-foreground">PDF / Slayt Yükle</span>
-                    <span className="mt-0.5 text-[11px] text-muted-foreground">
-                      PDF, PPTX, DOCX, TXT
-                    </span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => onOpenAddSource('notes')}
-                    className={cn(
-                      STUDIO_CARD_SUBTLE,
-                      'group flex flex-col items-center p-4 text-center hover:border-primary/45 hover:bg-primary/[0.04]',
-                    )}
-                  >
-                    <span className="mb-2.5 flex h-10 w-10 items-center justify-center rounded-xl border border-primary/20 bg-primary/10 text-primary">
-                      <Layers className="h-5 w-5" strokeWidth={1.75} />
-                    </span>
-                    <span className="text-xs font-semibold text-foreground">EconNotes Notu Seç</span>
-                    <span className="mt-0.5 text-[11px] text-muted-foreground">
-                      Paylaşılan ders notları
-                    </span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => imageInputRef.current?.click()}
-                    className={cn(
-                      STUDIO_CARD_SUBTLE,
-                      'group flex flex-col items-center p-4 text-center hover:border-primary/45 hover:bg-primary/[0.04]',
-                    )}
-                  >
-                    <span className="mb-2.5 flex h-10 w-10 items-center justify-center rounded-xl border border-primary/20 bg-primary/10 text-primary">
-                      <Camera className="h-5 w-5" strokeWidth={1.75} />
-                    </span>
-                    <span className="text-xs font-semibold text-foreground">Soru Fotoğrafı Çöz</span>
-                    <span className="mt-0.5 text-[11px] text-muted-foreground">
-                      Adım adım çözüm
-                    </span>
-                  </button>
-                </div>
-
-                <div className="mt-5 flex flex-wrap justify-center gap-1.5">
-                  {[
-                    'IS-LM dengesini adım adım ve grafik mantığıyla anlat',
-                    'Vize öncesi 3 günde en verimli nasıl çalışmalıyım?',
-                    'Anayasa hukukunda normlar hiyerarşisini örneklerle açıkla',
-                  ].map((q) => (
-                    <button
-                      key={q}
-                      type="button"
-                      onClick={() => void handleSubmit(q, 'step_by_step')}
-                      className="rounded-xl border border-border/80 bg-background px-3 py-1.5 text-[11px] text-muted-foreground transition-colors hover:border-primary/45 hover:text-primary"
-                    >
-                      {q}
-                    </button>
-                  ))}
-                </div>
+                <button type="button" onClick={() => imageInputRef.current?.click()}
+                  className="mt-2 flex min-h-11 items-center gap-2 text-sm font-medium text-primary">
+                  <Camera className="size-4"/> Soru fotoğrafı yükle
+                </button>
               </div>
             )}
           </div>
@@ -1119,14 +1008,13 @@ export function NotebookTutorChat({
                 </div>
               </div>
             )}
-            <div ref={bottomRef} />
           </div>
         )}
       </div>
 
       {/* Bottom Mode Selector + Multimodal Composer */}
-      <div className="shrink-0 border-t border-border/70 bg-muted/20 p-3">
-        {onStudyRequest && !attachments.length && (
+      <div hidden={centerTab !== 'study'} className="max-h-[60%] shrink-0 overflow-y-auto border-t border-border/70 bg-muted/20 p-3">
+        {onStudyRequest && !attachments.length && (!!activeSources.length || creating) && (
           <div className="mb-2 space-y-2">
             <div className="flex items-center gap-1 text-[11px]">
               <button type="button" aria-pressed={creating}
@@ -1137,7 +1025,7 @@ export function NotebookTutorChat({
               </button>
               <button type="button" aria-pressed={!creating && (!guided || action === 'ask' || !!input)} onClick={() => setAction('ask')}
                 className="min-h-8 rounded-lg px-2 font-medium aria-pressed:bg-muted">Soru sor</button>
-              {!!activeSources.length && <span className="ml-auto truncate text-muted-foreground">{activeSources.length} not seçili</span>}
+              {!!activeSources.length && <span className="ml-auto hidden truncate text-muted-foreground sm:block">{activeSources.length} not seçili</span>}
             </div>
             {creating && (
               <div className="space-y-1.5">
@@ -1163,31 +1051,6 @@ export function NotebookTutorChat({
               </div>
             )}
           </div>
-        )}
-        {/* Learning Mode Pills */}
-        {!guided && !creating && (
-        <div className="mb-2 flex items-center gap-1.5 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-          {TUTOR_MODES.map((m) => {
-            const active = coachMode === m.id;
-            return (
-              <button
-                key={m.id}
-                type="button"
-                title={m.shortDesc}
-                onClick={() => onCoachModeChange(m.id)}
-                className={cn(
-                  'h-7 shrink-0 rounded-lg border px-2.5 text-[11px] font-medium transition-colors',
-                  active
-                    ? 'border-primary/35 bg-primary/10 font-semibold text-primary'
-                    : 'border-border/80 bg-background text-muted-foreground hover:border-primary/35 hover:text-foreground',
-                )}
-              >
-                {m.label}
-              </button>
-            );
-          })}
-        </div>
-
         )}
         {/* Pending Snap & Solve image previews */}
         {attachments.length > 0 && (
@@ -1228,7 +1091,7 @@ export function NotebookTutorChat({
           className="hidden"
           onChange={(e) => void handleAttachImages(e.target.files)}
         />
-        <div className="flex items-end gap-2 rounded-xl border border-border/80 bg-card p-1.5 shadow-sm focus-within:border-primary/50 focus-within:ring-2 focus-within:ring-primary/15">
+        <div className="flex items-end gap-0.5 rounded-xl border border-border/80 bg-card p-1.5 sm:gap-2 shadow-sm focus-within:border-primary/50 focus-within:ring-2 focus-within:ring-primary/15">
           <Button
             type="button"
             variant="ghost"
@@ -1273,17 +1136,10 @@ export function NotebookTutorChat({
                 void handleSubmit();
               }
             }}
-            placeholder={
-              guided && !attachments.length ? 'İsteğini veya sorunu yaz…' : attachments.length > 0
-                ? 'Görselle ilgili notun varsa yaz veya direkt Gönder’e bas...'
-                : creating || (activeSources.length && action === 'auto')
-                ? 'Örn. Ayrıntılı ders notu, kısa özet, 10 test sorusu ve şemalı video hazırla'
-                : totalActiveCount > 0
-                ? `${activeModeMeta.label}: Seçili ${totalActiveCount} kaynak hakkında sor...`
-                : `${activeModeMeta.label}: Ders sorusu sor veya soru fotoğrafı yükle...`
-            }
+            placeholder={attachments.length ? 'Görselle ilgili notunu yaz…'
+              : creating ? 'Nasıl bir çalışma hazırlayalım?' : 'Sorunu yaz…'}
             rows={1}
-            className={cn('max-h-28 min-h-[36px] min-w-0 flex-1 resize-none border-0 bg-transparent px-1 py-2 shadow-none focus-visible:ring-0 sm:text-sm', guided ? 'text-base' : 'text-xs')}
+            className="max-h-28 min-h-[36px] min-w-0 flex-1 resize-none border-0 bg-transparent px-1 py-2 text-base shadow-none focus-visible:ring-0 sm:text-sm"
           />
 
           <Button
@@ -1301,10 +1157,19 @@ export function NotebookTutorChat({
           </Button>
         </div>
 
-        <p className="mt-1.5 text-center text-[10.5px] text-muted-foreground">
+        {!guided && !creating && (
+          <label className="mt-2 flex items-center justify-center gap-2 text-xs text-muted-foreground">
+            Anlatım
+            <select aria-label="Anlatım biçimi" className="h-8 max-w-[68%] rounded-lg border bg-card px-2 font-medium text-foreground"
+              value={coachMode} onChange={event => onCoachModeChange(event.target.value as CoachMode)}>
+              {TUTOR_MODES.map(mode => <option key={mode.id} value={mode.id}>{mode.label}</option>)}
+            </select>
+          </label>
+        )}
+        {(guided || creating) && <p className="mt-1.5 text-center text-[11px] text-muted-foreground">
           {guided ? (creating ? 'Seçili içerikleri değiştirebilirsin.' : 'Yanıtlar seçtiğin notlara dayanır.') :
-            creating ? 'İstediğin konuyu ve soru türünü yaz. Enter ile oluştur.' : activeModeMeta.shortDesc}
-        </p>
+            'İstediğin konuyu ve soru türünü yaz. Enter ile oluştur.'}
+        </p>}
       </div>
     </div>
   );

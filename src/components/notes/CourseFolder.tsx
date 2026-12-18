@@ -1,26 +1,28 @@
 import type { CSSProperties } from 'react';
-import {
-  ArrowUpRight, BookOpen, Calculator, ChartNoAxesCombined, ChartScatter, Coins,
-  FileText, FolderClosed, Globe2, GraduationCap, Landmark, Languages, LineChart,
-  Monitor, Presentation, Scale, ScrollText, Sigma, Users, type LucideIcon,
-} from 'lucide-react';
+import { ArrowUpRight, FileText, Presentation } from 'lucide-react';
 import './courseFolder.css';
 
-const subjects: [RegExp, LucideIcon, number][] = [
-  [/hukuk|anayasa|yargı|ceza|borçlar|mevzuat/, Scale, 256],
-  [/tarih|düşünce|inkılap|uygarlık/, ScrollText, 231],
-  [/ekonometri|regresyon|veri anal/, ChartScatter, 194],
-  [/istatistik|olasılık/, ChartNoAxesCombined, 214],
-  [/matematik|cebir|geometri|analiz/, Sigma, 267],
-  [/muhasebe|hesaplama/, Calculator, 182],
-  [/uluslararası|dış ticaret|küresel|turizm/, Globe2, 202],
-  [/para|banka|finans|maliye|vergi|bütçe/, Coins, 190],
-  [/makro|kamu|siyaset|yönetim/, Landmark, 227],
-  [/mikro|iktisat|ekonomi|büyüme|kalkınma/, LineChart, 218],
-  [/sosyoloji|psikoloji|işletme|iletişim|davranış/, Users, 249],
-  [/bilişim|bilgisayar|yazılım|teknoloji|programlama/, Monitor, 208],
-  [/edebiyat|türk dili/, BookOpen, 239],
-  [/dil|ingilizce|almanca|fransızca/, Languages, 260],
+type Motif = 'bars' | 'curve' | 'pages' | 'blocks' | 'scatter';
+const subjects: [RegExp, string, number, Motif][] = [
+  [/hukuk|anayasa|yargı|ceza|borçlar|mevzuat/, '⚖️', 208, 'pages'],
+  [/düşünce|felsefe/, '💡', 254, 'blocks'],
+  [/osmanlı/, '🏛️', 224, 'pages'],
+  [/tarih|inkılap|uygarlık/, '📜', 249, 'blocks'],
+  [/araştırma|yöntem/, '🔎', 215, 'bars'],
+  [/ekonometri|regresyon|veri anal/, '📊', 234, 'scatter'],
+  [/istatistik|olasılık/, '📊', 226, 'curve'],
+  [/matematik|cebir|geometri|analiz/, '📐', 192, 'curve'],
+  [/muhasebe|hesaplama/, '🧮', 194, 'bars'],
+  [/para|banka|finans|maliye|vergi|bütçe/, '🪙', 195, 'curve'],
+  [/makro/, '🌍', 213, 'bars'],
+  [/mikro/, '📈', 236, 'curve'],
+  [/uluslararası|dış ticaret|küresel|turizm/, '🌐', 203, 'blocks'],
+  [/kamu|siyaset|yönetim/, '🏛️', 227, 'pages'],
+  [/iktisat|ekonomi|büyüme|kalkınma/, '📈', 218, 'curve'],
+  [/sosyoloji|psikoloji|işletme|iletişim|davranış/, '🧠', 249, 'blocks'],
+  [/bilişim|bilgisayar|yazılım|teknoloji|programlama/, '💻', 208, 'blocks'],
+  [/edebiyat|türk dili/, '📖', 239, 'pages'],
+  [/dil|ingilizce|almanca|fransızca/, '💬', 260, 'pages'],
 ];
 
 function appearance(course: string) {
@@ -28,36 +30,84 @@ function appearance(course: string) {
   let hash = 17;
   for (const letter of name) hash = (Math.imul(hash, 31) + letter.charCodeAt(0)) >>> 0;
   hash = Math.imul(hash ^ (hash >>> 16), 0x45d9f3b) >>> 0;
-  const [, Icon, hue] = subjects.find(([rule]) => rule.test(name)) ||
-    [null, GraduationCap, 190 + (hash % 70)] as const;
-  // Vary the cover within the subject's palette without recolouring it after a search.
-  return { Icon, style: { '--cover-hue': hue + hash % 19 - 9, '--cover-shift': 4 + hash % 19 } as CSSProperties };
+  const [, emoji, hue, motif] = subjects.find(([rule]) => rule.test(name)) ||
+    [null, '📚', 194 + (hash % 60), 'pages'] as const;
+  const style = {
+    '--cover-hue': hue + hash % 9 - 4,
+    '--cover-light': (hue < 206 ? 32 : hue >= 224 && hue < 226 ? 25 : 41) + hash % 4 + '%',
+  } as CSSProperties;
+  return { emoji, style, motif };
 }
 
-export function CourseFolder({ course, count, terms, onOpen }: {
-  course: string; count: number; terms: string[]; onOpen: () => void;
-}) {
-  const { Icon, style } = appearance(course);
-  const semesters = [...new Set(terms.filter(Boolean))];
+function CourseIllustration({ motif }: { motif: Motif }) {
   return (
-    <button type="button" className="course-cover" style={style} onClick={onOpen}>
-      <span className="course-art" aria-hidden="true">
-        <svg viewBox="0 0 240 146" fill="none" preserveAspectRatio="xMaxYMin slice">
-          <g transform="rotate(-37 193 30)" stroke="currentColor">
-            {[0, 1, 2, 3, 4].map(i => <ellipse key={i} cx="193" cy="30" rx={53 + i * 24} ry={28 + i * 14} />)}
-          </g>
-        </svg>
-        <span className="course-symbol"><Icon strokeWidth={1.75}/></span>
-        <ArrowUpRight className="course-arrow" strokeWidth={1.8}/>
+    <svg viewBox="0 0 160 80" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">
+      {motif === 'pages' ? (
+        <>
+          <rect x="6" y="16" width="112" height="58" rx="12" opacity=".32" />
+          <rect x="36" y="6" width="116" height="62" rx="12" fill="#fff" fillOpacity=".07" opacity=".56" />
+          <path d="M52 23h60m-60 10h83m-83 10h74" opacity=".52" />
+          <rect x="51" y="52" width="39" height="6" rx="3" stroke="none" fill="currentColor" opacity=".55" />
+        </>
+      ) : motif === 'blocks' ? (
+        <g fill="currentColor" fillOpacity=".09" strokeOpacity=".45">
+          <rect x="6" y="8" width="63" height="34" rx="9" />
+          <rect x="77" y="8" width="77" height="34" rx="9" fillOpacity=".21" />
+          <rect x="6" y="50" width="98" height="23" rx="9" />
+          <rect x="112" y="50" width="42" height="23" rx="9" fillOpacity=".17" />
+          <path d="M18 20h35m-35 9h23" strokeOpacity=".75" />
+        </g>
+      ) : (
+        <>
+          <rect x="4" y="5" width="152" height="70" rx="12" strokeOpacity=".29" fill="currentColor" fillOpacity=".055" />
+          {motif === 'bars' ? (
+            <>
+              <path d="M20 20h42" opacity=".35" />
+              {[14, 22, 29, 36, 44, 51].map((h, i) =>
+                <rect key={h} x={20 + i * 21} y={64 - h} width="13" height={h} rx="3" fill="currentColor" opacity={.2 + i * .126} stroke="none" />)}
+            </>
+          ) : motif === 'scatter' ? (
+            <>
+              <path d="M19 62L141 18" strokeDasharray="4 4" opacity=".8"/>
+              {[[23,49],[35,62],[51,42],[60,54],[71,36],[88,45],[94,24],[109,33],[127,19],[138,28]].map(([x,y]) =>
+                <circle key={x} cx={x} cy={y} r="3.3" stroke="none" fill="currentColor" opacity=".74" />)}
+            </>
+          ) : (
+            <>
+              <path d="M18 60h122M18 40h122M18 20h122" opacity=".19" strokeDasharray="2 4"/>
+              <path d="M18 60C43 55 51 35 76 38S112 23 140 18" strokeWidth="2.3" />
+              <g fill="white"><circle cx="76" cy="38" r="3"/><circle cx="140" cy="18" r="3.5"/></g>
+            </>
+          )}
+        </>
+      )}
+    </svg>
+  );
+}
+
+export function CourseFolder({ course, count, terms, grades = [], ordinal = 1, onOpen }: {
+  course: string; count: number; terms: string[]; grades?: (number | null)[]; ordinal?: number; onOpen: () => void;
+}) {
+  const { emoji, motif, style } = appearance(course);
+  const semesters = [...new Set(terms.filter(Boolean))];
+  const years = [...new Set(grades.filter(Boolean))].sort();
+  const details = [
+    years.length > 0 && years.join(', ') + '. Sınıf',
+    semesters.length > 1 ? semesters.length + ' dönem' : semesters[0],
+  ].filter(Boolean).join(' · ');
+  return (
+    <button type="button" className="course-cover" style={style} onClick={onOpen}
+      aria-label={[course, count + ' not', details, 'Aç'].filter(Boolean).join(' ')}>
+      <span className="course-head" aria-hidden="true">
+        <span className="course-symbol">{emoji}</span>
+        <span className="course-index">{String(ordinal).padStart(2, '0')}</span>
       </span>
+      <span className="course-art" aria-hidden="true"><CourseIllustration motif={motif}/></span>
       <span className="course-name">{course}</span>
+      {details && <span className="course-details">{details}</span>}
       <span className="course-meta">
-        <span className="inline-flex shrink-0 items-center gap-1.5 font-semibold">
-          <FolderClosed className="size-4" aria-hidden="true"/>{count} not
-        </span>
-        {semesters.length > 0 && <span className="min-w-0 text-right" title={semesters.join(' · ')}>
-          {semesters.length > 1 ? semesters.length + ' dönem' : semesters[0]}
-        </span>}
+        <span className="inline-flex items-center gap-1.5"><FileText aria-hidden="true"/>{count} ders notu</span>
+        <span className="inline-flex items-center gap-1">Aç <ArrowUpRight className="course-arrow" aria-hidden="true"/></span>
       </span>
     </button>
   );

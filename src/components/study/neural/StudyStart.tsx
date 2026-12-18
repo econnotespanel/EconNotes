@@ -162,13 +162,6 @@ export function StudyStart({ entry, onEntryChange, sources, openSource, children
           {sources.map(src => src.unreadablePages?.length ? <p key={src.id} role="status" className="rounded-xl bg-amber-500/10 p-3 text-xs text-amber-800 dark:text-amber-200">
             {src.name} · Eksik veya az metin içeren sayfalar {src.unreadablePages.join(', ')}. Bu sayfaları ayrıca yükleyebilirsin.
           </p> : null)}
-          <details className="text-xs text-muted-foreground">
-            <summary className="cursor-pointer">Okunan metni kontrol et</summary>
-            <div className="mt-2 max-h-44 space-y-3 overflow-auto rounded-xl border p-3">
-              {sources.map(src => <div key={src.id}><strong>{src.name}</strong>
-                <p className="whitespace-pre-wrap break-words">{src.text.slice(0, 2000)}{src.text.length > 2000 && '…'}</p></div>)}
-            </div>
-          </details>
           <div className="h-[clamp(410px,calc(100dvh-255px),800px)]">{children}</div>
         </>
       )}

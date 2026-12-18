@@ -95,7 +95,7 @@ export function NeuralCommandShell({
       {/* Compact Unified EconNotes Çalışma Stüdyosu 2.0 Header */}
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-[18px] border border-slate-200/85 dark:border-slate-800/90 bg-card px-3 py-2 shadow-[var(--panel-shadow)]">
         <div className="flex items-center gap-2.5 min-w-0">
-          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-[#0b2a6e] to-[#1d63ed] text-white shadow-sm">
+          <div className="hidden h-8 w-8 shrink-0 items-center min-[365px]:flex justify-center rounded-xl bg-gradient-to-br from-[#0b2a6e] to-[#1d63ed] text-white shadow-sm">
             <GraduationCap className="h-4 w-4" strokeWidth={2} />
           </div>
           <div className="min-w-0">
@@ -109,9 +109,6 @@ export function NeuralCommandShell({
                 </span>
               )}
             </div>
-            <p className="hidden text-[11px] text-muted-foreground 2xl:block">
-              Ders kaynaklarını analiz et, ayrıntılı özet, deneme sınavı ve çalışma kartları oluştur.
-            </p>
           </div>
         </div>
 
@@ -126,21 +123,24 @@ export function NeuralCommandShell({
               <button
                 key={item.id}
                 type="button"
+                aria-label={item.label}
+                aria-current={active ? 'page' : undefined}
+                title={item.label}
                 onClick={() => onTabChange(item.id)}
                 className={cn(
-                  'group relative flex h-8 shrink-0 items-center gap-1.5 rounded-full px-3 text-xs transition-all',
+                  'group relative flex h-9 flex-1 items-center justify-center gap-1.5 rounded-full px-1 text-xs transition-colors sm:flex-none sm:px-3',
                   active
                     ? 'bg-gradient-to-r from-[#1b5ce5] to-[#3b82f6] font-semibold text-white shadow-sm'
                     : 'font-medium text-slate-600 dark:text-slate-300 hover:text-foreground',
                 )}
               >
-                <Icon className="h-3.5 w-3.5 shrink-0" strokeWidth={active ? 2.1 : 1.85} />
-                <span className="hidden sm:inline">{item.label}</span>
-                <span className="sm:hidden">{item.shortLabel}</span>
+                <Icon className="hidden h-3.5 w-3.5 shrink-0 sm:block" strokeWidth={active ? 2.1 : 1.85} />
+                <span className="hidden 2xl:inline">{item.label}</span>
+                <span className="2xl:hidden">{item.shortLabel}</span>
                 {item.badge !== undefined && (
                   <span
                     className={cn(
-                      'inline-flex h-4 min-w-[18px] items-center justify-center rounded-full px-1.5 text-[10px] font-bold',
+                      'hidden sm:inline-flex h-4 min-w-[18px] items-center justify-center rounded-full px-1.5 text-[10px] font-bold',
                       active ? 'bg-white/20 text-white' : 'bg-primary/15 text-primary',
                     )}
                   >
@@ -152,7 +152,7 @@ export function NeuralCommandShell({
           })}
         </nav>
 
-        <div className="order-2 flex items-center gap-1 xl:order-3">
+        <div className="order-2 flex items-center sm:gap-1 xl:order-3 max-[364px]:[&>button]:px-2">
           {onToggleFocusMode && (
             <Button
               type="button"
@@ -193,7 +193,7 @@ export function NeuralCommandShell({
               ) : (
                 <Expand className="h-3.5 w-3.5" />
               )}
-              <span className="hidden lg:inline">
+              <span className="hidden 2xl:inline">
                 {isBrowserFullscreen ? 'Küçült' : 'Tam Ekran'}
               </span>
             </Button>
@@ -203,7 +203,7 @@ export function NeuralCommandShell({
             variant="ghost"
             size="sm"
             onClick={() => onTabChange(normalizedTab === 'engine' ? 'workspace' : 'engine')}
-            title="AI Motor Tercihleri"
+            aria-label="Tercihler" title="AI Motor Tercihleri"
             className={cn(
               STUDIO_BTN_GHOST,
               'h-8 gap-1 px-2.5',
@@ -211,7 +211,7 @@ export function NeuralCommandShell({
             )}
           >
             <Settings2 className="h-3.5 w-3.5" strokeWidth={1.75} />
-            <span className="hidden lg:inline">Tercihler</span>
+            <span className="hidden 2xl:inline">Tercihler</span>
           </Button>
           <Button
             type="button"
@@ -222,7 +222,7 @@ export function NeuralCommandShell({
             title="Sorun veya öneri bildir"
           >
             <Flag className="h-3.5 w-3.5" strokeWidth={1.75} />
-            <span className="hidden 2xl:inline">Bildir</span>
+            <span className="sr-only">Bildir</span>
           </Button>
         </div>
       </div>

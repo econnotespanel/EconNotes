@@ -101,6 +101,28 @@ describe('Ders notuyla çalışma isteği', () => {
     expect(new Set(qs.map(q => q.prompt)).size).toBe(25);
   });
 
+  it('reads past the old preview limit, restores the scroll position and retains the draft', () => {
+    const longNote = { ...note, text: text.repeat(110) + 'Belgenin son cümlesi.' };
+    render(<NotebookTutorChat guided notebookTitle="Makro" notebookEmoji="" activeSources={[longNote]}
+      activeMaterials={[]} canonicalAnalysis={analysis} messages={[]} coachMode="tutor"
+      onCoachModeChange={vi.fn()} busy={false} streamingText="" onSendMessage={vi.fn()} onPinMessage={vi.fn()}
+      onClearChat={vi.fn()} onOpenAddSource={vi.fn()} onStudyRequest={vi.fn()}/>);
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Gelir nedir?' } });
+    const read = screen.getByRole('button', { name: 'Notu oku' });
+    fireEvent.click(read);
+    const article = screen.getByRole('article', { name: 'Not metni' });
+    expect(article.textContent).toBe(longNote.text);
+    expect(screen.queryByRole('textbox')).toBeNull();
+    const scroll = article.closest('.overflow-y-auto')!;
+    fireEvent.scroll(scroll, { target: { scrollTop: 1370 } });
+    fireEvent.click(screen.getByRole('button', { name: 'Yazıyı büyüt' }));
+    expect(article).toHaveClass('text-xl');
+    fireEvent.click(screen.getByRole('button', { name: 'Sohbet' }));
+    expect(screen.getByRole('textbox')).toHaveValue('Gelir nedir?');
+    fireEvent.click(read);
+    expect(scroll.scrollTop).toBe(1370);
+  });
+
   it('prevents generation without notes, supports chip overrides and retains chat mode', () => {
     const create = vi.fn(), send = vi.fn(), upload = vi.fn();
     const view = (sources: ExtractedSourceItem[]) => <NotebookTutorChat notebookTitle="Makro" notebookEmoji=""

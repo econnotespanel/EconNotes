@@ -7,7 +7,7 @@ import {
   ChevronDown,
   FolderOpen,
   Layers,
-  MessageSquareText,
+  ArrowLeft,
   PanelLeftClose,
   PanelLeftOpen,
   PanelRightClose,
@@ -17,7 +17,6 @@ import {
   Sparkles,
   Trash2,
 } from 'lucide-react';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -72,7 +71,7 @@ import {
 } from './studioDesign';
 
 const EMOJI_CHOICES = ['📘', '🧠', '🎯', '📐', '⚖️', '🧬', '💻', '📊', '📚', '✨'];
-const PANEL_LAYOUT_STORAGE_KEY = 'econnotes_studio_panel_layout_v2';
+const PANEL_LAYOUT_STORAGE_KEY = 'econnotes_studio_panel_layout_v3';
 const DEFAULT_LEFT_WIDTH = 252;
 const DEFAULT_RIGHT_WIDTH = 284;
 const MIN_LEFT_WIDTH = 220;
@@ -92,8 +91,8 @@ function loadPanelLayout(): StudioPanelLayoutState {
     return {
       leftWidth: DEFAULT_LEFT_WIDTH,
       rightWidth: DEFAULT_RIGHT_WIDTH,
-      leftCollapsed: false,
-      rightCollapsed: false,
+      leftCollapsed: true,
+      rightCollapsed: true,
     };
   }
   try {
@@ -109,15 +108,15 @@ function loadPanelLayout(): StudioPanelLayoutState {
         MAX_RIGHT_WIDTH,
         Math.max(MIN_RIGHT_WIDTH, Number(parsed.rightWidth) || DEFAULT_RIGHT_WIDTH),
       ),
-      leftCollapsed: Boolean(parsed.leftCollapsed),
-      rightCollapsed: Boolean(parsed.rightCollapsed),
+      leftCollapsed: parsed.leftCollapsed !== false,
+      rightCollapsed: parsed.rightCollapsed !== false,
     };
   } catch {
     return {
       leftWidth: DEFAULT_LEFT_WIDTH,
       rightWidth: DEFAULT_RIGHT_WIDTH,
-      leftCollapsed: false,
-      rightCollapsed: false,
+      leftCollapsed: true,
+      rightCollapsed: true,
     };
   }
 }
@@ -239,7 +238,6 @@ export function NotebookStudioWorkspace({
   onDeletePinnedNote,
   onPromotePinnedToSource,
 }: NotebookStudioWorkspaceProps) {
-  const [mobilePanel, setMobilePanel] = useState<'sources' | 'chat' | 'studio'>('chat');
   const [mobileDrawer, setMobileDrawer] = useState<'sources' | 'studio' | null>(null);
   const [panelLayout, setPanelLayout] = useState<StudioPanelLayoutState>(() => loadPanelLayout());
   const [draggingSide, setDraggingSide] = useState<'left' | 'right' | null>(null);
@@ -401,12 +399,6 @@ export function NotebookStudioWorkspace({
     });
   }, [notebookMaterials, activeMaterials]);
 
-  const lastSourceCount = useRef(activeSources.length);
-  useEffect(() => {
-    if (activeSources.length > lastSourceCount.current) setMobilePanel('chat');
-    lastSourceCount.current = activeSources.length;
-  }, [activeSources.length]);
-
   const activeSourceCount = activeSources.length + activeMaterials.length;
 
   const openAddSource = (tab: 'upload' | 'notes' | 'paste' | 'live') => {
@@ -461,13 +453,14 @@ export function NotebookStudioWorkspace({
       onToggleSource={onToggleSource}
       onToggleAllSources={onToggleAllSources}
       onToggleMaterialSource={onToggleMaterialSource}
-      onEditSourceCourse={(src) => setEditingCourseSource(src)}
+      onEditSourceCourse={(src) => { setMobileDrawer(null); setEditingCourseSource(src); }}
       onExtractRemoteNoteFile={onExtractRemoteNoteFile}
       onSavedLiveMaterial={onSavedLiveMaterial}
     />
   );
   const chatView = (
     <NotebookTutorChat
+      key={activeNotebook.id}
       guided={guided}
       notebookTitle={activeNotebook.title}
       notebookEmoji={activeNotebook.emoji}
@@ -505,10 +498,14 @@ export function NotebookStudioWorkspace({
           {addSourceOpen && sourcesView}
         </>
       ) : <>
-        {onEntryChange && <button type="button" className="text-xs font-semibold text-primary" onClick={() => onEntryChange('choose')}>← Not seçimine dön</button>}
-      {/* Unified Notebook Header Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-[20px] border border-slate-200/85 dark:border-slate-800/90 bg-card px-3.5 py-2.5 shadow-[var(--panel-shadow)]">
-        <div className="flex min-w-0 items-center gap-2">
+      <div className="flex min-w-0 flex-wrap items-center justify-between gap-2 px-0.5">
+        <div className="flex min-w-0 items-center gap-1">
+          {onEntryChange && (
+            <button type="button" className={STUDIO_BTN_ICON} title="Not seçimine dön"
+              aria-label="Not seçimine dön" onClick={() => onEntryChange('choose')}>
+              <ArrowLeft className="size-4" />
+            </button>
+          )}
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button
@@ -517,7 +514,7 @@ export function NotebookStudioWorkspace({
                 size="sm"
                 className={cn(
                   STUDIO_BTN_SECONDARY,
-                  'max-w-[175px] gap-2 rounded-full font-semibold sm:max-w-[320px]',
+                  'min-w-0 max-w-[175px] gap-2 rounded-full font-semibold sm:max-w-[260px]',
                 )}
               >
                 <span className="text-sm leading-none">{activeNotebook.emoji}</span>
@@ -618,15 +615,16 @@ export function NotebookStudioWorkspace({
               size="sm"
               data-testid="studio-toggle-left-panel"
               onClick={toggleLeftPanel}
+              aria-expanded={!panelLayout.leftCollapsed}
               title={panelLayout.leftCollapsed ? 'Kaynaklar panelini aç' : 'Kaynaklar panelini daralt'}
-              className="h-8 gap-1.5 rounded-xl px-2.5 text-xs font-medium text-muted-foreground hover:bg-muted/70 hover:text-foreground"
+              className="h-9 gap-1.5 rounded-xl px-3 text-xs font-semibold hover:bg-muted aria-expanded:bg-primary/10 aria-expanded:text-primary"
             >
               {panelLayout.leftCollapsed ? (
                 <PanelLeftOpen className="h-3.5 w-3.5 text-primary" />
               ) : (
                 <PanelLeftClose className="h-3.5 w-3.5" />
               )}
-              <span className="hidden 2xl:inline">Kaynaklar</span>
+              <span>Kaynaklar</span>
             </Button>
             <Button
               type="button"
@@ -634,15 +632,16 @@ export function NotebookStudioWorkspace({
               size="sm"
               data-testid="studio-toggle-right-panel"
               onClick={toggleRightPanel}
+              aria-expanded={!panelLayout.rightCollapsed}
               title={panelLayout.rightCollapsed ? 'YZ Araçları panelini aç' : 'YZ Araçları panelini daralt'}
-              className="h-8 gap-1.5 rounded-xl px-2.5 text-xs font-medium text-muted-foreground hover:bg-muted/70 hover:text-foreground"
+              className="h-9 gap-1.5 rounded-xl px-3 text-xs font-semibold hover:bg-muted aria-expanded:bg-primary/10 aria-expanded:text-primary"
             >
               {panelLayout.rightCollapsed ? (
                 <PanelRightOpen className="h-3.5 w-3.5 text-primary" />
               ) : (
                 <PanelRightClose className="h-3.5 w-3.5" />
               )}
-              <span className="hidden 2xl:inline">YZ Araçları</span>
+              <span>Araçlar</span>
             </Button>
           </div>
 
@@ -654,11 +653,11 @@ export function NotebookStudioWorkspace({
               size="sm"
               data-testid="studio-mobile-sources-drawer-btn"
               onClick={() => setMobileDrawer('sources')}
-              className={cn(STUDIO_BTN_SECONDARY, 'h-8 gap-1 px-2.5 text-[11px]')}
+              className={cn(STUDIO_BTN_SECONDARY, 'h-10 gap-1 px-2 text-xs')}
               title="Kaynaklar çekmecesini aç"
             >
               <FolderOpen className="h-3.5 w-3.5 text-primary" />
-              <span className="hidden sm:inline">Kaynaklar</span>
+              <span>Kaynaklar</span>
               {activeNotebook.sources.length > 0 && (
                 <span className="rounded-full bg-primary/10 px-1.5 text-[10px] font-bold text-primary">
                   {activeNotebook.sources.length}
@@ -671,11 +670,11 @@ export function NotebookStudioWorkspace({
               size="sm"
               data-testid="studio-mobile-tools-drawer-btn"
               onClick={() => setMobileDrawer('studio')}
-              className={cn(STUDIO_BTN_SECONDARY, 'h-8 gap-1 px-2.5 text-[11px]')}
+              className={cn(STUDIO_BTN_SECONDARY, 'h-10 gap-1 px-2 text-xs')}
               title="Yapay Zekâ Araçları çekmecesini aç"
             >
               <Sparkles className="h-3.5 w-3.5 text-primary" />
-              <span className="hidden sm:inline">Araçlar</span>
+              <span>Araçlar</span>
             </Button>
           </div>
 
@@ -684,7 +683,7 @@ export function NotebookStudioWorkspace({
             variant="outline"
             size="sm"
             onClick={() => setNewNbOpen(true)}
-            className={cn(STUDIO_BTN_SECONDARY, 'h-8 gap-1.5')}
+            className={cn(STUDIO_BTN_SECONDARY, 'h-10 gap-1 px-2')}
           >
             <Plus className="h-3.5 w-3.5 text-primary" />
             <span className="hidden sm:inline">Yeni Defter</span>
@@ -693,93 +692,30 @@ export function NotebookStudioWorkspace({
         </div>
       </div>
 
-      {/* Mobile / Tablet / Compact Laptop (< 1280px) Oval 3-Panel Segmented Switcher */}
-      <div className="grid grid-cols-3 gap-1 rounded-full border border-slate-200/85 dark:border-slate-800 bg-slate-100/80 dark:bg-slate-900/70 p-1 xl:hidden">
-        {(
-          [
-            ['sources', 'Kaynaklar', FolderOpen, activeNotebook.sources.length],
-            ['chat', 'Çalışma Alanı', MessageSquareText, activeNotebook.messages.length],
-            ['studio', 'YZ Araçları', Sparkles, notebookMaterials.length + activeNotebook.pinnedNotes.length],
-          ] as const
-        ).map(([id, label, Icon, count]) => (
-          <button
-            key={id}
-            type="button"
-            onClick={() => setMobilePanel(id)}
-            className={cn(
-              'flex h-9 min-w-0 items-center justify-center gap-1.5 rounded-full px-2 text-xs font-semibold transition-all',
-              mobilePanel === id
-                ? 'bg-gradient-to-r from-[#174ec4] to-[#2e78f6] text-white shadow-sm'
-                : 'text-slate-600 dark:text-slate-300 hover:text-foreground',
-            )}
-          >
-            <Icon className="h-3.5 w-3.5 shrink-0" />
-            <span className="truncate">{label}</span>
-            {count > 0 && (
-              <span
-                className={cn(
-                  'shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-bold leading-none',
-                  mobilePanel === id ? 'bg-white/20 text-white' : 'bg-primary/10 text-primary',
-                )}
-              >
-                {count}
-              </span>
-            )}
-          </button>
-        ))}
-      </div>
+      {(isGenerating || (activeSummaryJob && ['processing', 'queued'].includes(activeSummaryJob.status))) && (
+        <button type="button" className="mx-auto block text-xs font-semibold text-primary" onClick={onOpenSummaryProgress}>
+          {isGenerating ? generationLabel + ' · %' + generationPct : 'Çalışmanın ilerlemesini göster'}
+        </button>
+      )}
 
-      {/* Resizable & Collapsible 3-Panel Full-Width Desktop Stage (>= 1280px) */}
       <div
         data-testid="studio-workspace-stage"
         className={cn(
-          'flex w-full min-w-0 flex-col gap-3 xl:flex-row xl:items-stretch xl:gap-0',
-          focusMode
-            ? 'xl:h-[calc(100dvh-8.2rem)] xl:min-h-[520px]'
-            : 'xl:h-[calc(100dvh-11.2rem)] xl:min-h-[540px]',
+          'mx-auto flex h-[calc(100dvh-16rem)] min-h-[420px] w-full min-w-0 items-stretch',
+          panelLayout.leftCollapsed && panelLayout.rightCollapsed && 'max-w-5xl',
+          focusMode ? 'xl:h-[calc(100dvh-8.5rem)]' : 'xl:h-[calc(100dvh-12rem)]',
         )}
       >
-        {/* LEFT PANEL: Kaynaklar (or collapsed rail on desktop) */}
-        {panelLayout.leftCollapsed ? (
-          <div
-            data-testid="studio-left-rail"
-            className="hidden h-full w-11 shrink-0 flex-col items-center justify-between rounded-[20px] border border-slate-200/85 bg-card py-3 shadow-[var(--panel-shadow)] dark:border-slate-800/90 xl:mr-2 xl:flex"
-          >
-            <button
-              type="button"
-              onClick={toggleLeftPanel}
-              title="Kaynaklar panelini genişlet"
-              className="flex h-8 w-8 items-center justify-center rounded-xl text-primary transition-colors hover:bg-primary/10"
-            >
-              <PanelLeftOpen className="h-4 w-4" />
-            </button>
-            <div className="flex flex-col items-center gap-2">
-              <FolderOpen className="h-4 w-4 text-muted-foreground" />
-              <span className="rounded-full bg-primary/10 px-1.5 py-0.5 text-[10px] font-bold text-primary">
-                {activeNotebook.sources.length}
-              </span>
-            </div>
-            <button
-              type="button"
-              onClick={() => openAddSource('upload')}
-              title="Kaynak ekle"
-              className="flex h-8 w-8 items-center justify-center rounded-xl border border-slate-200 text-muted-foreground transition-colors hover:border-primary/40 hover:text-primary dark:border-slate-800"
-            >
-              <Plus className="h-4 w-4" />
-            </button>
-          </div>
-        ) : null}
-
+        {/* Keep a single source dialog mounted even when its desktop panel is folded. */}
         <div
           data-testid="studio-left-panel"
           style={{ ['--studio-left-w' as string]: `${panelLayout.leftWidth}px` }}
           className={cn(
-            'min-w-0 overflow-hidden xl:h-full xl:w-[var(--studio-left-w)] xl:shrink-0',
-            mobilePanel !== 'sources' && 'hidden xl:block',
-            panelLayout.leftCollapsed && 'xl:hidden',
+            'min-w-0 overflow-hidden xl:h-full xl:w-[var(--studio-left-w)] xl:max-w-[29%] xl:shrink-0',
+            'hidden', !panelLayout.leftCollapsed && 'xl:block',
           )}
         >
-          {sourcesView}
+          {mobileDrawer !== 'sources' && (!panelLayout.leftCollapsed || addSourceOpen) && sourcesView}
         </div>
 
         {/* Left Drag Resize Splitter */}
@@ -830,10 +766,7 @@ export function NotebookStudioWorkspace({
         {/* CENTER PANEL: Çalışma Alanı (Always widest flex-1 main workspace) */}
         <div
           data-testid="studio-center-panel"
-          className={cn(
-            'min-w-0 flex-1 overflow-hidden xl:h-full',
-            mobilePanel !== 'chat' && 'hidden xl:block',
-          )}
+          className="h-full min-w-0 flex-1 overflow-hidden"
         >
           {chatView}
         </div>
@@ -883,16 +816,10 @@ export function NotebookStudioWorkspace({
           </div>
         )}
 
-        {/* RIGHT PANEL: Yapay Zekâ Araçları (or collapsed rail on desktop) */}
-        <div
-          data-testid="studio-right-panel"
-          style={{ ['--studio-right-w' as string]: `${panelLayout.rightWidth}px` }}
-          className={cn(
-            'min-w-0 overflow-hidden xl:h-full xl:w-[var(--studio-right-w)] xl:shrink-0',
-            mobilePanel !== 'studio' && 'hidden xl:block',
-            panelLayout.rightCollapsed && 'xl:hidden',
-          )}
-        >
+        {!panelLayout.rightCollapsed && (
+          <div data-testid="studio-right-panel"
+            style={{ ['--studio-right-w' as string]: `${panelLayout.rightWidth}px` }}
+            className="hidden h-full min-w-0 shrink-0 overflow-hidden xl:block xl:w-[var(--studio-right-w)] xl:max-w-[30%]">
           <NotebookToolsPanel
             activeSourceCount={activeSourceCount}
             canonicalAnalysis={canonicalAnalysis}
@@ -919,37 +846,8 @@ export function NotebookStudioWorkspace({
             onDeletePinnedNote={onDeletePinnedNote}
             onPromotePinnedToSource={onPromotePinnedToSource}
           />
-        </div>
-
-        {panelLayout.rightCollapsed ? (
-          <div
-            data-testid="studio-right-rail"
-            className="hidden h-full w-11 shrink-0 flex-col items-center justify-between rounded-[20px] border border-slate-200/85 bg-card py-3 shadow-[var(--panel-shadow)] dark:border-slate-800/90 xl:ml-2 xl:flex"
-          >
-            <button
-              type="button"
-              onClick={toggleRightPanel}
-              title="YZ Araçları panelini genişlet"
-              className="flex h-8 w-8 items-center justify-center rounded-xl text-primary transition-colors hover:bg-primary/10"
-            >
-              <PanelRightOpen className="h-4 w-4" />
-            </button>
-            <div className="flex flex-col items-center gap-2">
-              <Sparkles className="h-4 w-4 text-primary" />
-              <span className="rounded-full bg-primary/10 px-1.5 py-0.5 text-[10px] font-bold text-primary">
-                {notebookMaterials.length}
-              </span>
-            </div>
-            <button
-              type="button"
-              onClick={() => onGenerateType('summary')}
-              title="Hızlı Özet Başlat"
-              className="flex h-8 w-8 items-center justify-center rounded-xl border border-slate-200 text-muted-foreground transition-colors hover:border-primary/40 hover:text-primary dark:border-slate-800"
-            >
-              <BookOpen className="h-4 w-4" />
-            </button>
           </div>
-        ) : null}
+        )}
       </div>
 
       {/* Tablet / Mobile Quick Slide-Over Drawers (< 1280px) */}
@@ -959,36 +857,14 @@ export function NotebookStudioWorkspace({
       >
         <SheetContent
           side="left"
-          className="flex h-[100dvh] w-[min(92vw,380px)] max-w-none flex-col p-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))]"
+          className="flex h-[100dvh] data-[state=open]:duration-200 motion-reduce:animate-none [&>button]:grid [&>button]:size-10 [&>button]:place-items-center [&>button]:top-[calc(.25rem+env(safe-area-inset-top))] w-[min(92vw,380px)] max-w-none flex-col p-3 pt-[calc(.75rem+env(safe-area-inset-top))] pb-[calc(0.75rem+env(safe-area-inset-bottom))]"
         >
           <SheetHeader className="sr-only">
             <SheetTitle>Kaynaklar</SheetTitle>
             <SheetDescription>Yüklenen ders notları ve kaynak seçimi</SheetDescription>
           </SheetHeader>
-          <div className="min-h-0 flex-1 pt-4">
-            <NotebookSourcesPanel
-              userId={userId}
-              sources={activeNotebook.sources}
-              checkedSourceIds={activeNotebook.checkedSourceIds}
-              checkedMaterialIds={activeNotebook.checkedMaterialIds}
-              ownNotes={ownNotes}
-              platformNotes={platformNotes}
-              materials={allMaterials}
-              addDialogOpen={addSourceOpen}
-              onAddDialogOpenChange={setAddSourceOpen}
-              addDialogInitialTab={addSourceTab}
-              onAddSources={onAddSources}
-              onRemoveSource={onRemoveSource}
-              onToggleSource={onToggleSource}
-              onToggleAllSources={onToggleAllSources}
-              onToggleMaterialSource={onToggleMaterialSource}
-              onEditSourceCourse={(src) => {
-                setMobileDrawer(null);
-                setEditingCourseSource(src);
-              }}
-              onExtractRemoteNoteFile={onExtractRemoteNoteFile}
-              onSavedLiveMaterial={onSavedLiveMaterial}
-            />
+          <div className="min-h-0 flex-1 pt-9">
+            {sourcesView}
           </div>
         </SheetContent>
       </Sheet>
@@ -999,13 +875,13 @@ export function NotebookStudioWorkspace({
       >
         <SheetContent
           side="right"
-          className="flex h-[100dvh] w-[min(92vw,390px)] max-w-none flex-col p-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))]"
+          className="flex h-[100dvh] data-[state=open]:duration-200 motion-reduce:animate-none [&>button]:grid [&>button]:size-10 [&>button]:place-items-center [&>button]:top-[calc(.25rem+env(safe-area-inset-top))] w-[min(92vw,390px)] max-w-none flex-col p-3 pt-[calc(.75rem+env(safe-area-inset-top))] pb-[calc(0.75rem+env(safe-area-inset-bottom))]"
         >
           <SheetHeader className="sr-only">
             <SheetTitle>Yapay Zekâ Araçları</SheetTitle>
             <SheetDescription>Özet, Videolu Ders, Deneme Sınavı ve Çalışma Kartları</SheetDescription>
           </SheetHeader>
-          <div className="min-h-0 flex-1 pt-4">
+          <div className="min-h-0 flex-1 pt-9">
             <NotebookToolsPanel
               activeSourceCount={activeSourceCount}
               canonicalAnalysis={canonicalAnalysis}
@@ -1142,7 +1018,6 @@ export function NotebookStudioWorkspace({
         materials={mindMapMaterials}
         canonicalAnalysis={canonicalAnalysis}
         onAskTutor={(prompt) => {
-          setMobilePanel('chat');
           void onSendMessage({ text: prompt, mode: 'reinforce' });
         }}
       />

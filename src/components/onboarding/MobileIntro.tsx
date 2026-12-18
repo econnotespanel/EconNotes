@@ -1,14 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
-import { BookOpen, ChartNoAxesCombined, ChevronDown, GraduationCap, Play, Volume2, VolumeX } from 'lucide-react';
+import { BookOpen, ChartNoAxesCombined, ChevronDown, GraduationCap, Play, Volume2 } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { useOnboarding } from '@/contexts/OnboardingContext';
-import { useIsMobile } from '@/hooks/use-mobile';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import EconLogo from '@/components/EconLogo';
 import { CUE_SECONDS, INTRO_DURATION, formatIntroTime, introChapters } from './introChapters';
 
-const film = '/econnotes-intro-v1.mp4';
+const film = '/econnotes-intro-v1.mp4?v=2';
 const segment = CUE_SECONDS * 2;
 const acknowledged = new Set<string>();
 
@@ -24,12 +23,11 @@ function remember(key: string) {
 }
 
 export default function MobileIntro({ splash }: { splash: boolean }) {
-  const mobile = useIsMobile();
   const { user, isApproved, isAdmin, loading } = useAuth();
   const { isTourOpen } = useOnboarding();
   const { pathname } = useLocation();
-  if (!mobile || !user || (!isApproved && !isAdmin) || loading || isTourOpen || splash) return null;
-  const storage = 'econnotes_mobile_intro_1_' + user.id;
+  if (!user || (!isApproved && !isAdmin) || loading || isTourOpen || splash) return null;
+  const storage = 'econnotes_intro_2_' + user.id;
   return <IntroGate key={storage + pathname} storage={storage} auto={pathname === '/' || pathname === '/welcome'} />;
 }
 
@@ -59,9 +57,9 @@ function IntroGate({ storage, auto }: { storage: string; auto: boolean }) {
   if (!open) return null;
   return (
     <Dialog open onOpenChange={value => { if (!value) close(); }}>
-      <DialogContent data-mobile-intro="" className="max-w-[440px] grid-cols-[minmax(0,1fr)] gap-0 overflow-x-hidden border-0 p-0 sm:p-0 [&>button]:right-2 [&>button]:top-1.5 [&>button]:size-11">
+      <DialogContent data-mobile-intro="" className="max-w-[460px] sm:max-w-[clamp(330px,80dvh,640px)] grid-cols-[minmax(0,1fr)] gap-0 overflow-x-hidden border-0 p-0 sm:p-0 [&>button]:right-2 [&>button]:top-1.5 [&>button]:size-11">
         <DialogTitle className="sr-only">EconNotes nedir ve nasıl kullanılır?</DialogTitle>
-        <DialogDescription className="sr-only">Not arama, paylaşım, çalışma araçları ve destek için mobil video rehberi.</DialogDescription>
+        <DialogDescription className="sr-only">Not arama, paylaşım, çalışma araçları ve destek için sesli video rehberi.</DialogDescription>
         <IntroPlayer onClose={close} />
       </DialogContent>
     </Dialog>
@@ -74,74 +72,28 @@ function IntroPlayer({ onClose }: { onClose: () => void }) {
   const [ended, setEnded] = useState(false);
   const [failure, setFailure] = useState(false);
   const [chapter, setChapter] = useState(0);
-  const [voice, setVoice] = useState<SpeechSynthesisVoice>();
-  const [narrate, setNarrate] = useState(false);
-  const [speechFailed, setSpeechFailed] = useState(false);
-  const spoken = useRef(-1);
-  const utterance = useRef<SpeechSynthesisUtterance | null>(null);
-
-  function stopVoice() {
-    if (utterance.current) {
-      utterance.current = null;
-      window.speechSynthesis.cancel();
-    }
-    spoken.current = -1;
-  }
-
   useEffect(() => {
-    const synth = window.speechSynthesis;
     const player = video.current;
     const pauseHidden = () => { if (document.hidden) player?.pause(); };
-    const readVoices = () => {
-      const turkish = synth?.getVoices().filter(v => /^tr($|[-_])/i.test(v.lang)) ?? [];
-      setVoice(turkish.find(v => /emel|yelda|filiz|zeynep|seda|ayşe|female|kadın/i.test(v.name)) ?? turkish[0]);
-    };
-    if (synth && 'SpeechSynthesisUtterance' in window) {
-      readVoices();
-      synth.addEventListener?.('voiceschanged', readVoices);
-    }
     document.addEventListener('visibilitychange', pauseHidden);
     return () => {
-      synth?.removeEventListener?.('voiceschanged', readVoices);
       document.removeEventListener('visibilitychange', pauseHidden);
       player?.pause();
-      stopVoice();
     };
   }, []);
-
-  function sync(announce = narrate) {
-    const player = video.current;
-    if (!player) return;
-    const cue = Math.min(introChapters.length * 2 - 1, Math.floor(player.currentTime / CUE_SECONDS));
-    const index = Math.floor(cue / 2);
-    setChapter(index);
-    if (!announce || !voice || player.paused || player.seeking || cue === spoken.current) return;
-    stopVoice();
-    spoken.current = cue;
-    const line = new SpeechSynthesisUtterance(introChapters[index][cue % 2 + 1]);
-    line.lang = 'tr-TR';
-    line.voice = voice;
-    line.rate = Math.min(1.7, Math.max(.9, 1.07 * player.playbackRate));
-    line.onend = () => { if (utterance.current === line) utterance.current = null; };
-    line.onerror = () => {
-      if (utterance.current !== line) return;
-      utterance.current = null;
-      setNarrate(false);
-      setSpeechFailed(true);
-    };
-    utterance.current = line;
-    window.speechSynthesis.speak(line);
-  }
 
   function play() {
     const player = video.current;
     if (!player) return;
-    if (!started || failure) player.src = film;
+    if (!started || failure) {
+      player.src = film;
+      setChapter(0);
+    }
     setStarted(true);
     setFailure(false);
     setEnded(false);
     void player.play().catch(error => {
-      if (error.name !== 'AbortError' && error.name !== 'NotAllowedError') setFailure(true);
+      if (error.name !== 'AbortError') setFailure(true);
     });
   }
 
@@ -160,7 +112,7 @@ function IntroPlayer({ onClose }: { onClose: () => void }) {
             </div>
           ))}
         </div>
-        <p className="text-xs font-semibold uppercase tracking-[.14em] text-blue-100">Mobil rehber · {formatIntroTime(INTRO_DURATION)}</p>
+        <p className="text-xs font-semibold uppercase tracking-[.14em] text-blue-100">Sesli rehber · {formatIntroTime(INTRO_DURATION)}</p>
         <h2 className="mt-2 text-[26px] font-bold leading-[1.15] tracking-tight">EconNotes nedir?<br />Nasıl kullanılır?</h2>
         <p className="mt-3 text-[15px] leading-relaxed text-blue-100">Birlikte bir ders notu bulalım, önizleyelim ve sınava hazırlanalım.</p>
         <button type="button" onClick={play} className="mt-5 flex min-h-12 w-full items-center justify-center gap-2 rounded-2xl bg-white text-sm font-bold text-blue-900">
@@ -168,14 +120,14 @@ function IntroPlayer({ onClose }: { onClose: () => void }) {
         </button>
       </div>}
       {started && <div className="flex h-14 items-center gap-2 px-4 pr-16 text-sm font-semibold">
-        <Play aria-hidden="true" className="size-4 fill-current text-primary"/>Mobil rehber
+        <Volume2 aria-hidden="true" className="size-5 text-primary"/>Sesli rehber
         <span className="font-normal text-muted-foreground">· {formatIntroTime(INTRO_DURATION)}</span>
       </div>}
-      <video ref={video} controls playsInline preload="none" aria-label="EconNotes mobil tanıtım videosu"
-        className={started && !failure ? 'block aspect-[3/4] max-h-[min(60dvh,calc(100dvh-15rem))] w-full bg-slate-950 object-contain' : 'hidden'}
-        onPlay={() => { setEnded(false); sync(); }} onTimeUpdate={() => sync()} onSeeking={stopVoice}
-        onSeeked={() => sync()} onPause={stopVoice} onWaiting={stopVoice}
-        onEnded={() => { stopVoice(); setEnded(true); }} onError={() => { stopVoice(); setFailure(true); }}/>
+      <video ref={video} controls playsInline preload="none" aria-label="EconNotes tanıtım videosu, Türkçe sesli ve altyazılı"
+        className={started && !failure ? 'block aspect-[1/1.16] max-h-[max(12rem,calc(100dvh-13rem))] w-full bg-[#101e4a] object-contain object-top sm:aspect-square sm:object-center' : 'hidden'}
+        onPlay={() => setEnded(false)}
+        onTimeUpdate={event => setChapter(Math.min(introChapters.length - 1, Math.floor(event.currentTarget.currentTime / segment)))}
+        onEnded={() => setEnded(true)} onError={() => { setEnded(false); setFailure(true); }}/>
       {failure && <div className="px-6 pb-2 pt-2">
         <p role="alert" className="text-sm">Video açılamadı. Bağlantını kontrol edebilir veya rehberi okuyabilirsin.</p>
         <button type="button" onClick={play} className="min-h-11 font-semibold text-primary">Yeniden dene</button>
@@ -196,15 +148,9 @@ function IntroPlayer({ onClose }: { onClose: () => void }) {
           </select>
           <ChevronDown aria-hidden="true" className="pointer-events-none absolute right-2 top-3.5 size-4"/>
         </div>}
-        <div className="flex flex-wrap items-center justify-between gap-1">
-          {voice && !failure && !speechFailed && <button type="button" aria-pressed={narrate} className="flex min-h-11 items-center gap-1.5 text-sm font-medium text-primary"
-            onClick={() => { if (narrate) stopVoice(); else sync(true); setNarrate(!narrate); }}>
-            {narrate ? <Volume2 className="size-4"/> : <VolumeX className="size-4"/>}
-            {narrate ? 'Anlatımı kapat' : 'Sesli anlatımı aç'}
-          </button>}
-          <button type="button" onClick={onClose} className={voice && !failure && !speechFailed ? 'ml-auto min-h-11 px-2 text-sm font-semibold' : 'min-h-11 w-full text-center text-sm font-semibold'}>{ended ? 'Tamamla' : started ? 'Kapat ve devam et' : 'Şimdilik geç'}</button>
-        </div>
-        {speechFailed && <p role="status" className="text-xs text-muted-foreground">Sesli anlatım başlatılamadı. Ekrandaki metinle devam edebilirsin.</p>}
+        <button type="button" onClick={onClose} className="min-h-11 w-full text-center text-sm font-semibold">
+          {ended ? 'Tamamla' : started ? 'Kapat ve devam et' : 'Şimdilik geç'}
+        </button>
         {!started && <p className="pb-1 text-center text-xs text-muted-foreground">Tekrar izlemek için Menü’den Tanıtım’ı seç.</p>}
       </div>
     </div>

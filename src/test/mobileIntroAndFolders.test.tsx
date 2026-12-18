@@ -34,9 +34,19 @@ const tick = () => act(() => { vi.advanceTimersByTime(1600); });
 const replay = () => act(() => { window.dispatchEvent(new Event('econnotes:play-intro')); });
 const dialog = () => screen.queryByRole('dialog');
 
-describe('Mobil tanıtım', () => {
-  it('does not launch on desktop, for guests or during the guided tour or splash', () => {
-    for (const state of [{ mobile: false }, { tour: true }, { approved: false }, { id: '' }]) {
+describe('Sesli tanıtım', () => {
+  it('offers the narrated film on desktop even after the old mobile guide was seen', () => {
+    session.mobile = false;
+    localStorage.setItem('econnotes_mobile_intro_1_' + session.id, '1');
+    mount();
+    tick();
+    fireEvent.click(screen.getByText('Tanıtımı izle'));
+    expect(document.querySelector('video')?.muted).toBe(false);
+    expect(HTMLMediaElement.prototype.play).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not launch for guests or during the guided tour or splash', () => {
+    for (const state of [{ tour: true }, { approved: false }, { id: '' }]) {
       const previous = { ...session };
       Object.assign(session, state);
       const instance = mount();
@@ -85,7 +95,7 @@ describe('Mobil tanıtım', () => {
     fireEvent.click(screen.getByText('Tanıtımı izle'));
     const movie = document.querySelector('video')!;
     expect(movie).toHaveAttribute('playsinline');
-    expect(movie).toHaveAttribute('src', '/econnotes-intro-v1.mp4');
+    expect(movie).toHaveAttribute('src', '/econnotes-intro-v1.mp4?v=2');
     expect(HTMLMediaElement.prototype.play).toHaveBeenCalled();
     expect(introChapters.length).toBe(14);
     expect(formatIntroTime(INTRO_DURATION)).toBe('2:20');
@@ -132,6 +142,13 @@ describe('Ders klasörleri ve notlar', () => {
     expect(filtered.style.getPropertyValue('--cover-hue')).toBe(hue);
     fireEvent.click(filtered);
     expect(open).toHaveBeenCalledTimes(1);
+  });
+
+  it('matches a subject, displays its ordinal and does not invent a single grade or term', () => {
+    render(<CourseFolder course="İktisat Tarihi" count={3} ordinal={4} grades={[2, 3, 2]} terms={['Güz','Bahar']} onOpen={vi.fn()}/>);
+    for (const label of ['04', '📜', '2, 3. Sınıf · 2 dönem', '3 ders notu', 'Aç']) {
+      expect(screen.getByText(label)).toBeInTheDocument();
+    }
   });
 
   it('keeps preview activation independent from the folder action', () => {

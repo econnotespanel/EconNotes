@@ -1415,8 +1415,8 @@ const Notes = () => {
               </div>
             ) : (
               <div className="course-shelf">
-                {Object.entries(courseGroups).map(([course, courseNotes]) => (
-                  <CourseFolder key={course} course={course} count={courseNotes.length}
+                {Object.entries(courseGroups).map(([course, courseNotes], index) => (
+                  <CourseFolder key={course} ordinal={index + 1} grades={courseNotes.map(note => note.grade)} course={course} count={courseNotes.length}
                     terms={courseNotes.map(note => note.semester)}
                     onOpen={() => setSelectedCourse(course)} />
                 ))}
