@@ -1,4 +1,5 @@
 import React, { useEffect, useState, useCallback, useRef } from 'react';
+import { useCanCaptureNotes } from '@/hooks/useCanCaptureNotes';
 import { createPortal } from 'react-dom';
 import { ShieldAlert, Lock, Eye } from 'lucide-react';
 import { toast } from 'sonner';
@@ -29,7 +30,7 @@ export const isAuthorizedDownloadActive = (): boolean => Date.now() < authorized
 /**
  * Panodaki (Clipboard) ekran görüntüsünü (image/png + text/plain) EconNotes güvenlik görseli ile ezer.
  */
-export const overwriteClipboardWithSecurityImage = async (_viewerName?: string) => {
+export const overwriteClipboardWithSecurityImage = async (_viewerName?: string, signal?: AbortSignal) => {
   const securityText =
     'EconNotes Güvenlik Koruması: Notlar bölümünde ekran görüntüsü (SS) alınmasına izin verilmemektedir.';
   try {
@@ -58,6 +59,7 @@ export const overwriteClipboardWithSecurityImage = async (_viewerName?: string) 
       const blob = await new Promise<Blob | null>((resolve) =>
         canvas.toBlob((b) => resolve(b), 'image/png'),
       );
+      if (signal?.aborted) return;
       if (blob) {
         const item = new ClipboardItem({
           'image/png': blob,
@@ -72,7 +74,7 @@ export const overwriteClipboardWithSecurityImage = async (_viewerName?: string) 
   }
 
   try {
-    if (navigator.clipboard?.writeText) {
+    if (!signal?.aborted && navigator.clipboard?.writeText) {
       await navigator.clipboard.writeText(securityText);
     }
   } catch {
@@ -85,11 +87,13 @@ export const ScreenshotProtection: React.FC<ScreenshotProtectionProps> = ({
   viewerName,
   children,
 }) => {
+  const canCapture = useCanCaptureNotes();
   const [shieldReason, setShieldReason] = useState<'screenshot' | 'focus_lost' | 'background' | null>(null);
   const [viewportStyle, setViewportStyle] = useState<{ width: string; height: string }>({
     width: '100vw',
     height: '100dvh',
   });
+  const wipeController = useRef<AbortController | null>(null);
   const wipeTimersRef = useRef<number[]>([]);
   const safeViewerLabel = viewerName ? sanitizeWatermarkDisplayName(viewerName) : '';
 
@@ -110,10 +114,13 @@ export const ScreenshotProtection: React.FC<ScreenshotProtectionProps> = ({
   const scheduleClipboardWipes = useCallback(() => {
     wipeTimersRef.current.forEach((id) => window.clearTimeout(id));
     wipeTimersRef.current = [];
-    void overwriteClipboardWithSecurityImage(safeViewerLabel);
+    wipeController.current?.abort();
+    const controller = new AbortController();
+    wipeController.current = controller;
+    void overwriteClipboardWithSecurityImage(safeViewerLabel, controller.signal);
     for (const delay of [25, 80, 180, 350, 650]) {
       const id = window.setTimeout(() => {
-        void overwriteClipboardWithSecurityImage(safeViewerLabel);
+        void overwriteClipboardWithSecurityImage(safeViewerLabel, controller.signal);
       }, delay);
       wipeTimersRef.current.push(id);
     }
@@ -172,6 +179,48 @@ export const ScreenshotProtection: React.FC<ScreenshotProtectionProps> = ({
   }, [shieldReason]);
 
   useEffect(() => {
+    const handleContextMenu = (e: MouseEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (
+        isPreviewOpen ||
+        (target &&
+          (target.tagName === 'IMG' ||
+            target.tagName === 'CANVAS' ||
+            target.closest('.econnotes-ss-protected')))
+      ) {
+        e.preventDefault();
+      }
+    };
+
+    const handleCopy = (e: ClipboardEvent) => {
+      if (isPreviewOpen) {
+        e.preventDefault();
+        if (!canCapture) scheduleClipboardWipes();
+      }
+    };
+
+    document.addEventListener('contextmenu', handleContextMenu, { capture: true });
+    document.addEventListener('copy', handleCopy, { capture: true });
+    return () => {
+      document.removeEventListener('contextmenu', handleContextMenu, { capture: true });
+      document.removeEventListener('copy', handleCopy, { capture: true });
+    };
+  }, [canCapture, isPreviewOpen, scheduleClipboardWipes]);
+
+  useEffect(() => {
+    if (canCapture) {
+      setShieldReason(null);
+      // Retain the regular print/save restrictions without intercepting screenshot shortcuts.
+      const preventPrintOrSave = (event: KeyboardEvent) => {
+        if ((event.ctrlKey || event.metaKey) && !event.shiftKey && ['p', 's'].includes(event.key?.toLowerCase())) {
+          event.preventDefault();
+          event.stopPropagation();
+        }
+      };
+      window.addEventListener('keydown', preventPrintOrSave, true);
+      return () => window.removeEventListener('keydown', preventPrintOrSave, true);
+    }
+
     const handleKeyDown = (e: KeyboardEvent) => {
       const key = e.key || '';
       const code = e.code || '';
@@ -300,26 +349,6 @@ export const ScreenshotProtection: React.FC<ScreenshotProtectionProps> = ({
       scheduleClipboardWipes();
     };
 
-    const handleContextMenu = (e: MouseEvent) => {
-      const target = e.target as HTMLElement | null;
-      if (
-        isPreviewOpen ||
-        (target &&
-          (target.tagName === 'IMG' ||
-            target.tagName === 'CANVAS' ||
-            target.closest('.econnotes-ss-protected')))
-      ) {
-        e.preventDefault();
-      }
-    };
-
-    const handleCopy = (e: ClipboardEvent) => {
-      if (isPreviewOpen) {
-        e.preventDefault();
-        scheduleClipboardWipes();
-      }
-    };
-
     // Desteklenen tarayıcılarda ekran yakalama (Screen Capture / DisplayMedia) izleme
     const checkActiveCapture = () => {
       if (typeof document !== 'undefined' && document.pictureInPictureElement) {
@@ -339,8 +368,6 @@ export const ScreenshotProtection: React.FC<ScreenshotProtectionProps> = ({
     document.documentElement.addEventListener('mouseleave', handleMouseLeaveDocument);
     document.addEventListener('touchstart', handleTouchStart, { passive: false, capture: true });
     document.addEventListener('touchcancel', handleTouchCancel, { capture: true });
-    document.addEventListener('contextmenu', handleContextMenu, { capture: true });
-    document.addEventListener('copy', handleCopy, { capture: true });
 
     return () => {
       window.clearInterval(captureInterval);
@@ -354,12 +381,12 @@ export const ScreenshotProtection: React.FC<ScreenshotProtectionProps> = ({
       document.documentElement.removeEventListener('mouseleave', handleMouseLeaveDocument);
       document.removeEventListener('touchstart', handleTouchStart, { capture: true });
       document.removeEventListener('touchcancel', handleTouchCancel, { capture: true });
-      document.removeEventListener('contextmenu', handleContextMenu, { capture: true });
-      document.removeEventListener('copy', handleCopy, { capture: true });
+      wipeController.current?.abort();
       wipeTimersRef.current.forEach((id) => window.clearTimeout(id));
       deactivateSyncDomShield();
     };
   }, [
+    canCapture,
     isPreviewOpen,
     activateSyncDomShield,
     deactivateSyncDomShield,
@@ -371,7 +398,7 @@ export const ScreenshotProtection: React.FC<ScreenshotProtectionProps> = ({
   // Layout <main>'s z-10 stacking context and covers Sidebar, Header, Footer, MobileBottomNav,
   // Radix Preview Dialogs, and every pixel of the browser viewport across desktop & mobile!
   const shieldPortal =
-    shieldReason && typeof document !== 'undefined'
+    !canCapture && shieldReason && typeof document !== 'undefined'
       ? createPortal(
           <div
             data-econnotes-ss-shield="true"

@@ -12,6 +12,7 @@ import {
   Lock,
   Hand,
 } from 'lucide-react';
+import { useCanCaptureNotes } from '@/hooks/useCanCaptureNotes';
 import { cn } from '@/lib/utils';
 import EconLogo from '@/components/EconLogo';
 import DynamicWatermarkOverlay from '@/components/DynamicWatermarkOverlay';
@@ -58,9 +59,9 @@ const NotePreviewViewer: React.FC<NotePreviewViewerProps> = ({
   const [zoom, setZoom] = useState<number>(100);
   const [magnifierEnabled, setMagnifierEnabled] = useState<boolean>(false);
   const [loupe, setLoupe] = useState<LoupeState | null>(null);
-  // Anti-SS Kalkanı: Kullanıcı ekrana basılı tutarken / fareyle basılı tutarken veya aktif etkileşimdeyken açılır;
-  // elini çektiği anda (iOS/Android Güç+Ses SS tuşlarına basmak için veya PC'de SS almak için) 0ms'de kapanır!
-  const [isHoldingToView, setIsHoldingToView] = useState<boolean>(false);
+  const canCapture = useCanCaptureNotes();
+  const [isHoldingToView, setIsHoldingToView] = useState(false);
+  const contentVisible = canCapture || isHoldingToView;
   const containerRef = useRef<HTMLDivElement | null>(null);
 
   const isPdf = previewType === 'application/pdf';
@@ -146,10 +147,15 @@ const NotePreviewViewer: React.FC<NotePreviewViewerProps> = ({
 
   // Donanım SS tuşları, pencere kaybı veya klavye kısayollarında kalkanı 0ms'de kapat
   useEffect(() => {
+    setIsHoldingToView(false);
+    setLoupe(null);
+    if (canCapture) return;
+
+    const controller = new AbortController();
     const lockShieldImmediately = () => {
       setIsHoldingToView(false);
       setLoupe(null);
-      void overwriteClipboardWithSecurityImage();
+      void overwriteClipboardWithSecurityImage(undefined, controller.signal);
     };
 
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -197,6 +203,7 @@ const NotePreviewViewer: React.FC<NotePreviewViewerProps> = ({
     document.addEventListener('touchcancel', lockShieldImmediately, { capture: true });
 
     return () => {
+      controller.abort();
       window.removeEventListener('blur', handleBlur);
       window.removeEventListener('pagehide', lockShieldImmediately);
       document.removeEventListener('freeze', lockShieldImmediately);
@@ -205,7 +212,7 @@ const NotePreviewViewer: React.FC<NotePreviewViewerProps> = ({
       document.removeEventListener('visibilitychange', handleVisibilityOrBackground);
       document.removeEventListener('touchcancel', lockShieldImmediately, { capture: true });
     };
-  }, []);
+  }, [canCapture]);
 
   const updateLoupeFromPoint = useCallback(
     (
@@ -277,10 +284,12 @@ const NotePreviewViewer: React.FC<NotePreviewViewerProps> = ({
             <span>{magnifierEnabled ? 'Büyüteç Açık' : 'Büyüteç'}</span>
           </button>
 
-          <span className="inline-flex items-center gap-1 rounded-full border border-emerald-400/35 bg-emerald-500/15 px-2.5 py-1 text-[10.5px] font-semibold text-emerald-200">
-            <ShieldCheck className="h-3 w-3 text-emerald-300 shrink-0" />
-            <span>Canlı SS Koruması</span>
-          </span>
+          {!canCapture && (
+            <span className="inline-flex items-center gap-1 rounded-full border border-emerald-400/35 bg-emerald-500/15 px-2.5 py-1 text-[10.5px] font-semibold text-emerald-200">
+              <ShieldCheck className="h-3 w-3 text-emerald-300 shrink-0" />
+              <span>Canlı SS Koruması</span>
+            </span>
+          )}
 
           {totalPages > 1 && (
             <span className="hidden sm:inline-flex items-center rounded-full border border-white/15 bg-white/[0.06] px-2.5 py-1 text-[11px] font-medium text-blue-100/85">
@@ -348,7 +357,7 @@ const NotePreviewViewer: React.FC<NotePreviewViewerProps> = ({
       {/* İçerik Alanı: Basılı Tutarak Görüntüleme (Hold-to-View Anti-SS Kalkanı) */}
       <div
         onMouseDown={(e) => {
-          if (e.button === 0) setIsHoldingToView(true);
+          if (e.button === 0 && (!canCapture || magnifierEnabled)) setIsHoldingToView(true);
         }}
         onMouseUp={() => {
           setIsHoldingToView(false);
@@ -365,7 +374,7 @@ const NotePreviewViewer: React.FC<NotePreviewViewerProps> = ({
             setLoupe(null);
             return;
           }
-          setIsHoldingToView(true);
+          if (!canCapture || magnifierEnabled) setIsHoldingToView(true);
         }}
         onTouchEnd={() => {
           setIsHoldingToView(false);
@@ -395,7 +404,7 @@ const NotePreviewViewer: React.FC<NotePreviewViewerProps> = ({
             <div
               className={cn(
                 'relative h-full w-full overflow-hidden rounded-xl bg-white transition-none',
-                !isHoldingToView && 'opacity-0 invisible blur-3xl',
+                !contentVisible && 'opacity-0 invisible blur-3xl',
               )}
             >
               <iframe
@@ -409,7 +418,7 @@ const NotePreviewViewer: React.FC<NotePreviewViewerProps> = ({
             <div
               className={cn(
                 'mx-auto flex w-full flex-col items-center gap-3 sm:gap-4 pb-6 transition-none',
-                !isHoldingToView && 'opacity-0 invisible blur-3xl pointer-events-none',
+                !contentVisible && 'opacity-0 invisible blur-3xl pointer-events-none',
               )}
             >
               {pages.map((pageSrc, idx) => (
@@ -469,7 +478,7 @@ const NotePreviewViewer: React.FC<NotePreviewViewerProps> = ({
         </div>
 
         {/* Donanım SS (iPhone Güç+Ses / PC PrintScreen) Engelleyici Aktif Dokunma Kalkanı */}
-        {!loadingPdf && !isHoldingToView && (
+        {!loadingPdf && !contentVisible && (
           <div className="pointer-events-none absolute inset-0 z-20 flex h-full w-full flex-col items-center justify-center bg-black p-4 text-center select-none">
             <div className="max-w-sm space-y-3.5 rounded-[26px] border border-white/10 bg-[#0d0d0d] p-6 text-white shadow-2xl">
               <div className="flex justify-center">
