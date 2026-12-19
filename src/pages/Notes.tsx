@@ -9,7 +9,6 @@ import DynamicWatermarkOverlay from '@/components/DynamicWatermarkOverlay';
 import ScreenshotProtection, { markAuthorizedDownloadActive } from '@/components/ScreenshotProtection';
 import {
   buildLocalWatermarkIdentity,
-  formatWatermarkTimestamp,
   resolveServerVerifiedWatermarkIdentity,
   type WatermarkIdentity,
 } from '@/lib/watermarkIdentity';
@@ -322,9 +321,7 @@ const Notes = () => {
         const signed = signedResult.signedUrl;
         if (!signed) { toast.error(signedResult.error || 'Dosya bağlantısı oluşturulamadı.'); return; }
 
-        const activeIdentity: WatermarkIdentity = serverIdentity
-          ? { ...serverIdentity, timestampLabel: formatWatermarkTimestamp(new Date()) }
-          : buildLocalWatermarkIdentity(user, profile, new Date());
+        const activeIdentity: WatermarkIdentity = serverIdentity ?? buildLocalWatermarkIdentity(user, profile);
 
         if (serverIdentity) {
           setVerifiedWatermarkIdentity(serverIdentity);
@@ -335,8 +332,7 @@ const Notes = () => {
           signed,
           note.file_name,
           note.file_type,
-          activeIdentity.displayLabel,
-          activeIdentity.timestampLabel,
+          activeIdentity,
         );
         setPreviewWatermarkIdentity(activeIdentity);
         setPreviewNote(note);
@@ -464,9 +460,7 @@ const Notes = () => {
         return;
       }
 
-      const activeIdentity = serverIdentity
-        ? { ...serverIdentity, timestampLabel: formatWatermarkTimestamp(new Date()) }
-        : buildLocalWatermarkIdentity(user, profile, new Date());
+      const activeIdentity = serverIdentity ?? buildLocalWatermarkIdentity(user, profile);
 
       if (serverIdentity) {
         setVerifiedWatermarkIdentity(serverIdentity);
@@ -477,8 +471,7 @@ const Notes = () => {
         signed,
         note.file_name,
         note.file_type,
-        activeIdentity.displayLabel,
-        activeIdentity.timestampLabel,
+        activeIdentity,
       );
 
       // İndirme sayacı yalnızca başarılı indirme sonrasında güncellenir
@@ -1810,10 +1803,10 @@ const Notes = () => {
                 className="econnotes-ss-protected relative min-h-0 flex-1 w-full overflow-hidden bg-slate-900 p-1.5 sm:p-3 select-none [-webkit-touch-callout:none]"
               >
                 {previewType?.startsWith('image/') || previewType === 'application/pdf' ? (
+                  // The preview blob already contains the personal stamp.
                   <NotePreviewViewer
                     previewUrl={previewUrl}
                     previewType={previewType}
-                    watermarkIdentity={activeWatermarkIdentity}
                   />
                 ) : isPowerPoint(previewType, null) ? (
                   <div className="relative h-full w-full space-y-4 overflow-auto rounded-xl border border-white/10 bg-slate-950/70 p-4 shadow-inner sm:p-6">

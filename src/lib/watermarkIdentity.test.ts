@@ -6,7 +6,7 @@ import {
   resolveServerVerifiedWatermarkIdentity,
   sanitizeWatermarkDisplayName,
 } from '@/lib/watermarkIdentity';
-import { buildDiagonalWatermarkSvgDataUri } from '@/components/DynamicWatermarkOverlay';
+import { buildDiagonalWatermarkSvgDataUri } from './watermarkDesign';
 
 vi.mock('@/integrations/supabase/client', () => ({
   supabase: {
@@ -66,10 +66,12 @@ describe('Server-Verified Dynamic Watermark Identity & Privacy', () => {
     const svgA = buildDiagonalWatermarkSvgDataUri(idA, 'on-light');
     const svgB = buildDiagonalWatermarkSvgDataUri(idB, 'on-light');
     expect(svgA).not.toBe(svgB);
-    expect(decodeURIComponent(svgA)).toContain('rotate(-28)');
+    expect(decodeURIComponent(svgA)).toContain('rotate(-12)');
     expect(decodeURIComponent(svgA)).toContain('Ali Demir');
     expect(decodeURIComponent(svgA)).not.toContain('ali@univ.edu.tr');
-    expect(decodeURIComponent(svgA)).toContain(idA.timestampLabel);
+    expect(decodeURIComponent(svgA)).not.toContain(idA.timestampLabel);
+    expect(decodeURIComponent(svgA)).toContain(idA.accountCode);
+    expect(decodeURIComponent(svgA)).not.toContain(idA.userId);
   });
 
   it('verifies user identity via Supabase Auth + own profile without leaking email', async () => {

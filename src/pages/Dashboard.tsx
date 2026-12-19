@@ -23,6 +23,8 @@ import {
   Trophy,
   X,
 } from 'lucide-react';
+import DailyTriviaLauncher from '@/components/DailyTriviaLauncher';
+import MondayWheelPopup from '@/components/MondayWheelPopup';
 import Layout from '@/components/Layout';
 import DashboardLeaderboardCard from '@/components/DashboardLeaderboardCard';
 import { Button } from '@/components/ui/button';
@@ -894,6 +896,11 @@ const Dashboard = () => {
                 );
               })}
         </section>
+
+        <div data-activity-stack="" className="pointer-events-none flex w-full flex-col gap-2.5 empty:hidden lg:fixed lg:bottom-5 lg:right-5 lg:z-30 lg:w-[21rem]">
+          <DailyTriviaLauncher />
+          <MondayWheelPopup />
+        </div>
 
         {/* 3. MIDDLE FEATURE ROW: CONTINUE STUDYING + DAILY TRIVIA */}
         <section

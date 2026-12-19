@@ -1106,7 +1106,7 @@ export default function DailyTrivia() {
       <div className="safe-area-screen relative flex items-center justify-center overflow-hidden bg-background p-4">
         <TriviaArenaBackdrop variant="lobby" />
         <Card className="relative z-10 w-full max-w-md overflow-hidden rounded-[26px] border-slate-200/90 bg-white/95 shadow-[0_24px_60px_-18px_rgba(11,42,110,0.22)] backdrop-blur-xl dark:border-blue-400/20 dark:bg-[#0b1730]/95">
-          <div className="relative overflow-hidden bg-gradient-to-br from-[#061a44] via-[#0f3484] to-[#1f62e8] px-6 py-8 text-center text-white">
+          <div className="relative overflow-hidden bg-gradient-to-br from-[#061a44] via-[#103987] to-[#185bd2] px-6 py-8 text-center text-white">
             <TriviaHeroBannerPattern />
             <div className="relative z-10 flex flex-col items-center space-y-3">
               <EconLogo allWhite className="h-[25px] w-[112px] justify-center" />
@@ -1332,7 +1332,7 @@ export default function DailyTrivia() {
         {!errorMsg && !attempt && entryTransition === 'launching' && (
           <div
             data-testid="trivia-launch-curtain"
-            className="trivia-anim-launch mx-auto flex min-h-[380px] max-w-xl flex-col items-center justify-center rounded-[28px] border border-[#1f62e8]/30 bg-gradient-to-br from-[#061a44] via-[#0e3282] to-[#1f62e8] p-8 text-center text-white shadow-[0_24px_70px_-20px_rgba(13,51,133,0.55)]"
+            className="trivia-anim-launch mx-auto flex min-h-[380px] max-w-xl flex-col items-center justify-center rounded-[28px] border border-[#1f62e8]/30 bg-gradient-to-br from-[#061a44] via-[#103987] to-[#185bd2] p-8 text-center text-white shadow-[0_24px_70px_-20px_rgba(13,51,133,0.55)]"
           >
             <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl border border-white/25 bg-white/10 backdrop-blur-md">
               <Sparkles className="h-7 w-7 text-sky-200" />
@@ -1358,7 +1358,7 @@ export default function DailyTrivia() {
               entryTransition === 'leaving' ? 'trivia-anim-lobby-exit' : 'trivia-anim-enter',
             )}
           >
-            <div className="relative overflow-hidden bg-gradient-to-br from-[#061a44] via-[#0e3282] to-[#1f62e8] px-6 py-9 text-center text-white sm:px-10 sm:py-12">
+            <div className="relative overflow-hidden bg-gradient-to-br from-[#061a44] via-[#103987] to-[#185bd2] px-6 py-9 text-center text-white sm:px-10 sm:py-12">
               <TriviaHeroBannerPattern />
               <div className="relative z-10 flex flex-col items-center space-y-4">
                 <EconLogo
@@ -1952,7 +1952,7 @@ export default function DailyTrivia() {
                 'relative overflow-hidden px-6 py-8 text-center text-white sm:px-10 sm:py-10',
                 attempt.grandPrizeAwarded
                   ? 'bg-gradient-to-br from-[#06183f] via-[#0e3282] to-[#1a4fb8]'
-                  : 'bg-gradient-to-br from-[#061a44] via-[#0e3282] to-[#1f62e8]',
+                  : 'bg-gradient-to-br from-[#061a44] via-[#103987] to-[#185bd2]',
               )}
             >
               <TriviaHeroBannerPattern goldAccent={Boolean(attempt.grandPrizeAwarded)} />

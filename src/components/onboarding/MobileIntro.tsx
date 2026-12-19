@@ -7,7 +7,7 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/compone
 import EconLogo from '@/components/EconLogo';
 import { CUE_SECONDS, INTRO_DURATION, formatIntroTime, introChapters } from './introChapters';
 
-const film = '/econnotes-intro-v1.mp4?v=2';
+const film = '/econnotes-intro-v1.mp4?v=3';
 const segment = CUE_SECONDS * 2;
 const acknowledged = new Set<string>();
 
@@ -27,7 +27,7 @@ export default function MobileIntro({ splash }: { splash: boolean }) {
   const { isTourOpen } = useOnboarding();
   const { pathname } = useLocation();
   if (!user || (!isApproved && !isAdmin) || loading || isTourOpen || splash) return null;
-  const storage = 'econnotes_intro_2_' + user.id;
+  const storage = 'econnotes_intro_3_' + user.id;
   return <IntroGate key={storage + pathname} storage={storage} auto={pathname === '/' || pathname === '/welcome'} />;
 }
 

@@ -1,43 +1,22 @@
-import { PDFDocument, degrees } from 'pdf-lib';
+import { PDFDocument } from 'pdf-lib';
 import JSZip from 'jszip';
 import { toast } from 'sonner';
-import logoUrl from '@/assets/econnotes-brand-light.png';
 import {
-  formatWatermarkTimestamp,
-  sanitizeWatermarkDisplayName,
-} from '@/lib/watermarkIdentity';
+  buildDiagonalWatermarkSvgDataUri, getWatermarkTiles, STAMP_WIDTH, STAMP_HEIGHT,
+  WATERMARK_OPACITY, type StampIdentity,
+} from './watermarkDesign';
 
 const PPTX_MIME = 'application/vnd.openxmlformats-officedocument.presentationml.presentation';
-const WATERMARK_COLUMNS = 3;
-const WATERMARK_ROWS = 3;
-const STAMP_WIDTH = 1000;
-const STAMP_HEIGHT = 200;
-const STAMP_ASPECT_RATIO = STAMP_WIDTH / STAMP_HEIGHT;
-const WATERMARK_OPACITY = 0.14;
-const DIAGONAL_ANGLE_DEG = -24;
 
-const getWatermarkTiles = (width: number, height: number) => {
-  const cellWidth = width / WATERMARK_COLUMNS;
-  const cellHeight = height / WATERMARK_ROWS;
-  const tileWidth = Math.min(cellWidth * 0.82, cellHeight * 0.82 * STAMP_ASPECT_RATIO);
-  const tileHeight = tileWidth / STAMP_ASPECT_RATIO;
-
-  return Array.from({ length: WATERMARK_COLUMNS * WATERMARK_ROWS }, (_, index) => {
-    const column = index % WATERMARK_COLUMNS;
-    const row = Math.floor(index / WATERMARK_COLUMNS);
-    return {
-      x: (column + 0.5) * cellWidth - tileWidth / 2,
-      y: (row + 0.5) * cellHeight - tileHeight / 2,
-      width: tileWidth,
-      height: tileHeight,
-    };
-  });
-};
+async function loadStamp(identity: StampIdentity) {
+  const image = new Image();
+  image.src = buildDiagonalWatermarkSvgDataUri(identity);
+  await image.decode();
+  return image;
+}
 
 export const createAttributionStamp = async (
-  fullName: string,
-  actionText?: string,
-  timestampLabel?: string,
+  identity: StampIdentity,
 ): Promise<Uint8Array> => {
   const canvas = document.createElement('canvas');
   canvas.width = STAMP_WIDTH;
@@ -45,38 +24,7 @@ export const createAttributionStamp = async (
   const context = canvas.getContext('2d');
   if (!context) throw new Error('Filigran görseli oluşturulamadı.');
 
-  const logo = new Image();
-  logo.src = logoUrl;
-  await new Promise<void>((resolve, reject) => {
-    logo.onload = () => resolve();
-    logo.onerror = () => reject(new Error('EconNotes logosu yüklenemedi.'));
-  });
-
-  const safeName = sanitizeWatermarkDisplayName(fullName);
-  const safeTimestamp = timestampLabel || formatWatermarkTimestamp(new Date());
-
-  const logoWidth = 340;
-  const logoHeight = (logoWidth * logo.naturalHeight) / logo.naturalWidth;
-  context.drawImage(logo, 20, (canvas.height - logoHeight) / 2, logoWidth, logoHeight);
-
-  context.fillStyle = '#172033';
-  context.textBaseline = 'middle';
-  const primaryLine = actionText || `EconNotes • ${safeName}`;
-  const secondaryLine = safeTimestamp;
-  const textX = 385;
-  const maxTextWidth = canvas.width - textX - 24;
-
-  let fontSize = 26;
-  context.font = `700 ${fontSize}px Arial, sans-serif`;
-  while (fontSize > 16 && context.measureText(primaryLine).width > maxTextWidth) {
-    fontSize -= 1;
-    context.font = `700 ${fontSize}px Arial, sans-serif`;
-  }
-  context.fillText(primaryLine, textX, canvas.height / 2 - 20, maxTextWidth);
-
-  context.fillStyle = '#1e3a8a';
-  context.font = '600 20px Arial, sans-serif';
-  context.fillText(secondaryLine, textX, canvas.height / 2 + 22, maxTextWidth);
+  context.drawImage(await loadStamp(identity), 0, 0);
 
   const blob = await new Promise<Blob>((resolve, reject) => {
     canvas.toBlob((result) => {
@@ -89,38 +37,23 @@ export const createAttributionStamp = async (
 
 export async function addWatermarkToPdf(
   pdfUrl: string,
-  fullName: string,
-  actionText?: string,
-  timestampLabel?: string,
+  identity: StampIdentity,
 ): Promise<Blob> {
   const response = await fetch(pdfUrl);
   if (!response.ok) throw new Error(`PDF indirilemedi (${response.status}).`);
 
   const pdfDoc = await PDFDocument.load(await response.arrayBuffer(), { ignoreEncryption: true });
   const pages = pdfDoc.getPages();
-  const attributionStamp = await createAttributionStamp(fullName, actionText, timestampLabel);
+  const attributionStamp = await createAttributionStamp(identity);
   const stamp = await pdfDoc.embedPng(attributionStamp);
 
-  const rad = (DIAGONAL_ANGLE_DEG * Math.PI) / 180;
-  const cos = Math.cos(rad);
-  const sin = Math.sin(rad);
-
   for (const page of pages) {
-    const { width, height } = page.getSize();
+    const { x, y, width, height } = page.getCropBox();
     for (const tile of getWatermarkTiles(width, height)) {
-      const cx = tile.x + tile.width / 2;
-      const cy = tile.y + tile.height / 2;
-      const halfW = tile.width / 2;
-      const halfH = tile.height / 2;
-      const drawX = cx - (halfW * cos - halfH * sin);
-      const drawY = cy - (halfW * sin + halfH * cos);
-
       page.drawImage(stamp, {
-        x: drawX,
-        y: drawY,
-        width: tile.width,
-        height: tile.height,
-        rotate: degrees(DIAGONAL_ANGLE_DEG),
+        ...tile,
+        x: x + tile.x,
+        y: y + height - tile.y - tile.height,
         opacity: WATERMARK_OPACITY,
       });
     }
@@ -132,9 +65,7 @@ export async function addWatermarkToPdf(
 
 export async function addWatermarkToImage(
   imageUrl: string,
-  fullName: string,
-  actionText?: string,
-  timestampLabel?: string,
+  identity: StampIdentity,
 ): Promise<Blob> {
   const img = new Image();
   img.crossOrigin = 'anonymous';
@@ -152,27 +83,10 @@ export async function addWatermarkToImage(
 
   ctx.drawImage(img, 0, 0);
 
-  const stamp = await createAttributionStamp(fullName, actionText, timestampLabel);
-  const stampImage = new Image();
-  stampImage.src = URL.createObjectURL(new Blob([stamp as BlobPart], { type: 'image/png' }));
-  try {
-    await new Promise<void>((resolve, reject) => {
-      stampImage.onload = () => resolve();
-      stampImage.onerror = () => reject(new Error('Kişiye özel filigran görseli yüklenemedi.'));
-    });
-
-    ctx.globalAlpha = WATERMARK_OPACITY;
-    const rad = (DIAGONAL_ANGLE_DEG * Math.PI) / 180;
-    for (const tile of getWatermarkTiles(canvas.width, canvas.height)) {
-      ctx.save();
-      ctx.translate(tile.x + tile.width / 2, tile.y + tile.height / 2);
-      ctx.rotate(rad);
-      ctx.drawImage(stampImage, -tile.width / 2, -tile.height / 2, tile.width, tile.height);
-      ctx.restore();
-    }
-    ctx.globalAlpha = 1;
-  } finally {
-    URL.revokeObjectURL(stampImage.src);
+  const stamp = await loadStamp(identity);
+  ctx.globalAlpha = WATERMARK_OPACITY;
+  for (const tile of getWatermarkTiles(canvas.width, canvas.height)) {
+    ctx.drawImage(stamp, tile.x, tile.y, tile.width, tile.height);
   }
 
   return new Promise((resolve, reject) => {
@@ -285,19 +199,15 @@ export async function prepareWatermarkedPreview(
   fileUrl: string,
   fileName: string,
   fileType: string | null | undefined,
-  fullName: string,
-  timestampLabel?: string,
+  identity: StampIdentity,
 ): Promise<string> {
   const kind = getDownloadKind(fileName, fileType);
-  const safeName = sanitizeWatermarkDisplayName(fullName);
-  const actionText = `EconNotes • ${safeName}`;
-  const ts = timestampLabel || formatWatermarkTimestamp(new Date());
   try {
     if (kind === 'pdf') {
-      const blob = await addWatermarkToPdf(fileUrl, safeName, actionText, ts);
+      const blob = await addWatermarkToPdf(fileUrl, identity);
       return URL.createObjectURL(blob);
     } else if (kind === 'image') {
-      const blob = await addWatermarkToImage(fileUrl, safeName, actionText, ts);
+      const blob = await addWatermarkToImage(fileUrl, identity);
       return URL.createObjectURL(blob);
     }
   } catch (error) {
@@ -312,27 +222,23 @@ export async function downloadWithWatermark(
   fileUrl: string,
   fileName: string,
   fileType: string | null | undefined,
-  fullName: string,
-  timestampLabel?: string,
+  identity: StampIdentity,
 ): Promise<boolean> {
   const toastId = toast.loading('Not indiriliyor, lütfen bekleyiniz...');
   try {
     let blob: Blob;
     let downloadName = fileName || 'download';
-    const safeName = sanitizeWatermarkDisplayName(fullName);
-    const ts = timestampLabel || formatWatermarkTimestamp(new Date());
-    const actionText = `Bu not ${safeName} tarafından indirilmiştir`;
     const downloadKind = getDownloadKind(downloadName, fileType);
 
     if (downloadKind === 'pdf') {
-      blob = await addWatermarkToPdf(fileUrl, safeName, actionText, ts);
+      blob = await addWatermarkToPdf(fileUrl, identity);
     } else if (downloadKind === 'image') {
-      blob = await addWatermarkToImage(fileUrl, safeName, actionText, ts);
+      blob = await addWatermarkToImage(fileUrl, identity);
       downloadName = downloadName.replace(/\.[^/.]+$/, '') + '.png';
     } else if (downloadKind === 'pptx') {
       const response = await fetch(fileUrl);
       if (!response.ok) throw new Error(`PowerPoint indirilemedi (${response.status}).`);
-      const stamp = await createAttributionStamp(safeName, actionText, ts);
+      const stamp = await createAttributionStamp(identity);
       blob = await addPersonalWatermarkToPresentation(await response.arrayBuffer(), stamp);
     } else {
       throw new Error('Bu dosya biçimine kişisel filigran eklenemiyor; filigransız indirme engellendi.');

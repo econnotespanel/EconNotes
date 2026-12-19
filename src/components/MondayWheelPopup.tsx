@@ -1,3 +1,4 @@
+import { ActivityCard } from './ActivityCard';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import {
@@ -125,7 +126,6 @@ const MondayWheelPopup = () => {
 
   const [open, setOpen] = useState(false);
   const [launcherDismissed, setLauncherDismissed] = useState(false);
-  const [isSidebarOpen, setIsSidebarOpen] = useState(false);
   const [serverStatus, setServerStatus] = useState<ServerWheelStatus | null>(null);
   const [clockOffsetMs, setClockOffsetMs] = useState(0);
   const [phase, setPhase] = useState<WheelPhase>('idle');
@@ -212,17 +212,6 @@ const MondayWheelPopup = () => {
       return next;
     });
   };
-
-  useEffect(() => {
-    const handleSidebarState = (e: Event) => {
-      const customEvent = e as CustomEvent<{ open: boolean }>;
-      if (customEvent.detail && typeof customEvent.detail.open === 'boolean') {
-        setIsSidebarOpen(customEvent.detail.open);
-      }
-    };
-    window.addEventListener('econnotes:sidebar-state', handleSidebarState as EventListener);
-    return () => window.removeEventListener('econnotes:sidebar-state', handleSidebarState as EventListener);
-  }, []);
 
   /** Strictly read-only status refresh from server — NEVER starts a spin or animation. */
   const refreshWheelStatus = useCallback(async (showLoader = false) => {
@@ -486,73 +475,23 @@ const MondayWheelPopup = () => {
 
   return (
     <>
-      {/* Sağ Altta Çark Resmi ile Gösterilen EconNotes Uyumlu Pazartesi Şans Çarkı Kutusu */}
       {showFloatingLauncher && (
-        <div
-          className={cn(
-            'fixed bottom-[calc(env(safe-area-inset-bottom,0px)+5.85rem)] right-3.5 z-30 md:bottom-5 md:right-5 items-center',
-            isSidebarOpen ? 'hidden md:flex' : 'flex',
-          )}
-        >
-          <div
-            className={cn(
-              'group relative flex items-center gap-3 overflow-hidden rounded-[22px] p-2.5 pr-3 text-white',
-              'border border-cyan-300/35 bg-gradient-to-r from-[#001a49]/95 via-[#003182]/95 to-[#0052b5]/95',
-              'shadow-[0_18px_44px_-8px_rgba(0,40,110,0.55),0_4px_14px_rgba(0,0,0,0.2),inset_0_1px_1px_rgba(255,255,255,0.25)]',
-              'backdrop-blur-2xl transition-all duration-300 hover:-translate-y-0.5 hover:border-cyan-300/60 hover:shadow-[0_22px_50px_-8px_rgba(0,70,175,0.65)]',
-            )}
-          >
-            <div className="pointer-events-none absolute inset-x-5 top-0 h-px bg-gradient-to-r from-transparent via-cyan-300/80 to-transparent" />
-            <div className="pointer-events-none absolute -right-8 -top-8 h-24 w-24 rounded-full bg-cyan-400/20 blur-2xl" />
-
-            <button
-              type="button"
-              onClick={openMondayWheelModal}
-              className="relative z-10 flex items-center gap-3 text-left focus:outline-none"
-            >
-              <div className="relative flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl border border-cyan-300/35 bg-gradient-to-br from-[#001233] via-[#00286e] to-[#0055b8] p-1 shadow-[0_6px_16px_rgba(0,18,56,0.5),inset_0_1px_1px_rgba(255,255,255,0.2)]">
-                <EconWheelMiniGraphic className="h-10 w-10 transition-transform duration-500 ease-out group-hover:rotate-45" />
-                {wheelState.canSpinNow && (
-                  <span className="absolute -top-1 -right-1 h-3 w-3 rounded-full bg-cyan-400 ring-2 ring-[#001a49] animate-pulse" />
-                )}
-              </div>
-
-              <div className="min-w-0 pr-0.5">
-                <div className="flex items-center gap-1.5">
-                  <span className="text-[13px] font-extrabold tracking-tight text-white whitespace-nowrap">
-                    Pazartesi Şans Çarkı
-                  </span>
-                </div>
-                <p className="mt-0.5 flex items-center gap-1 text-[11px] font-medium text-blue-100/90 whitespace-nowrap">
-                  <CalendarClock className="h-3 w-3 shrink-0 text-cyan-300" />
-                  <span>
-                    {wheelState.canSpinNow
-                      ? wheelState.isAdminDailyMode && !wheelState.isMonday
-                        ? 'Yönetici hakkın hazır, çevir!'
-                        : 'Hemen çevir, ödülünü kazan!'
-                      : wheelState.countdownLabel
-                          .replace('Bir sonraki Pazartesi çarkına ', '')
-                          .replace('Yarınki yönetici çark hakkına ', 'Yarınki hakka: ')}
-                  </span>
-                </p>
-              </div>
-            </button>
-
-            <div className="relative z-10 flex items-center pl-1 border-l border-white/15">
-              <button
-                type="button"
-                aria-label="Çark kutusunu gizle"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setLauncherDismissed(true);
-                }}
-                className="flex h-7 w-7 items-center justify-center rounded-full text-blue-100/75 hover:bg-white/15 hover:text-white transition-colors active:scale-90"
-              >
-                <X className="h-3.5 w-3.5" />
-              </button>
-            </div>
-          </div>
-        </div>
+        <ActivityCard
+          title="Pazartesi Şans Çarkı"
+          icon={<EconWheelMiniGraphic className="size-8" />}
+          ready={wheelState.canSpinNow}
+          status={wheelState.canSpinNow
+            ? wheelState.isAdminDailyMode && !wheelState.isMonday
+              ? 'Yönetici hakkın hazır'
+              : 'Hakkın hazır, çarkı çevir!'
+            : wheelState.countdownLabel
+              .replace(/^(Bir sonraki Pazartesi çarkına|Yeni Pazartesi çarkına|Yarınki yönetici çark hakkına)/, 'Yeni hakka')
+              .replace('Bugün Pazartesi! Çarkın kapanmasına', 'Kapanışa')
+              .replace(/ kaldı$/, '')}
+          onOpen={openMondayWheelModal}
+          dismissLabel="Çark kutusunu gizle"
+          onDismiss={() => setLauncherDismissed(true)}
+        />
       )}
 
       {/* EconNotes Temalı Pazartesi Şans Çarkı Modalı */}
@@ -560,15 +499,17 @@ const MondayWheelPopup = () => {
         <DialogContent
           onOpenAutoFocus={(e) => e.preventDefault()}
           className={cn(
-            'w-[calc(100vw-1.5rem)] max-w-md overflow-hidden rounded-[28px] p-0 sm:p-0 gap-0 text-white backdrop-blur-2xl [&>button]:hidden',
+            'w-[calc(100vw-1.5rem)] max-w-md grid-cols-[minmax(0,1fr)] max-h-[calc(100dvh-2rem)] overflow-x-hidden overflow-y-auto overscroll-contain rounded-[28px] p-0 sm:p-0 gap-0 text-white backdrop-blur-2xl [&>button]:hidden',
             isNovember10
               ? 'border border-white/15 bg-gradient-to-b from-zinc-900 via-zinc-900 to-zinc-950 shadow-[0_24px_64px_rgba(0,0,0,0.65)]'
-              : 'border border-cyan-300/30 bg-gradient-to-b from-[#001d52] via-[#003385] to-[#041536] shadow-[0_24px_72px_rgba(0,55,145,0.6)]',
+              : 'border border-blue-300/35 bg-gradient-to-br from-[#061a44] via-[#103987] to-[#0a2555] shadow-[0_24px_72px_rgba(0,55,145,0.6)]',
           )}
         >
-          <div className="pointer-events-none absolute -right-14 -top-14 h-48 w-48 rounded-full bg-cyan-400/25 blur-3xl" />
-          <div className="pointer-events-none absolute -left-14 top-1/3 h-48 w-48 rounded-full bg-[#0070d1]/30 blur-3xl" />
-          <div className="pointer-events-none absolute inset-x-6 top-0 h-px bg-gradient-to-r from-transparent via-cyan-300/80 to-transparent" />
+          <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
+            <div className="absolute -right-14 -top-14 h-48 w-48 rounded-full bg-sky-400/20 blur-3xl" />
+            <div className="absolute -left-14 top-1/3 h-48 w-48 rounded-full bg-blue-500/20 blur-3xl" />
+            <div className="absolute inset-x-6 top-0 h-px bg-gradient-to-r from-transparent via-sky-200/70 to-transparent" />
+          </div>
 
           <div className="relative z-10 px-5 pt-5 pb-3 sm:px-6 sm:pt-6 text-center">
             <div className="relative flex items-center justify-center mb-3.5">
@@ -613,7 +554,7 @@ const MondayWheelPopup = () => {
 
           <div className="relative z-10 px-5 pb-5 pt-2 sm:px-6 sm:pb-6 space-y-4">
             {/* EconNotes Kobalt & Cyan Çark Görseli */}
-            <div className="relative mx-auto flex h-[290px] w-[290px] sm:h-[304px] sm:w-[304px] items-center justify-center">
+            <div className="relative mx-auto flex aspect-square w-full max-w-[290px] sm:max-w-[304px] items-center justify-center">
               <div className="pointer-events-none absolute inset-2 rounded-full bg-cyan-400/20 blur-2xl" />
 
               <div
@@ -651,7 +592,7 @@ const MondayWheelPopup = () => {
                   r={r + 12}
                   fill="#001438"
                   stroke="#38bdf8"
-                  strokeWidth="3"
+                  strokeWidth="2"
                   strokeOpacity="0.75"
                 />
                 <circle
@@ -702,8 +643,9 @@ const MondayWheelPopup = () => {
                       <path
                         d={pathData}
                         fill={seg.color}
-                        stroke="rgba(255,255,255,0.35)"
-                        strokeWidth="1.8"
+                        stroke="#bce8ff"
+                        strokeOpacity="0.65"
+                        strokeWidth="1.15"
                       />
                       <text
                         x={tx}

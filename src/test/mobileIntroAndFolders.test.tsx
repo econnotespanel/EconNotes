@@ -38,6 +38,7 @@ describe('Sesli tanıtım', () => {
   it('offers the narrated film on desktop even after the old mobile guide was seen', () => {
     session.mobile = false;
     localStorage.setItem('econnotes_mobile_intro_1_' + session.id, '1');
+    localStorage.setItem('econnotes_intro_2_' + session.id, '1');
     mount();
     tick();
     fireEvent.click(screen.getByText('Tanıtımı izle'));
@@ -95,7 +96,7 @@ describe('Sesli tanıtım', () => {
     fireEvent.click(screen.getByText('Tanıtımı izle'));
     const movie = document.querySelector('video')!;
     expect(movie).toHaveAttribute('playsinline');
-    expect(movie).toHaveAttribute('src', '/econnotes-intro-v1.mp4?v=2');
+    expect(movie).toHaveAttribute('src', '/econnotes-intro-v1.mp4?v=3');
     expect(HTMLMediaElement.prototype.play).toHaveBeenCalled();
     expect(introChapters.length).toBe(14);
     expect(formatIntroTime(INTRO_DURATION)).toBe('2:20');

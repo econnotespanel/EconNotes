@@ -4,8 +4,8 @@ import MobileBottomNav from '@/components/MobileBottomNav';
 import DeviceNotificationBanner from '@/components/DeviceNotificationBanner';
 import ExamWishPopup from '@/components/ExamWishPopup';
 import BirthdayCelebrationPopup from '@/components/BirthdayCelebrationPopup';
+import { useLocation } from 'react-router-dom';
 import MondayWheelPopup from '@/components/MondayWheelPopup';
-import DailyTriviaLauncher from '@/components/DailyTriviaLauncher';
 import { useSiteConfig, getSeasonalTheme } from '@/contexts/SiteConfigContext';
 import { cn } from '@/lib/utils';
 
@@ -21,6 +21,7 @@ const Layout = ({
   focusMode?: boolean;
 }) => {
   const { config } = useSiteConfig();
+  const { pathname } = useLocation();
   const seasonalTheme = getSeasonalTheme(config.theme.seasonalMode || 'default');
   const isNovember10 = seasonalTheme?.id === 'november10';
 
@@ -68,8 +69,8 @@ const Layout = ({
       <DeviceNotificationBanner />
       <ExamWishPopup />
       <BirthdayCelebrationPopup />
-      <MondayWheelPopup />
-      <DailyTriviaLauncher />
+      {/* The dashboard renders the wheel beside its other activities. */}
+      {pathname !== '/' && <MondayWheelPopup />}
 
       {/* Full-Height Left Navigation Sidebar (Desktop) & Slide-Over Drawer (Mobile) */}
       <Sidebar />

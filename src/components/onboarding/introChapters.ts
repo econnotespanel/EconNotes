@@ -1,20 +1,20 @@
 // The narrated film has two equal cues per scene.
 export const CUE_SECONDS = 5;
 export const introChapters = [
-  ['EconNotes’a hoş geldin', 'EconNotes’a hoş geldin. Burada ders notlarını bulabilir, paylaşabilirsin.', 'Birlikte bir ders seçelim ve sınava hazırlanalım.'],
-  ['Ders notlarını bul', 'Telefonda menüyü aç. Bilgisayarda sol tarafa bak.', 'Ders notlarına girerek üniversitelerin listesine ulaşabilirsin.'],
-  ['Üniversiteni seç', 'Şimdi notlarını görmek istediğin üniversiteyi seç.', 'Örneğin, Düzce Üniversitesinin derslerine göz atalım.'],
-  ['Ders klasörleri', 'Her kartta dersin adını ve not sayısını görürsün.', 'Mikro İktisat klasörünü açıp notlara bakalım.'],
-  ['Arama ve filtreler', 'Arama kutusuna bir ders ya da konu yaz.', 'Bölümünü seçerek aradığın notu daha hızlı bulabilirsin.'],
-  ['Önizleme ve indirme', 'Önizleme seçeneği varsa dosyayı indirmeden incele.', 'İndirme hakkını kontrol et ve indir düğmesine bas.'],
-  ['Notunu paylaş', 'Kendi notunu paylaşmak için Not Ekle düğmesini seç.', 'Ders bilgilerini gir. Paylaşma iznin olan dosyayı gönder.'],
-  ['Çalışma Stüdyosu', 'Stüdyo hesabında açıksa şimdi kendi notunu yükle.', 'Dilersen metin yapıştır ya da arşivden bir not seç.'],
-  ['Notuna soru sor', 'Ne öğrenmek istediğini kendi cümlelerinle anlat.', 'Mesela, talep eğrisini açıkla ve üç soru hazırla.'],
-  ['Akıllı Prova', 'Cevabını seç ve ne kadar emin olduğunu belirt.', 'Yanıtını notunla karşılaştır. Zorlandığın soruları tekrar çöz.'],
-  ['Günlük yarışma', 'Ana sayfadaki günlük yarışmayla bilgini sınayabilirsin.', 'Kazandığın puanları Puan Geçmişim bölümünde görebilirsin.'],
-  ['Duyurular ve mesajlar', 'Yenilikleri takip etmek için duyurulara göz at.', 'Bir arkadaşına yazmak istersen mesajlar bölümünü aç.'],
-  ['Destek Merkezi', 'Bir sorunla karşılaşırsan Destek Merkezinden yardım iste.', 'Hangi sayfada ne olduğunu anlat. Şifreni paylaşma.'],
-  ['Şimdi sıra sende', 'Bugün bir ders seç. Bir notu kendi cümlelerinle özetle.', 'Sonra kendine bir soru sor. İyi çalışmalar!'],
+  ["EconNotes’a hoş geldin", "Merhaba! EconNotes’a hoş geldin!", "Burada ders notlarını bulabilir, sınava hazırlanabilirsin."],
+  ["Menüyü keşfet", "Menü bilgisayarda solda, telefonda sağ altta.", "Hadi, menüden Notlar’ı açalım."],
+  ["Üniversiteni seç", "Önce üniversiteni seç. Biz Düzce’yle başlayalım.", "İşte derslerin! Her birinin kendi klasörü var."],
+  ["Ders klasörleri", "Kartın altında kaç not olduğunu görebilirsin.", "Bugün biraz Mikro İktisat çalışalım mı?"],
+  ["Notunu bul", "Listede aradığın konuyu bulamadın mı?", "Arama kutusuna talep yaz. İşte aradığımız not!"],
+  ["Önizleme ve indirme", "Önizle’ye dokun ve sayfaya basılı tut.", "İndirme hakkın varsa, İndir’e dokunup notunu sakla."],
+  ["Notunu paylaş", "Sen de notlarını paylaşmak ister misin? Not Ekle’ye dokun.", "Ders bilgilerini gir. Paylaşma iznin olan dosyayı seç."],
+  ["Çalışma Stüdyosu", "Şimdi sıra sende! Çalışma Stüdyosu’nu aç.", "Burada kendi notunu yükleyebilir ya da metnini yapıştırabilirsin."],
+  ["Notuna soru sor", "Aklına takılanı kendi cümlelerinle sor.", "Mesela, talep eğrisini anlatıp üç soru hazırlar mısın?"],
+  ["Rahat okuma", "Kaynağa dönmek için Notu oku’ya dokun.", "Yazılar küçük mü geldi? Tek dokunuşla büyüt."],
+  ["Günlük Bilgi Yarışması", "Kısa bir mola! Bilgini sınamaya ne dersin?", "Ana sayfadan günlük yarışmaya katılabilirsin."],
+  ["Pazartesi Şans Çarkı", "Bir de pazartesi sürprizimiz var!", "Şans çarkını aç. Hakkın hazırsa çevir, ödülünü gör."],
+  ["Mesajlar ve destek", "Mesajlar’da arkadaşını ekle, sonra ona yazabilirsin.", "Yardıma ihtiyacın olursa Destek Merkezi yanında."],
+  ["Şimdi sıra sende", "Bugün bir ders seç ve ilk sorunu sor.", "İyi çalışmalar!"],
 ] as const;
 
 export const INTRO_DURATION = introChapters.length * 2 * CUE_SECONDS;
