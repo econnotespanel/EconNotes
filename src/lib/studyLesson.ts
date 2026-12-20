@@ -34,10 +34,10 @@ export function lessonFromGuide(summary: SummaryContent, plan: VideoScenarioPlan
   const keyFacts = scenes.map(s => s.keyTakeaways[0]);
   const examQuestions = (summary.practice || []).flatMap(q => {
     if (!q.options?.length) return [];
-    const correctIndex = q.options.indexOf(q.answer.toLocaleLowerCase('tr-TR'));
+    const correctIndex = q.options.findIndex(o => o.toLocaleLowerCase('tr-TR') === q.answer.toLocaleLowerCase('tr-TR'));
     if (correctIndex < 0) return [];
     return [{ question: q.prompt, correctIndex, options: q.options, explanation: q.answer + ' · ' + q.ref,
-      sceneIndex: Math.max(0, scenes.findIndex(s => s.ref === q.ref)) }];
+      sceneIndex: Math.max(0, scenes.findIndex(s => s.ref === (q.sectionRef || q.ref))) }];
   });
   return {
     guideVideo: true, guideLocal: localOnly, guideVoice: request?.voice || 'warm', guidePace: plan?.speechPace || request?.pace || 'normal',
@@ -65,7 +65,7 @@ export function attachStudyPack(summary: SummaryContent, request: StudyRequest, 
       return { ...section, content: lines.filter(l => keys.has(l)).join('\n') };
     });
     const refs = new Set(sections.map(s => s.pageRange));
-    pack.video = lessonFromGuide({ ...summary, sections, practice: summary.practice?.filter(q => refs.has(q.ref)) },
+    pack.video = lessonFromGuide({ ...summary, sections, practice: summary.practice?.filter(q => refs.has(q.sectionRef || q.ref)) },
       undefined, title, localOnly, request);
   }
   summary.studyPack = pack;

@@ -1,6 +1,6 @@
 import { ArrowRight, ClipboardPaste, FileUp, FolderOpen, Loader2, Sparkles, X } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { extractUploadedSource } from '@/lib/studySourceProcessor';
+import { readStudyFiles } from '@/lib/studySourceProcessor';
 import { cn } from '@/lib/utils';
 import type { ExtractedSourceItem } from '@/types/study';
 import { unreadableNote } from '@/lib/sourceReadability';
@@ -46,10 +46,17 @@ export function StudyStart({ entry, onEntryChange, sources, openSource, children
   const [reading, setReading] = useState<{ status: string; pct: number } | null>(null);
   const picker = useRef<HTMLInputElement>(null);
   const version = useRef(0);
-  const cancelImport = useCallback(() => { version.current++; }, []);
+  const controller = useRef<AbortController | null>(null);
+  const [partial, setPartial] = useState<ExtractedSourceItem[]>([]);
+  const cancelImport = useCallback(() => {
+    version.current++;
+    controller.current?.abort();
+    controller.current = null;
+  }, []);
   useEffect(() => {
     setReading(null);
     setError('');
+    setPartial([]);
     return cancelImport;
   }, [entry, cancelImport]);
   const locked = busy || (entry === 'choose' && !!reading);
@@ -57,28 +64,29 @@ export function StudyStart({ entry, onEntryChange, sources, openSource, children
   async function importFiles(files: File[]) {
     if (!onImport || !files.length || locked) return;
     setError('');
+    setPartial([]);
     const request = ++version.current;
+    const reader = new AbortController();
+    controller.current = reader;
     setReading({ status: 'Dosya hazırlanıyor…', pct: 0 });
     try {
-      const items: ExtractedSourceItem[] = [];
-      for (const file of files) {
-        if (!/\.(pdf|pptx|docx|txt|md|jpg|jpeg|png|webp)$/i.test(file.name)) {
-          throw new Error('Bu dosya türünü okuyamıyorum. PDF, DOCX, PPTX, TXT, MD veya görsel yükleyebilirsin.');
-        }
-        const item = await extractUploadedSource(file, (pct, status) => {
-          if (request === version.current) setReading({
-            status: (files.length > 1 ? (items.length + 1) + '/' + files.length + ' · ' : '') + status,
-            pct: Math.round((items.length * 100 + Math.min(100, Math.max(0, pct))) / files.length),
-          });
-        });
-        if (request !== version.current) return;
-        items.push(item);
+      const { items, failed } = await readStudyFiles(files, true, reader.signal, progress => {
+        if (request === version.current) setReading(progress);
+      });
+      if (request !== version.current) return;
+      if (failed.length) {
+        setPartial(items);
+        setError(failed.join('\n'));
+        return;
       }
       await onImport(items);
     } catch (err) {
       if (request === version.current) setError(err instanceof Error ? err.message : 'Dosya okunamadı.');
     } finally {
-      if (request === version.current) setReading(null);
+      if (request === version.current) {
+        setReading(null);
+        controller.current = null;
+      }
     }
   }
 
@@ -118,7 +126,7 @@ export function StudyStart({ entry, onEntryChange, sources, openSource, children
                 setDragging(false);
                 void importFiles(Array.from(event.dataTransfer.files));
               }}>
-              {reading ? <div role="status" className="space-y-3 px-5 py-6 text-left">
+              {reading && <div role="status" className="space-y-3 px-5 py-6 text-left">
                 <div className="flex items-center gap-2">
                   <Loader2 className="size-5 shrink-0 animate-spin text-primary"/>
                   <span className="flex-1 text-sm font-semibold">{reading.status}</span>
@@ -127,18 +135,22 @@ export function StudyStart({ entry, onEntryChange, sources, openSource, children
                   </button>
                 </div>
                 <progress aria-label="Notu okuma" className="h-2 w-full overflow-hidden rounded-full accent-primary" value={reading.pct} max={100}/>
-              </div> :
-              <button type="button" disabled={locked} onClick={() => onImport ? picker.current?.click() : openSource('upload')}
-                className="flex w-full flex-col items-center gap-2.5 rounded-[20px] px-4 py-6 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary">
+              </div>}
+              <button type="button" hidden={!!reading} disabled={locked} onClick={() => onImport ? picker.current?.click() : openSource('upload')}
+                className="flex w-full flex-col items-center gap-2.5 rounded-[20px] [&[hidden]]:hidden px-4 py-6 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary">
                 <span className="inline-flex items-center gap-2 rounded-xl bg-primary px-6 py-3 text-sm font-semibold text-primary-foreground shadow-sm">
                   <FileUp className="size-5"/>{dragging ? 'Buraya bırak' : 'Dosya yükle'}
                 </span>
                 <span className="text-xs leading-5 text-muted-foreground">
                   {onImport && <span className="hidden sm:inline">Dosyanı sürükleyip bırakabilirsin · </span>}PDF, Word, PowerPoint, metin veya görsel
                 </span>
-              </button>}
+              </button>
             </div>
-            {error && <p role="alert" className="rounded-xl border border-destructive/20 bg-destructive/5 p-3 text-left text-sm text-destructive">{error}</p>}
+            {error && <p role="alert" className="whitespace-pre-line break-words rounded-xl border border-destructive/20 bg-destructive/5 p-3 text-left text-sm text-destructive">{error}</p>}
+            {!!partial.length && <Button disabled={locked} onClick={async () => {
+              try { await onImport?.(partial); }
+              catch (err) { setError(err instanceof Error ? err.message : 'Not eklenemedi.'); }
+            }}>Okunan {partial.length} dosyayla devam et</Button>}
             <div className="grid grid-cols-2 gap-3">
               {([['notes', FolderOpen, 'EconNotes’tan seç'], ['paste', ClipboardPaste, 'Metin yapıştır']] as const).map(([id, Icon, label]) => (
                 <button type="button" key={id} disabled={locked} onClick={() => openSource(id)}
@@ -159,10 +171,21 @@ export function StudyStart({ entry, onEntryChange, sources, openSource, children
             <span className="min-w-0 flex-1 truncate text-sm font-medium">{names}</span>
             <Button size="sm" variant="outline" disabled={locked} onClick={() => openSource('upload')}>+ Not ekle</Button>
           </div>
-          {sources.map(src => src.unreadablePages?.length ? <p key={src.id} role="status" className="rounded-xl bg-amber-500/10 p-3 text-xs text-amber-800 dark:text-amber-200">
-            {src.name} · Eksik veya az metin içeren sayfalar {src.unreadablePages.join(', ')}. Bu sayfaları ayrıca yükleyebilirsin.
-          </p> : null)}
-          <div className="h-[clamp(410px,calc(100dvh-255px),800px)]">{children}</div>
+          {sources.map(src => {
+            const warnings = (src.extractionWarnings || []).filter(w => !src.unreadablePages?.length ||
+              !/^(PDF içinde okunabilir|Sunumda yalnızca)/.test(w));
+            if (!warnings.length && !src.unreadablePages?.length) return null;
+            return <div key={src.id} role="status" className="space-y-1 break-words rounded-xl bg-amber-500/10 p-3 text-xs leading-5 text-amber-900 dark:text-amber-200">
+              {sources.length > 1 && <strong>{src.name}</strong>}
+              {!!src.unreadablePages?.length && <details open={src.unreadablePages.length <= 8}>
+                <summary className="cursor-pointer font-semibold">{src.unreadablePages.length} sayfa veya slayt okunamadı</summary>
+                <p>Çalışmaya dahil edilmeyen bölümleri ayrıca yükleyebilirsin.</p>
+                <p className="max-h-16 overflow-auto">{src.unreadablePages.join(', ')}</p>
+              </details>}
+              {warnings.map(w => <p key={w}>{w}</p>)}
+            </div>;
+          })}
+          <div className="h-[clamp(410px,calc(100dvh-285px),800px)] lg:h-[clamp(440px,calc(100dvh-255px),800px)]">{children}</div>
         </>
       )}
     </div>

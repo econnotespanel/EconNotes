@@ -246,7 +246,7 @@ export function buildCanonicalSourceAnalysis(params: {
   const unconfirmedSources = profiles.filter((p) => p.needsConfirmation);
 
   const fingerprintSeed = profiles
-    .map((p) => `${p.source.id}:${p.resolvedCourse || 'unconfirmed'}:${p.source.charCount}`)
+    .map((p) => `${p.source.id}:${p.resolvedCourse || 'unconfirmed'}:${hashStringSimple(p.source.text || '')}`)
     .sort()
     .join('|');
   const fingerprint = hashStringSimple(fingerprintSeed || 'empty');

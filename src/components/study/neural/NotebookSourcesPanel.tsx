@@ -38,7 +38,7 @@ import { analyzeSingleSource } from '@/lib/studySourceAnalysis';
 import {
   buildPastedSourceItem,
   extractFullDocumentOutline,
-  extractUploadedSource,
+  readStudyFiles,
 } from '@/lib/studySourceProcessor';
 import { cn } from '@/lib/utils';
 import type {
@@ -117,7 +117,12 @@ export function NotebookSourcesPanel({
 }: NotebookSourcesPanelProps) {
   const [dragging, setDragging] = useState(false);
   const readVersion = useRef(0);
-  useEffect(() => () => { readVersion.current++; }, []);
+  const readController = useRef<AbortController | null>(null);
+  const [partial, setPartial] = useState<ExtractedSourceItem[]>([]);
+  useEffect(() => () => {
+    readVersion.current++;
+    readController.current?.abort();
+  }, []);
   const [readStatus, setReadStatus] = useState('');
   const [readError, setReadError] = useState('');
   const [extracting, setExtracting] = useState(false);
@@ -166,16 +171,24 @@ export function NotebookSourcesPanel({
     const version = ++readVersion.current;
     setReadStatus('Dosya hazırlanıyor…');
     setExtracting(true);
+    setPartial([]);
+    const reader = new AbortController();
+    readController.current = reader;
     try {
-      const extracted: ExtractedSourceItem[] = [];
-      for (const file of Array.from(fileList)) {
-        const item = await extractUploadedSource(file, (_, label) => {
-          if (version === readVersion.current) setReadStatus(label);
-        });
-        if (version !== readVersion.current) return;
-        extracted.push(item);
+      const { items, failed } = await readStudyFiles(Array.from(fileList), !!dialogOnly, reader.signal, ({ status }) => {
+        if (version === readVersion.current) setReadStatus(status);
+      });
+      if (version !== readVersion.current) return;
+      if (failed.length) {
+        if (addDialogOpen) {
+          setPartial(items);
+          setReadError(failed.join('\n'));
+          return;
+        }
+        toast.error(failed.join('\n'));
+        if (!items.length) return;
       }
-      await onAddSources(extracted);
+      await onAddSources(items);
       onAddDialogOpenChange(false);
     } catch (err) {
       if (version !== readVersion.current) return;
@@ -506,6 +519,8 @@ export function NotebookSourcesPanel({
       <Dialog open={addDialogOpen} onOpenChange={open => {
         if (!open) {
           readVersion.current++;
+          readController.current?.abort();
+          setPartial([]);
           setLoadingNoteId(null);
           setExtracting(false);
         }
@@ -553,7 +568,15 @@ export function NotebookSourcesPanel({
             </div>
 
             <div className="min-h-0 flex-1 overflow-y-auto p-5">
-              {readError && <p role="alert" className="mb-3 rounded-xl bg-destructive/10 p-3 text-sm text-destructive">{readError}</p>}
+              {readError && <p role="alert" className="mb-3 whitespace-pre-line break-words rounded-xl bg-destructive/10 p-3 text-sm text-destructive">{readError}</p>}
+              {!!partial.length && <Button className="mb-3" onClick={async () => {
+                try {
+                  await onAddSources(partial);
+                  setPartial([]);
+                  setReadError('');
+                  onAddDialogOpenChange(false);
+                } catch (err) { setReadError(err instanceof Error ? err.message : 'Not eklenemedi.'); }
+              }}>Okunan {partial.length} dosyayla devam et</Button>}
               {/* 1. File Upload */}
               <TabsContent value="upload" className="mt-0 space-y-4">
                 <input

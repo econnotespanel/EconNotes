@@ -1,7 +1,9 @@
+import { checkReadingCancelled, garbledText } from './sourceReadability';
 import { AssistantImageItem } from '@/lib/assistantAttachments';
 
+type OcrWord = { text: string; bbox?: { x0: number; y0: number; x1: number; y1: number } };
 type TesseractWorkerInstance = {
-  recognize: (image: string) => Promise<{ data?: { text?: string; confidence?: number } }>;
+  recognize: (image: string) => Promise<{ data?: { text?: string; confidence?: number; words?: OcrWord[] } }>;
   terminate: () => Promise<void>;
 };
 
@@ -115,7 +117,7 @@ async function getSharedOcrWorker(onProgress?: OcrProgressHandler): Promise<Tess
  * Fast canvas contrast optimization capped at 1180px JPEG (0.88) so Tesseract scans
  * full textbook pages in ~2-3 seconds instead of 15-20 seconds.
  */
-async function prepareFastHighContrastJpeg(srcUrl: string, maxSize = 1180): Promise<string> {
+async function prepareFastHighContrastJpeg(srcUrl: string, maxSize = 1180, contrast = true, onReady?: (ctx: CanvasRenderingContext2D) => void): Promise<string> {
   if (typeof document === 'undefined' || isHeadlessTestEnv()) {
     return srcUrl;
   }
@@ -154,6 +156,11 @@ async function prepareFastHighContrastJpeg(srcUrl: string, maxSize = 1180): Prom
         ctx.imageSmoothingEnabled = true;
         ctx.imageSmoothingQuality = 'high';
         ctx.drawImage(img, pad, pad, targetW, targetH);
+        if (!contrast) {
+          onReady?.(ctx);
+          resolve(canvas.toDataURL('image/jpeg', 0.94));
+          return;
+        }
 
         const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
         const px = imageData.data;
@@ -186,6 +193,7 @@ async function prepareFastHighContrastJpeg(srcUrl: string, maxSize = 1180): Prom
         }
 
         ctx.putImageData(imageData, 0, 0);
+        onReady?.(ctx);
         resolve(canvas.toDataURL('image/jpeg', 0.88));
       } catch {
         resolve(srcUrl);
@@ -199,6 +207,37 @@ async function prepareFastHighContrastJpeg(srcUrl: string, maxSize = 1180): Prom
 
     img.src = srcUrl;
   });
+}
+
+// Turkish OCR sometimes returns an em dash for a standalone equals sign.
+// Require two solid horizontal strokes separated by whitespace in that exact
+// glyph's original bounding box. Never infer an operator from the course.
+function verifyOperators(raw: string, words?: OcrWord[], ctx?: CanvasRenderingContext2D) {
+  if (!ctx || !words?.length || !/\s[-—–−]\s/.test(raw)) return raw;
+  let from = 0;
+  for (const word of words) {
+    if (!word.text) continue;
+    const start = raw.indexOf(word.text, from);
+    if (start < 0) return raw;
+    from = start + word.text.length;
+    if (!word.bbox || !/^[-—–−]$/.test(word.text) || !/\s/.test(raw[start - 1] || '') ||
+        !/\s/.test(raw[from] || '')) continue;
+    const { x0, y0, x1, y1 } = word.bbox;
+    const width = x1 - x0, height = y1 - y0;
+    if (width < 7 || height < 3 || height > width * 0.85 || width > 140) continue;
+    const pixels = ctx.getImageData(x0, y0, width, height).data;
+    let strokes = 0, inStroke = false, ambiguous = false;
+    for (let y = 0; y < height; y++) {
+      let ink = 0;
+      for (let x = 0; x < width; x++) if (pixels[(y * width + x) * 4] < 145) ink++;
+      const solid = ink >= width * 0.72;
+      if (solid && !inStroke) strokes++;
+      if (!solid && ink > width * 0.22) ambiguous = true;
+      inStroke = solid;
+    }
+    if (strokes === 2 && !ambiguous) raw = raw.slice(0, start) + '=' + raw.slice(from);
+  }
+  return raw;
 }
 
 function cleanOcrMathText(raw: string): string {
@@ -215,6 +254,7 @@ function cleanOcrMathText(raw: string): string {
 function recognizeSingleImageCached(
   img: AssistantImageItem,
   onProgress?: OcrProgressHandler,
+  signal?: AbortSignal,
 ): Promise<string> {
   const studyPage = img.id.startsWith('study-page-');
   const existing = ocrCache.get(img.id);
@@ -238,14 +278,34 @@ function recognizeSingleImageCached(
           }
         };
 
+        checkReadingCancelled(signal);
         const worker = await getSharedOcrWorker(onProgress);
-        const enhancedUrl = await prepareFastHighContrastJpeg(img.previewUrl, studyPage ? 2100 : 1180);
+        let pageCanvas: CanvasRenderingContext2D | undefined;
+        const keepCanvas = studyPage ? (ctx: CanvasRenderingContext2D) => { pageCanvas = ctx; } : undefined;
+        const enhancedUrl = await prepareFastHighContrastJpeg(img.previewUrl, studyPage ? 2100 : 1180, true, keepCanvas);
         onProgress?.(38, `Görseldeki soru ve sayılar taranıyor (${img.name})...`);
+        checkReadingCancelled(signal);
         const result = await worker.recognize(enhancedUrl);
+        const read = (data: typeof result.data) => {
+          const text = cleanOcrMathText(verifyOperators(data?.text || '', data?.words, pageCanvas));
+          const confidence = data?.confidence ?? 55;
+          return { text, confidence, usable: !!text && confidence >= 55 && !garbledText(text) };
+        };
+        let best = read(result.data);
+        // Faint strokes and coloured slides sometimes disappear under strong contrast.
+        if (studyPage && (!best.usable || best.confidence < 68)) {
+          checkReadingCancelled(signal);
+          pageCanvas = undefined;
+          const normal = await prepareFastHighContrastJpeg(img.previewUrl, 2100, false, keepCanvas);
+          checkReadingCancelled(signal);
+          if (normal !== enhancedUrl) {
+            const retry = await worker.recognize(normal).catch(() => undefined);
+            const second = read(retry?.data);
+            if (second.usable && (!best.usable || second.confidence > best.confidence)) best = second;
+          }
+        }
         onProgress?.(96, 'Görsel okuma tamamlandı.');
-        const confidence = result?.data?.confidence;
-        resolve(studyPage && typeof confidence === 'number' && confidence < 55
-          ? '' : cleanOcrMathText(result?.data?.text || ''));
+        resolve(studyPage && !best.usable ? '' : best.text);
       } catch (err) {
         ocrCache.delete(img.id);
         reject(err);
@@ -279,6 +339,7 @@ export function prewarmAndCacheImageOcr(images: AssistantImageItem[]): void {
 export async function extractMathTextFromImages(
   images: AssistantImageItem[],
   onProgress?: OcrProgressHandler,
+  signal?: AbortSignal,
 ): Promise<string> {
   if (!images.length || isHeadlessTestEnv()) return '';
 
@@ -292,7 +353,7 @@ export async function extractMathTextFromImages(
         Math.min(99, Math.max(8, scaledPct)),
         images.length > 1 ? `[Görsel ${i + 1}/${images.length}] ${label}` : label,
       );
-    });
+    }, signal);
 
     if (cleaned) {
       extractedParts.push(

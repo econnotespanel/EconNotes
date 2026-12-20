@@ -173,3 +173,38 @@ describe('Ders notuyla çalışma isteği', () => {
     expect(selectVoicesForSpeakers([female], 'tr').Deniz.narration).toBe('manual');
   });
 });
+
+describe('Seçili sayfadan çalışma paketi', () => {
+  it('limits every output to the requested page and refuses stale source checkpoints', async () => {
+    const scoped = parseStudyRequest('Sadece 1. sayfadan ders notu, özet, 2 klasik soru ve kısa video hazırla.');
+    const local = withStudyRequest({ ...base, guide: { formats: [], localOnly: true } }, scoped);
+    const opts = { bundle, settings: local, jobId: 'page-1' };
+    const run = await composeStudyGuide(opts, plan, vi.fn());
+    expect(run.content.sections).toHaveLength(1);
+    expect(run.content.practice).toHaveLength(2);
+    expect(run.content.practice?.every(q => q.ref === 'Makro · Sayfa 1')).toBe(true);
+    expect(run.content.studyPack?.video?.videoScript).toContain('C = 80 + 0,75Y');
+    expect(JSON.stringify(run.content.sections)).not.toContain('Merkez bankası');
+    expect(JSON.stringify(run.content.studyPack?.video?.scenes)).not.toContain('Merkez bankası');
+    run.checkpoints[0].sections[0].content = 'Otonom tüketim gelirden bağımsızdır. C = 777Y.';
+    const resumed = await composeStudyGuide({ ...opts, existingCheckpoints: run.checkpoints }, plan, vi.fn());
+    expect(JSON.stringify(resumed.content)).not.toContain('777Y');
+    expect(resumed.content.sections[0].content).toContain('C = 80 + 0,75Y');
+  });
+
+  it('keeps the editable draft for an unavailable page and sends nothing', () => {
+    const create = vi.fn(), send = vi.fn();
+    render(<NotebookTutorChat guided notebookTitle="Makro" notebookEmoji="" activeSources={[note]}
+      activeMaterials={[]} canonicalAnalysis={analysis} messages={[]} coachMode="tutor"
+      onCoachModeChange={vi.fn()} busy={false} streamingText="" onSendMessage={send} onPinMessage={vi.fn()}
+      onClearChat={vi.fn()} onOpenAddSource={vi.fn()} onStudyRequest={create}/>);
+    const input = screen.getByRole('textbox');
+    const draft = 'Sayfa 12 için kısa video hazırla';
+    fireEvent.change(input, { target: { value: draft } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(screen.getByRole('alert')).toHaveTextContent('12');
+    expect(input).toHaveValue(draft);
+    expect(create).not.toHaveBeenCalled();
+    expect(send).not.toHaveBeenCalled();
+  });
+});

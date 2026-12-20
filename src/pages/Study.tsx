@@ -1,3 +1,4 @@
+import { scopeStudySources, searchStudySources } from '@/lib/studyReading';
 import type { StudyRequest } from '@/types/study';
 import { withStudyRequest } from '@/lib/studyRequest';
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -819,17 +820,21 @@ export default function Study() {
       );
 
       for (const source of checkedSources) assertReadableNote(source.text || '');
+      const reading = checkedSources.length ? scopeStudySources(checkedSources, params.text) : checkedSources;
+      const scoped = reading !== checkedSources;
       // Ensure active sources are indexed in IndexedDB with their OWN independent course
-      const existingDocs = await getIndexedDocuments().catch(() => []);
-      const existingDocIds = new Set(existingDocs.map((d) => d.docId));
-      for (const src of checkedSources) {
-        if (!existingDocIds.has(`direct-${src.id}`) && src.text?.trim()) {
-          await indexSourceSilent(src);
+      if (!scoped) {
+        const existingDocs = await getIndexedDocuments().catch(() => []);
+        const existingDocIds = new Set(existingDocs.map((d) => d.docId));
+        for (const src of checkedSources) {
+          if (!existingDocIds.has(`direct-${src.id}`) && src.text?.trim()) {
+            await indexSourceSilent(src);
+          }
         }
-      }
-      for (const mat of checkedMaterials) {
-        if (!existingDocIds.has(mat.id)) {
-          await indexMaterialSilent(mat);
+        for (const mat of checkedMaterials) {
+          if (!existingDocIds.has(mat.id)) {
+            await indexMaterialSilent(mat);
+          }
         }
       }
 
@@ -838,32 +843,19 @@ export default function Study() {
         ...checkedMaterials.map((m) => m.id),
       ];
 
-      const fallbackContextParts: string[] = [];
-      if (canonicalAnalysis.canonicalDigest) {
-        fallbackContextParts.push(canonicalAnalysis.canonicalDigest);
-      }
-      for (const prof of canonicalAnalysis.profiles) {
-        const src = prof.source;
-        if (src.text?.trim()) {
-          fallbackContextParts.push(
-            `### ${src.name}${prof.resolvedCourse ? ` (Ders: ${prof.resolvedCourse})` : ''}\n${src.text.slice(0, 8000)}`,
-          );
-        }
-      }
-
       const res = await routedRagAnswer({
         question: params.text,
-        docIds: activeDocIds,
-        history: priorHistory,
+        docIds: scoped ? [] : activeDocIds,
+        history: scoped ? [] : priorHistory,
+        sourceHits: searchStudySources(reading, params.text),
         coachMode: modeToUse,
         images: params.images?.map((i) => ({
           data: i.base64,
           mimeType: i.mimeType,
           name: i.name,
         })),
-        fallbackContextText: fallbackContextParts.join('\n\n'),
         notebookTitle: guided ? checkedSources.map(src => src.name).join(' · ').slice(0, 120) : activeNotebook.title,
-        course: canonicalAnalysis.primaryCourseLabel || null,
+        course: scoped ? null : canonicalAnalysis.primaryCourseLabel || null,
         onToken: (partial) => setStreamingText(partial),
       });
 
@@ -1034,6 +1026,15 @@ export default function Study() {
       return;
     }
 
+    if (request) {
+      try {
+        allSelectedSources = scopeStudySources(allSelectedSources, request.instruction);
+      } catch (error) {
+        toast.error(error instanceof Error ? error.message : 'Sayfa seçimi geçersiz.');
+        return;
+      }
+    }
+
     // Build shared Canonical Source Analysis over the exact checked sources
     // Özet üretiminde önceki AI özetlerinin başlıklarını yeni analize kesinlikle enjekte etme
     const freshAnalysis = options?.videoScenarioPlan && videoAnalysis ? videoAnalysis : buildCanonicalSourceAnalysis({
@@ -1171,7 +1172,7 @@ export default function Study() {
       const enrichedContent = {
         ...(result.content || {}),
         metadata: {
-          ...((result.content as Record<string, any>)?.metadata || {}),
+          ...(result.content?.metadata || {}),
           sourceFingerprint: freshAnalysis.fingerprint,
           sourceIds: bundle.sourceIds || [],
           analyzedCourses: freshAnalysis.distinctCourses,

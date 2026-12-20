@@ -1,3 +1,4 @@
+import { scopeStudySources } from './studyReading';
 import { sanitizeSummaryContent } from './academicTextSanitizer';
 import { buildGuideTopics, composeSection, formats, firstSourceTable, guideSentences, orderChapters, practiceQuestions, type Topic } from './studyGuide';
 import type { AnalyzedDocumentPlan } from './studyDocumentAnalyzer';
@@ -43,7 +44,8 @@ export async function composeStudyGuide(opts: Options, plan: AnalyzedDocumentPla
   const depth = settings.summaryDepth;
   const preference = settings.guide!;
   const request = preference.request;
-  const { topics: raw, warnings } = buildGuideTopics(bundle.sources, depth, video, request);
+  const sources = request ? scopeStudySources(bundle.sources, request.instruction) : bundle.sources;
+  const { topics: raw, warnings } = buildGuideTopics(sources, depth, video, request);
   if (!raw.length) throw new Error('Okunabilir içerik bulunamadı. Metin katmanlı dosya yükle veya notu metin olarak yapıştır.');
   const topics = orderChapters(raw, video ? settings.videoScenarioPlan?.chapters : undefined);
   const groups = batches(topics);
@@ -63,7 +65,13 @@ export async function composeStudyGuide(opts: Options, plan: AnalyzedDocumentPla
   for (const [i, group] of groups.entries()) {
     checkAborted();
     const previous = opts.existingCheckpoints?.find(cp => cp.chunkIndex === i && cp.status === 'completed'
-      && cp.sections.length === group.length && group.every((g, j) => cp.sections[j].heading === g.title && cp.sections[j].pageRange === g.ref));
+      && cp.sections.length === group.length && group.every((g, j) => {
+        const saved = cp.sections[j];
+        const lines = guideSentences(saved.content);
+        return saved.heading === g.title && saved.pageRange === g.ref && lines.length > 0
+          && lines.every(line => g.evidence.includes(line))
+          && (saved.takeaways || []).every(t => g.evidence.some(line => t.endsWith(' · ' + line)));
+      }));
     if (previous && previous.guideAssisted !== undefined) {
       checkpoints.push(previous);
       continue;
@@ -143,8 +151,8 @@ export async function composeStudyGuide(opts: Options, plan: AnalyzedDocumentPla
     overview: highlights.join(' '), sections,
     keyPoints: sections.flatMap(s => guideSentences(s.content).filter(t => /[=≤≥≈]|[−-]\d|%\d/.test(t)))
       .filter((s, i, all) => !highlights.includes(s) && all.indexOf(s) === i).slice(0, 6),
-    practice, comparativeMatrix: video || request?.exclusive ? undefined : firstSourceTable(bundle.sources), keyTerms: terms, extractionNotices: notices, disciplineTag: bundle.course,
-    sourceCourseBreakdown: bundle.sources.map(s => ({ sourceName: s.name, course: s.course || bundle.course, pagesOrSlides: s.pagesOrSlides })),
+    practice, comparativeMatrix: video || request?.exclusive ? undefined : firstSourceTable(sources), keyTerms: terms, extractionNotices: notices, disciplineTag: bundle.course,
+    sourceCourseBreakdown: sources.map(s => ({ sourceName: s.name, course: s.course || bundle.course, pagesOrSlides: s.pagesOrSlides })),
     documentProfile: plan.profile,
     metadata: { jobId, sourceMode, summaryDepth: depth, deepResearch: false, examMode: settings.examMode,
       analyzedAt, sourceIds: bundle.sources.map(s => s.id), sourceFingerprint: bundle.sourceFingerprint,

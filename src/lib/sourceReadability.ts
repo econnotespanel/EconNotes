@@ -3,7 +3,13 @@
 export function garbledText(raw: string): boolean {
   const text = raw.normalize('NFC').replace(/^--- (?:Sayfa|Slayt) \d+ ---$/gm, '').trim();
   const compact = text.replace(/\s/g, '');
-  if ((compact.match(/[\uFFFD\u0000-\u0008\uE000-\uF8FF]/gu) || []).length >= 3) return true;
+  let brokenGlyphs = 0;
+  for (let i = 0; i < compact.length; i++) {
+    const code = compact.charCodeAt(i);
+    if (code === 0xfffd || code <= 8 || (code >= 0xe000 && code <= 0xf8ff)) {
+      if (++brokenGlyphs >= 3) return true;
+    }
+  }
   if (compact.length < 30) return false;
   const words = text.match(/\p{L}+/gu) || [];
   const count = words.length;
@@ -28,4 +34,8 @@ export const RETRY_NOTE = 'Notun yazıları güvenilir biçimde okunamadı. Dosy
 
 export function assertReadableNote(text: string) {
   if (unreadableNote(text)) throw new Error(RETRY_NOTE);
+}
+
+export function checkReadingCancelled(signal?: AbortSignal) {
+  if (signal?.aborted) throw signal.reason || new DOMException('Dosya okuma durduruldu.', 'AbortError');
 }

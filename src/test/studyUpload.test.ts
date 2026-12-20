@@ -74,3 +74,83 @@ describe('Çalışma Stüdyosu dosya okuma', () => {
     expect(result).toMatchObject({ kind: 'text', text: 'İş güç' });
   });
 });
+
+describe('Dışarıdan eklenen notların bütünlüğü', () => {
+  it('recovers scans past the twelfth page and preserves original page numbers', async () => {
+    ocr.mockImplementation(async ([image]) => image.name + ' için güvenilir bir ders anlatımı.');
+    const src = await extractUploadedSource(pdf(...Array(16).fill('')));
+    expect(ocr).toHaveBeenCalledTimes(16);
+    expect(src.text).toContain('--- Sayfa 16 ---\nSayfa 16 için');
+    expect(src.recoveredPages).toEqual(Array.from({ length: 16 }, (_, i) => i + 1));
+    expect(src.unreadablePages).toBeUndefined();
+  });
+
+  it('stops between OCR pages and releases the PDF on cancellation', async () => {
+    const controller = new AbortController();
+    const file = pdf('', '', '');
+    const doc = await getDocument().promise;
+    doc.destroy = vi.fn();
+    ocr.mockImplementation(async () => { controller.abort(); return legal; });
+    await expect(extractUploadedSource(file, undefined, controller.signal)).rejects.toMatchObject({ name: 'AbortError' });
+    expect(ocr).toHaveBeenCalledTimes(1);
+    expect(doc.destroy).toHaveBeenCalledTimes(1);
+  });
+
+  it('joins consecutive Turkish glyph runs without swallowing real spaces or short equations', async () => {
+    const file = pdf('', 'Y = C + I + G');
+    const doc = await getDocument().promise;
+    const original = doc.getPage;
+    const glyph = (str: string, x: number, width: number) => ({ str, width, transform: [12, 0, 0, 12, x, 100] });
+    doc.getPage = (n: number) => n !== 1 ? original(n) : {
+      getTextContent: async () => ({ items: [glyph('Tüke', 10, 22), glyph('tim', 32, 14), glyph('gelire bağlıdır.', 50, 90)] }),
+    };
+    const src = await extractUploadedSource(file);
+    expect(src.text).toContain('Tüketim gelire bağlıdır.');
+    expect(src.text).toContain('Y = C + I + G');
+    expect(ocr).not.toHaveBeenCalled();
+  });
+
+  it('reads a UTF-16 Turkish file exported from a Windows editor', async () => {
+    const bytes = new Uint16Array([...('\uFEFF' + legal)].map(c => c.charCodeAt(0)));
+    const src = await extractUploadedSource(new File([bytes], 'Ders.txt'));
+    expect(src.text).toBe(legal);
+  });
+
+  it('follows PowerPoint presentation order and the matching speaker note relationship', async () => {
+    const { default: JSZip } = await import('jszip');
+    const zip = new JSZip();
+    zip.file('ppt/presentation.xml', '<p:presentation xmlns:p="p" xmlns:r="r"><p:sldIdLst><p:sldId r:id="b"/><p:sldId r:id="a"/></p:sldIdLst></p:presentation>');
+    zip.file('ppt/_rels/presentation.xml.rels', '<Relationships><Relationship Id="a" Target="slides/slide1.xml"/><Relationship Id="b" Target="slides/slide2.xml"/></Relationships>');
+    const body = (s: string) => '<a:p xmlns:a="a"><a:r><a:t>' + s + '</a:t></a:r></a:p>';
+    zip.file('ppt/slides/slide1.xml', body('Son bölümde para arzı'));
+    zip.file('ppt/slides/slide2.xml', body('İlk bölümde enflasyon'));
+    zip.file('ppt/slides/_rels/slide2.xml.rels', '<Relationships><Relationship Target="../notesSlides/notesSlide9.xml"/></Relationships>');
+    zip.file('ppt/notesSlides/notesSlide9.xml', body('Enflasyonda fiyat endeksini ele al.'));
+    const src = await extractUploadedSource(new File([await zip.generateAsync({ type: 'arraybuffer' })], 'Para.pptx'));
+    expect(src.text).toContain('--- Slayt 1 ---\nİlk bölümde enflasyon');
+    expect(src.text).toContain('--- Slayt 2 ---\nSon bölümde para arzı');
+    expect(src.text).toContain('Enflasyonda fiyat endeksini ele al.');
+  });
+});
+
+describe('Görsel olarak kaydedilmiş Office notları', () => {
+  it.each(['docx', 'pptx'])('reads only referenced embedded images in %s', async extension => {
+    ocr.mockResolvedValue(legal);
+    const { default: JSZip } = await import('jszip');
+    const zip = new JSZip();
+    const word = extension === 'docx';
+    const prefix = word ? 'word' : 'ppt';
+    const path = word ? 'word/document.xml' : 'ppt/slides/slide1.xml';
+    const relationPath = word ? 'word/_rels/document.xml.rels' : 'ppt/slides/_rels/slide1.xml.rels';
+    const drawing = '<a:blip xmlns:a="a" xmlns:r="r" r:embed="scan"/>';
+    zip.file(path, word ? '<w:body xmlns:w="w"><w:p>' + drawing + '</w:p></w:body>' : drawing);
+    zip.file(relationPath, '<Relationships><Relationship Id="scan" Target="' + (word ? '' : '../') +
+      'media/page.png"/><Relationship Id="unused" Target="media/other.png"/></Relationships>');
+    zip.file(prefix + '/media/page.png', 'scan');
+    zip.file(prefix + '/media/other.png', 'unused');
+    const src = await extractUploadedSource(new File([await zip.generateAsync({ type: 'arraybuffer' })], 'Not.' + extension));
+    expect(ocr).toHaveBeenCalledOnce();
+    expect(src.text).toContain(legal);
+    expect(src.isScannedOcr).toBe(true);
+  });
+});

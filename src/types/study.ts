@@ -19,6 +19,7 @@ export interface StudyRequest {
 export interface GuideQuestion {
   format: GuideFormat;
   ref: string;
+  sectionRef?: string;
   prompt: string;
   answer: string;
   evidence?: string;
@@ -473,6 +474,7 @@ export interface ExtractedSourceItem {
   pagesOrSlides: number;
   totalPagesInFile?: number;
   unreadablePages?: number[];
+  recoveredPages?: number[];
   extractionWarnings?: string[];
   wordCount: number;
   charCount: number;

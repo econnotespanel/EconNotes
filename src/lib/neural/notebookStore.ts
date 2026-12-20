@@ -52,7 +52,8 @@ function sanitizeSourceForStorage(src: ExtractedSourceItem, maxChars = 120_000):
     text: (src.text || '').slice(0, maxChars),
     pagesOrSlides: src.pagesOrSlides,
     totalPagesInFile: src.totalPagesInFile,
-    unreadablePages: src.unreadablePages?.slice(0, 50),
+    unreadablePages: src.unreadablePages,
+    recoveredPages: src.recoveredPages,
     extractionWarnings: src.extractionWarnings?.slice(0, 8),
     wordCount: src.wordCount,
     charCount: src.charCount,
@@ -82,9 +83,13 @@ export function loadUserNotebooks(userId: string): StudioNotebook[] {
           const rawSources = Array.isArray(nb.sources) ? nb.sources : [];
           // Self-heal any previously cached sources whose course was not explicitly confirmed by user
           // so stale cross-notebook course labels (e.g. "Turizm Ekonomisi" on Ottoman Economic History) never linger
-          const healedSources = rawSources.map((src) =>
-            src && !src.courseConfirmedByUser ? enrichSourceWithCourseDetection(src) : src,
-          );
+          const healedSources = rawSources.map(src => {
+            const item = src && !src.courseConfirmedByUser ? enrichSourceWithCourseDetection(src) : src;
+            if (!item?.text || item.charCount <= item.text.length) return item;
+            const notice = 'Cihazda notun yalnızca ilk bölümü saklanabildi. Tamamıyla çalışmak için dosyayı yeniden yükle.';
+            return { ...item, wordCount: item.text.trim().split(/\s+/).length, charCount: item.text.length,
+              extractionWarnings: [notice, ...(item.extractionWarnings || []).filter(w => w !== notice)] };
+          });
           const distinctCourses = Array.from(
             new Set(healedSources.map((s) => s?.course).filter((c): c is string => Boolean(c))),
           );

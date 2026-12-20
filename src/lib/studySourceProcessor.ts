@@ -1,4 +1,4 @@
-import { assertReadableNote } from './sourceReadability';
+import { assertReadableNote, checkReadingCancelled } from './sourceReadability';
 import { extractFile, readStudyImage, type ExtractedImagePage } from '@/lib/extractFile';
 import {
   detectCourseIdentity,
@@ -662,16 +662,51 @@ export function sliceContextForSection(
   return [positionalSlice, ...matchedChunks].filter(Boolean).join('\n\n').slice(0, maxSliceChars);
 }
 
+export async function readStudyFiles(
+  files: File[],
+  guided: boolean,
+  signal: AbortSignal,
+  onProgress: (progress: { status: string; pct: number }) => void,
+) {
+  const items: ExtractedSourceItem[] = [];
+  const failed: string[] = [];
+  for (const [i, file] of files.entries()) {
+    try {
+      if (guided && !/\.(pdf|pptx|docx|txt|md|jpg|jpeg|png|webp)$/i.test(file.name)) {
+        throw new Error('Bu dosya türünü okuyamıyorum. PDF, DOCX, PPTX, TXT, MD veya görsel yükleyebilirsin.');
+      }
+      const item = await extractUploadedSource(file, (pct, status) => {
+        onProgress({
+          status: (files.length > 1 ? (i + 1) + '/' + files.length + ' · ' : '') + status,
+          pct: Math.round((i * 100 + Math.min(100, Math.max(0, pct))) / files.length),
+        });
+      }, signal);
+      checkReadingCancelled(signal);
+      if (guided && (!item.text.trim() || /\[(?:Taranmış PDF|Görsel Ders Notu:|Ses Kaydı:)/iu.test(item.text))) {
+        throw new Error('Metin okunamadı. Daha net bir kopya yükle veya metni yapıştır.');
+      }
+      items.push(item);
+    } catch (err) {
+      checkReadingCancelled(signal);
+      failed.push(file.name + ' · ' + (err instanceof Error ? err.message : 'Dosya okunamadı.'));
+    }
+  }
+  return { items, failed };
+}
+
 export async function extractUploadedSource(
   file: File,
   onProgress?: (pct: number, label: string) => void,
+  signal?: AbortSignal,
 ): Promise<ExtractedSourceItem> {
-  const extracted = await extractFile(file, onProgress);
+  const extracted = await extractFile(file, onProgress, signal);
+  checkReadingCancelled(signal);
   const cleanName = file.name.replace(/\.[^.]+$/, '');
 
   if (extracted.kind === 'image') {
     onProgress?.(60, 'Görsel üzerindeki metin okunuyor…');
-    const ocrText = await readStudyImage({ data: extracted.data, mimeType: extracted.mime, pageLabel: file.name }).catch(() => '');
+    const ocrText = await readStudyImage({ data: extracted.data, mimeType: extracted.mime, pageLabel: file.name }, signal).catch(() => '');
+    checkReadingCancelled(signal);
     const bodyText =
       ocrText.trim() || `[Görsel Ders Notu: ${file.name} — Görsel Zekâ ile Doğrudan Analiz Edilecek]`;
     const imgDetect = detectCourseIdentity({
@@ -748,8 +783,9 @@ export async function extractUploadedSource(
     pagesOrSlides: estimatePagesOrSlides(extracted.text, extracted.pages),
     totalPagesInFile: extracted.totalPages,
     unreadablePages: extracted.unreadablePages,
+    recoveredPages: extracted.recoveredPages,
     extractionWarnings: extracted.warnings,
-    wordCount: countWords(extracted.text),
+    wordCount: countWords(extracted.text.replace(/^--- (?:Sayfa|Slayt) \d+ ---$|^\[UYARI:.*\]$/gm, '')),
     charCount: extracted.text.length,
     isScannedOcr: extracted.isScannedOcr,
     images: extracted.images,

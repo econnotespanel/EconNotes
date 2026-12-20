@@ -22,7 +22,8 @@ export function buildRecallCards(summary: SummaryContent): RecallCard[] {
   const cards: RecallCard[] = [];
   const seen = new Set<string>();
   const questions = summary.practice?.length ? summary.practice
-    : practiceQuestions(bySection, ['test', 'gap'], 8);
+    : practiceQuestions(bySection.map(s => ({ ...s, evidence: s.evidence.filter(line => !line.includes('=')) })),
+      ['test', 'gap'], 8);
   for (const q of questions) {
     if (typeof q?.evidence !== 'string' || !q.evidence.trim() || garbledText(q.evidence)
       || typeof q.prompt !== 'string' || !q.prompt.trim() || typeof q.answer !== 'string' || !q.answer.trim() || !['test', 'gap', 'written', 'boolean'].includes(q.format)) continue;
@@ -32,7 +33,7 @@ export function buildRecallCards(summary: SummaryContent): RecallCard[] {
     if (q.format === 'boolean' && !/^(?:Doğru|Yanlış)(?:[.\s]|$)/u.test(q.answer)) continue;
     const evidence = clean(q.evidence);
     if (seen.has(evidence)) continue;
-    const source = sections.find(s => (!q.ref || q.ref === s.pageRange) && s.text.includes(evidence));
+    const source = sections.find(s => (!q.ref || (q.sectionRef || q.ref) === s.pageRange) && s.text.includes(evidence));
     cards.push({ ...q, evidence, topic: source?.heading || q.ref || 'Ders notu',
       context: source?.text });
     seen.add(evidence);

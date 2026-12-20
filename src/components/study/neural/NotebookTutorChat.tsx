@@ -23,6 +23,8 @@ import {
   Wand2,
   X,
 } from 'lucide-react';
+import { NotePreview } from './NotePreview';
+import { scopeStudySources } from '@/lib/studyReading';
 import { isCreationRequest, outputLabels, parseStudyRequest } from '@/lib/studyRequest';
 import type { StudyOutput, StudyRequest } from '@/types/study';
 import AcademicMarkdown from '@/components/AcademicMarkdown';
@@ -145,6 +147,8 @@ export function NotebookTutorChat({
   );
   const [selectedDocId, setSelectedDocId] = useState<string | null>(null);
   const [input, setInput] = useState('');
+  const [scopeError, setScopeError] = useState('');
+  useEffect(() => setScopeError(''), [input, activeSources]);
   const [attachments, setAttachments] = useState<NotebookAttachmentImage[]>([]);
   const [expandedCitationKey, setExpandedCitationKey] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -344,6 +348,14 @@ export function NotebookTutorChat({
     const text = (overrideText ?? input).trim();
     const currentImages = overrideText ? [] : attachments;
     if ((!text && currentImages.length === 0) || busy) return;
+
+    if (activeSources.length && !overrideText) {
+      try { scopeStudySources(activeSources, text); }
+      catch (err) {
+        setScopeError(err instanceof Error ? err.message : 'Sayfa seçimi geçersiz.');
+        return;
+      }
+    }
 
     if (!overrideText && creating && onStudyRequest) {
       if (!activeSources.length) {
@@ -636,6 +648,11 @@ export function NotebookTutorChat({
                   <div className={guided ? 'sm:pt-3' : 'rounded-2xl border border-primary/20 bg-primary/5 p-4'}>
                     <h3 className="flex items-center gap-2 text-base font-semibold"><Sparkles className="size-5 text-primary"/>Nasıl çalışmak istersin?</h3>
                     <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">İsteğini yaz veya bir başlangıç seç. Göndermeden önce düzenleyebilirsin.</p>
+                    {guided && activeSources.length === 1 && <NotePreview key={activeSources[0].id}
+                      source={activeSources[0]} topics={briefing.topics} choose={prompt => {
+                        setInput(prompt); setAction('create'); setChosen(null);
+                        composerRef.current?.focus();
+                      }} />}
                     <div className="mt-4 grid gap-2.5 sm:grid-cols-3">
                       {([
                         [Target, 'Akıllı Prova', 'Yanlışlarına göre tekrar', 'Akıllı Prova için notumdan 6 test sorusu ve kısa bir video özeti hazırla.', 'bg-teal-500/10 text-teal-700 dark:text-teal-300'],
@@ -1157,6 +1174,7 @@ export function NotebookTutorChat({
           </Button>
         </div>
 
+        {scopeError && <p role="alert" className="mt-1.5 text-xs text-destructive">{scopeError}</p>}
         {!guided && !creating && (
           <label className="mt-2 flex items-center justify-center gap-2 text-xs text-muted-foreground">
             Anlatım
@@ -1166,7 +1184,7 @@ export function NotebookTutorChat({
             </select>
           </label>
         )}
-        {(guided || creating) && <p className="mt-1.5 text-center text-[11px] text-muted-foreground">
+        {!scopeError && (guided || creating) && <p className="mt-1.5 text-center text-[11px] text-muted-foreground">
           {guided ? (creating ? 'Seçili içerikleri değiştirebilirsin.' : 'Yanıtlar seçtiğin notlara dayanır.') :
             'İstediğin konuyu ve soru türünü yaz. Enter ile oluştur.'}
         </p>}

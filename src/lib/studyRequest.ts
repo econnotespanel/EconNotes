@@ -49,7 +49,7 @@ export function parseStudyRequest(text: string): StudyRequest {
   const namedTopic = instruction.match(/^(?:(?:bana|lütfen)\s+)?([^,.;\n]{2,62}?)\s+(?:konusu(?:nda|nu)?|hakkında|üzerine|ile ilgili)(?=\s|$)/iu)?.[1];
   const target = instruction.match(/[“"]([^"”]{2,90})[”"]/u)?.[1] ||
     instruction.match(/(?:sadece|yalnızca|özellikle|odak\s*:)\s+(.{2,78}?)(?=\s+(?:konusu|hakkında|üzerine|kısmı|özetle|anlat|açıkla|ile ilgili|için|ayrıntılı|detaylı|kapsamlı|kısa|hazırla|ve \d|\d+ (?:soru|test))|[,.;\n]|$)/iu)?.[1] || namedTopic;
-  const focus = target?.trim() && !/^(?:\d|bir |test|soru|ozet|video|kisa|ayrintili|detayli|kapsamli|sesli|karisik|ders not|notlar|notu|kaynak|yukledi|bu |verdig|metin|secili|pdf|belge|notta|dosya|klasik)/.test(normalise(target)) ? target.trim() : undefined;
+  const focus = target?.trim() && !/^(?:\d|sayfa|slayt|bir |test|soru|ozet|video|kisa|ayrintili|detayli|kapsamli|sesli|karisik|ders not|notlar|notu|kaynak|yukledi|bu |verdig|metin|secili|pdf|belge|notta|dosya|klasik)/.test(normalise(target)) ? target.trim() : undefined;
   return {
     instruction, outputs, formats: formats.length ? formats : /karisik|her tur/.test(s)
       ? ['test', 'written', 'boolean', 'gap'] : ['test'],

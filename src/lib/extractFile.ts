@@ -1,4 +1,4 @@
-import { garbledText, RETRY_NOTE } from './sourceReadability';
+import { checkReadingCancelled, garbledText, RETRY_NOTE } from './sourceReadability';
 import * as pdfjsLib from 'pdfjs-dist';
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.js?url';
 import JSZip from 'jszip';
@@ -22,6 +22,7 @@ export type Extracted =
       pages?: number;
       totalPages?: number;
       unreadablePages?: number[];
+      recoveredPages?: number[];
       warnings?: string[];
       images?: ExtractedImagePage[];
       isScannedOcr?: boolean;
@@ -349,12 +350,14 @@ interface PdfTextItemLike {
   str?: string;
   hasEOL?: boolean;
   transform?: number[];
+  width?: number;
 }
 
 function formatPdfItemsToText(items: PdfTextItemLike[]): string {
   const lines: string[] = [];
   let currentLine = '';
   let lastY: number | null = null;
+  let rightEdge: number | undefined;
 
   for (const it of items) {
     if (!it || typeof it !== 'object' || !('str' in it)) continue;
@@ -365,7 +368,12 @@ function formatPdfItemsToText(items: PdfTextItemLike[]): string {
       if (currentLine.trim()) lines.push(currentLine.trim());
       currentLine = str;
     } else {
+      // PDF fonts can split a single Turkish word across multiple glyph runs.
+      const x = it.transform?.[4];
+      const gap = x !== undefined && rightEdge !== undefined ? x - rightEdge : Infinity;
+      const tolerance = Math.min(1.8, Math.max(0.3, Math.abs(it.transform?.[0] || 0) * 0.12));
       const needsSpace =
+        Math.abs(gap) > tolerance &&
         currentLine.length > 0 &&
         str.length > 0 &&
         !currentLine.endsWith(' ') &&
@@ -378,6 +386,8 @@ function formatPdfItemsToText(items: PdfTextItemLike[]): string {
       lines.push(currentLine.trim());
       currentLine = '';
     }
+    rightEdge = !it.hasEOL && it.transform && it.width && it.width > 0 && it.transform[0] > 0
+      ? it.transform[4] + it.width : undefined;
     if (y !== null) lastY = y;
   }
 
@@ -407,7 +417,11 @@ async function renderPage(pdf: pdfjsLib.PDFDocumentProxy, num: number): Promise<
   }
 }
 
-export async function readStudyImage(image: ExtractedImagePage): Promise<string> {
+function isFormula(text: string) {
+  return /^\s*[\p{L}][\p{L}\d_()'₀-₉ ]{0,14}\s*=\s*[\p{L}\d(√∑−+-][\p{L}\d()\s√∑.,^₀-₉_+*/×÷−-]+\.?\s*$/u.test(text);
+}
+
+export async function readStudyImage(image: ExtractedImagePage, signal?: AbortSignal): Promise<string> {
   const { extractMathTextFromImages } = await import('./imageMathOcr');
   const mimeType = image.mimeType === 'image/png' || image.mimeType === 'image/webp' ? image.mimeType : 'image/jpeg';
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -416,20 +430,66 @@ export async function readStudyImage(image: ExtractedImagePage): Promise<string>
       extractMathTextFromImages([{
         id: 'study-page-' + crypto.randomUUID(), kind: 'image', name: image.pageLabel || 'Ders notu', sizeLabel: '',
         mimeType, base64Data: image.data, previewUrl: 'data:' + mimeType + ';base64,' + image.data,
-      }]),
-      new Promise<string>(resolve => { timer = setTimeout(() => resolve(''), 40_000); }),
+      }], undefined, signal),
+      new Promise<string>((_, reject) => { timer = setTimeout(() => reject(new Error('Görsel okuma zaman aşımı.')), 40_000); }),
     ]);
     const clean = stripTechnicalMarkup(text).trim();
-    return clean.length >= 15 && !garbledText(clean) && /\p{L}{3}/u.test(clean) ? clean : '';
+    return !garbledText(clean) && ((clean.length >= 15 && /\p{L}{3}/u.test(clean)) || isFormula(clean)) ? clean : '';
   } finally {
     clearTimeout(timer);
   }
 }
 
+// Process only images actually referenced by the slide or document body.
+// Never request linked external content or read unused media from the archive.
+function officeReader(zip: JSZip, signal?: AbortSignal) {
+  const cache = new Map<string, string>();
+  const started = Date.now();
+  let failures = 0;
+  return async (xml: string, relations: string | undefined, folder: 'ppt' | 'word', label: string) => {
+    const rels = relations && parseXmlSafely(relations);
+    if (!rels) return '';
+    const paths = new Map<string, string>();
+    for (const rel of Array.from(rels.getElementsByTagName('*'))) {
+      const target = rel.getAttribute('Target') || '';
+      const id = rel.getAttribute('Id');
+      if (!id || rel.getAttribute('TargetMode') === 'External') continue;
+      const path = target.replace(/^(?:\.\.\/|\.\/|\/(?:ppt|word)\/)/, '');
+      if (/^media\/[^/\\]+\.(?:png|jpe?g|webp)$/i.test(path)) paths.set(id, folder + '/' + path);
+    }
+    const result = new Set<string>();
+    for (const match of xml.matchAll(/<(?:\w+:)?blip\b[^>]*\br:embed=["']([^"']+)["']/g)) {
+      checkReadingCancelled(signal);
+      const path = paths.get(match[1]);
+      if (!path || !zip.files[path]) continue;
+      if (!cache.has(path)) {
+        if (failures >= 3 || Date.now() - started > 300_000) break;
+        let text = '';
+        try {
+          const data = await zip.files[path].async('base64');
+          checkReadingCancelled(signal);
+          const mimeType = /\.png$/i.test(path) ? 'image/png' : /\.webp$/i.test(path) ? 'image/webp' : 'image/jpeg';
+          text = await readStudyImage({ data, mimeType, pageLabel: label }, signal);
+          failures = 0;
+        } catch {
+          failures++;
+        }
+        checkReadingCancelled(signal);
+        cache.set(path, text);
+      }
+      const text = cache.get(path);
+      if (text) result.add(text);
+    }
+    return [...result].join('\n\n');
+  };
+}
+
 export async function extractFile(
   file: File,
   onProgress?: (pct: number, label: string) => void,
+  signal?: AbortSignal,
 ): Promise<Extracted> {
+  checkReadingCancelled(signal);
   const name = file.name.toLowerCase();
   const mime = file.type || '';
   onProgress?.(5, 'Dosya okunuyor...');
@@ -453,15 +513,18 @@ export async function extractFile(
     const bytes = await readFileAsArrayBuffer(file);
     let rawText: string;
     try {
-      rawText = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+      const [a, b] = new Uint8Array(bytes, 0, Math.min(2, bytes.byteLength));
+      const charset = a === 0xff && b === 0xfe ? 'utf-16le' : a === 0xfe && b === 0xff ? 'utf-16be' : 'utf-8';
+      rawText = new TextDecoder(charset, { fatal: true }).decode(bytes);
     } catch {
       rawText = new TextDecoder('windows-1254').decode(bytes);
     }
+    const warnings = rawText.length > 900_000 ? ['Metnin ilk 900.000 karakteri işlendi. Devamını ayrı yükleyebilirsin.'] : undefined;
     rawText = rawText.slice(0, 900_000);
     const text = stripTechnicalMarkup(rawText);
     if (!text.trim()) throw new Error('Dosya boş.');
     onProgress?.(95, 'Metin dosyası hazır.');
-    return { kind: 'text', text };
+    return { kind: 'text', text, warnings };
   }
 
   if (name.endsWith('.pdf') || mime === 'application/pdf') {
@@ -469,114 +532,151 @@ export async function extractFile(
     const buf = await readFileAsArrayBuffer(file);
     // SECURITY (CVE-2024-4367): strictly disable PDF.js eval font compilation
     const pdf = await pdfjsLib.getDocument({ data: buf, isEvalSupported: false, disableFontFace: true }).promise;
-    const total = pdf.numPages;
-    const maxPages = Math.min(total, 500);
-    const parts: string[] = new Array(maxPages).fill('');
-    const unreadablePages: number[] = [];
-    const warnings: string[] = [];
-    const suspect = new Set<number>();
+    try {
+      const total = pdf.numPages;
+      const maxPages = Math.min(total, 500);
+      const parts: string[] = new Array(maxPages).fill('');
+      const unreadablePages: number[] = [];
+      const warnings: string[] = [];
+      const suspect = new Set<number>();
 
-    onProgress?.(20, `PDF taranıyor (${maxPages} sayfa)...`);
+      onProgress?.(20, `PDF taranıyor (${maxPages} sayfa)...`);
 
-    const BATCH = 10;
-    for (let start = 1; start <= maxPages; start += BATCH) {
-      const end = Math.min(maxPages, start + BATCH - 1);
-      await Promise.all(
-        Array.from({ length: end - start + 1 }, async (_, offset) => {
-          const pageNum = start + offset;
-          try {
-            const page = await pdf.getPage(pageNum);
-            const content = await page.getTextContent();
-            const pageText = stripTechnicalMarkup(formatPdfItemsToText((content.items || []) as any));
-            const nonWs = pageText.replace(/\s+/g, '').length;
-            if (garbledText(pageText)) {
-              suspect.add(pageNum);
-              unreadablePages.push(pageNum);
-            } else if (nonWs >= 15) {
-              parts[pageNum - 1] = `--- Sayfa ${pageNum} ---\n${pageText}`;
-            } else if (pageText.trim().length > 0) {
-              unreadablePages.push(pageNum);
-              parts[pageNum - 1] = `--- Sayfa ${pageNum} ---\n${pageText.trim()}\n[UYARI: Bu sayfada çok az metin tespit edildi; tablo, grafik veya taranmış görsel içerik olabilir.]`;
-            } else {
+      const BATCH = 10;
+      for (let start = 1; start <= maxPages; start += BATCH) {
+        checkReadingCancelled(signal);
+        const end = Math.min(maxPages, start + BATCH - 1);
+        await Promise.all(
+          Array.from({ length: end - start + 1 }, async (_, offset) => {
+            const pageNum = start + offset;
+            try {
+              const page = await pdf.getPage(pageNum);
+              const content = await page.getTextContent();
+              const pageText = stripTechnicalMarkup(formatPdfItemsToText((content.items || []) as PdfTextItemLike[]));
+              const nonWs = pageText.replace(/\s+/g, '').length;
+              if (garbledText(pageText)) {
+                suspect.add(pageNum);
+                unreadablePages.push(pageNum);
+              } else if (nonWs >= 15 || isFormula(pageText)) {
+                parts[pageNum - 1] = `--- Sayfa ${pageNum} ---\n${pageText}`;
+              } else {
+                unreadablePages.push(pageNum);
+              }
+            } catch {
               unreadablePages.push(pageNum);
             }
-          } catch {
-            unreadablePages.push(pageNum);
-          }
-        }),
-      );
-      const pct = Math.min(58, Math.round(20 + (end / maxPages) * 38));
-      onProgress?.(pct, `PDF işleniyor... (${end}/${maxPages} sayfa)`);
-    }
-
-    unreadablePages.sort((a, b) => a - b);
-    // One transcription per source page. Never append damaged glyphs to the OCR result.
-    const targets = [...unreadablePages].sort((a, b) => Number(suspect.has(b)) - Number(suspect.has(a))).slice(0, 12);
-    const images: ExtractedImagePage[] = [];
-    const readingStarted = Date.now();
-    let recovered = 0;
-    for (const [i, num] of targets.entries()) {
-      if (Date.now() - readingStarted > 60_000) break;
-      onProgress?.(60 + Math.floor(30 * i / targets.length), 'Sayfa ' + num + ' görselden okunuyor…');
-      const image = await renderPage(pdf, num);
-      if (!image) continue;
-      const clean = await readStudyImage(image).catch(() => '');
-      if (clean) {
-        parts[num - 1] = '--- Sayfa ' + num + ' ---\n' + clean;
-        recovered++;
-        unreadablePages.splice(unreadablePages.indexOf(num), 1);
-      } else if (images.length < 12) {
-        images.push(image);
+          }),
+        );
+        const pct = Math.min(58, Math.round(20 + (end / maxPages) * 38));
+        onProgress?.(pct, `PDF işleniyor... (${end}/${maxPages} sayfa)`);
       }
-    }
-    await pdf.destroy?.();
-    const extractedText = parts.filter(Boolean).join('\n\n').slice(0, 2_400_000);
-    if (!parts.some(p => p && !p.includes('[UYARI:'))) {
-      if (suspect.size) throw new Error(RETRY_NOTE);
-      if (images.length) {
-        return { kind: 'text', text: '[Taranmış PDF (' + maxPages + ' sayfa)]', pages: maxPages,
-          totalPages: total, unreadablePages, images, isScannedOcr: true };
+
+      unreadablePages.sort((a, b) => a - b);
+      // One transcription per source page. Never append damaged glyphs to the OCR result.
+      const targets = [...unreadablePages].sort((a, b) => Number(suspect.has(b)) - Number(suspect.has(a)));
+      const images: ExtractedImagePage[] = [];
+      const readingStarted = Date.now();
+      const recoveredPages: number[] = [];
+      let attempts = 0;
+      let failures = 0;
+      for (const [i, num] of targets.entries()) {
+        checkReadingCancelled(signal);
+        if (Date.now() - readingStarted > 300_000 || failures >= 3) break;
+        onProgress?.(60 + Math.floor(33 * i / targets.length),
+          'Görselden okuma ' + (i + 1) + '/' + targets.length + ' · Sayfa ' + num);
+        checkReadingCancelled(signal);
+        attempts++;
+        const image = await renderPage(pdf, num);
+        checkReadingCancelled(signal);
+        if (!image) continue;
+        let clean = '';
+        try {
+          clean = await readStudyImage(image, signal);
+          failures = 0;
+        } catch {
+          failures++;
+        }
+        checkReadingCancelled(signal);
+        if (clean) {
+          parts[num - 1] = '--- Sayfa ' + num + ' ---\n' + clean;
+          recoveredPages.push(num);
+          unreadablePages.splice(unreadablePages.indexOf(num), 1);
+        } else if (images.length < 12 && !parts.some(Boolean)) {
+          images.push(image);
+        }
       }
-      if (!extractedText) throw new Error('PDF metni okunamadı (taranmış olabilir). Daha net bir PDF yükle veya metni yapıştır.');
-    }
-    if (recovered + unreadablePages.length > targets.length || Date.now() - readingStarted > 60_000) {
-      warnings.push('Görselden okuma sınırına ulaşıldı. Eksik sayfaları ayrı yükleyebilirsin.');
-    }
-    if (total > maxPages) {
-      warnings.push(
-        `Belge toplam ${total} sayfadır; ilk ${maxPages} sayfa işlendi (sayfa ${maxPages + 1}-${total} kapsam dışı kaldı).`,
-      );
-    }
+      checkReadingCancelled(signal);
+      const fullText = parts.filter(Boolean).join('\n\n');
+      const extractedText = fullText.slice(0, 2_400_000);
+      if (fullText.length > extractedText.length) {
+        warnings.push('PDF çok uzun. İlk 2.400.000 karakter işlendi. Kalan bölümleri ayrıca yükleyebilirsin.');
+      }
+      if (!extractedText) {
+        if (suspect.size) throw new Error(RETRY_NOTE);
+        if (images.length) {
+          return { kind: 'text', text: '[Taranmış PDF (' + maxPages + ' sayfa)]', pages: maxPages,
+            totalPages: total, unreadablePages, images, isScannedOcr: true };
+        }
+        if (!extractedText) throw new Error('PDF metni okunamadı (taranmış olabilir). Daha net bir PDF yükle veya metni yapıştır.');
+      }
+      if (attempts < targets.length) {
+        warnings.push('Görselden okuma sınırına ulaşıldı. Eksik sayfaları ayrı yükleyebilirsin.');
+      }
+      if (total > maxPages) {
+        warnings.push(
+          `Belge toplam ${total} sayfadır; ilk ${maxPages} sayfa işlendi (sayfa ${maxPages + 1}-${total} kapsam dışı kaldı).`,
+        );
+      }
 
-    if (unreadablePages.length > 0) {
-      const samplePages = unreadablePages.slice(0, 12).join(', ');
-      warnings.push(
-        `PDF içinde okunabilir metin katmanı olmayan veya yalnızca görsel/grafik içeren ${unreadablePages.length} sayfa tespit edildi (Sayfa: ${samplePages}${unreadablePages.length > 12 ? '...' : ''}).`,
-      );
-    }
+      if (unreadablePages.length > 0) {
+        const samplePages = unreadablePages.slice(0, 12).join(', ');
+        warnings.push(
+          `PDF içinde okunabilir metin katmanı olmayan veya yalnızca görsel/grafik içeren ${unreadablePages.length} sayfa tespit edildi (Sayfa: ${samplePages}${unreadablePages.length > 12 ? '...' : ''}).`,
+        );
+      }
 
-    onProgress?.(95, 'PDF ders notu hazır.');
-    return {
-      kind: 'text',
-      text: extractedText,
-      isScannedOcr: recovered > 0,
-      pages: maxPages,
-      totalPages: total,
-      unreadablePages: unreadablePages.length > 0 ? unreadablePages : undefined,
-      warnings: warnings.length > 0 ? warnings : undefined,
-    };
+      onProgress?.(95, 'PDF ders notu hazır.');
+      return {
+        kind: 'text',
+        text: extractedText,
+        isScannedOcr: recoveredPages.length > 0,
+        recoveredPages: recoveredPages.length ? recoveredPages.sort((a, b) => a - b) : undefined,
+        pages: maxPages,
+        totalPages: total,
+        unreadablePages: unreadablePages.length > 0 ? unreadablePages : undefined,
+        warnings: warnings.length > 0 ? warnings : undefined,
+      };
+    } finally {
+      await pdf.destroy?.();
+    }
   }
 
   if (name.endsWith('.pptx')) {
     onProgress?.(20, 'PowerPoint slaytları, tablolar, diyagramlar ve konuşmacı notları okunuyor...');
     const zip = await JSZip.loadAsync(await readFileAsArrayBuffer(file));
-    const slideFiles = Object.keys(zip.files)
+    let slideFiles = Object.keys(zip.files)
       .filter((k) => /^ppt\/slides\/slide\d+\.xml$/.test(k))
       .sort((a, b) => {
         const na = parseInt(a.match(/\d+/)?.[0] || '0', 10);
         const nb = parseInt(b.match(/\d+/)?.[0] || '0', 10);
         return na - nb;
       });
+
+    // File numbering does not follow drag-and-drop reordering in PowerPoint.
+    const deck = await zip.file('ppt/presentation.xml')?.async('text');
+    const relationships = await zip.file('ppt/_rels/presentation.xml.rels')?.async('text');
+    if (deck && relationships) {
+      const manifest = parseXmlSafely(deck);
+      const rels = parseXmlSafely(relationships);
+      if (manifest && rels) {
+        const filesById = new Map(Array.from(rels.getElementsByTagName('*')).map(el =>
+          [el.getAttribute('Id'), (el.getAttribute('Target') || '').replace(/^\/?ppt\//, '').replace(/^\.\//, '')]));
+        const order = Array.from(manifest.getElementsByTagName('*'))
+          .filter(el => xmlLocalName(el) === 'sldid' && xmlLocalName(el.parentNode!) === 'sldidlst')
+          .map(el => 'ppt/' + filesById.get(el.getAttribute('r:id')));
+        if (order.length && order.every(path => slideFiles.includes(path))) slideFiles = order;
+      }
+    }
 
     const extractXmlParagraphs = (xml: string): string =>
       extractDrawingTextAndTables(xml).paragraphs.join('\n');
@@ -625,43 +725,52 @@ export async function extractFile(
 
     const slides: string[] = [];
     const unreadableSlides: number[] = [];
+    const recoveredSlides: number[] = [];
+    const readImages = officeReader(zip, signal);
     const warnings: string[] = [];
 
     for (let i = 0; i < slideFiles.length; i++) {
+      checkReadingCancelled(signal);
       const sf = slideFiles[i];
       const slideNum = sf.match(/\d+/)?.[0] || String(i + 1);
-      const slideIndexNum = parseInt(slideNum, 10) || i + 1;
+      const slideIndexNum = i + 1;
       const xml = await zip.files[sf].async('text');
       const { paragraphs: slideParagraphs, markdownTables } = extractDrawingTextAndTables(xml);
       const slideBody = slideParagraphs.join('\n');
       const relatedExtras = await extractRelatedExtras(slideNum);
 
       // Include speaker notes when available (ppt/notesSlides/notesSlideN.xml)
-      const notesPath = `ppt/notesSlides/notesSlide${slideNum}.xml`;
+      const slideRels = await zip.file('ppt/slides/_rels/slide' + slideNum + '.xml.rels')?.async('text');
+      const noteId = slideRels?.match(/Target=["'][^"']*\/notesSlides\/notesSlide(\d+)\.xml["']/i)?.[1];
+      const notesPath = slideRels && !noteId ? '' : 'ppt/notesSlides/notesSlide' + (noteId || slideNum) + '.xml';
       let notesBody = '';
       if (zip.files[notesPath]) {
         const notesXml = await zip.files[notesPath].async('text');
         notesBody = extractXmlParagraphs(notesXml)
           .split('\n')
-          .filter((l) => l.trim() !== slideNum)
+          .filter((l) => l.trim() !== String(slideIndexNum))
           .join('\n')
           .trim();
       }
 
+      let imageText = '';
+      if (!slideBody.trim() && !markdownTables.length && !relatedExtras.length && slideRels) {
+        onProgress?.(25 + Math.round(i / slideFiles.length * 65), 'Slayt ' + slideIndexNum + ' görselden okunuyor…');
+        imageText = await readImages(xml, slideRels, 'ppt', 'Slayt ' + slideIndexNum);
+        if (imageText) recoveredSlides.push(slideIndexNum);
+      }
       const contentParts = [
         slideBody,
+        imageText,
         ...markdownTables.map((t) => `[Slayt Tablosu]\n${t}`),
         ...relatedExtras,
         notesBody ? `[Hoca / Konuşmacı Notu]: ${notesBody}` : '',
       ].filter((p) => p && p.trim().length > 0);
 
       if (contentParts.length > 0) {
-        slides.push(`--- Slayt ${slideNum} ---\n${contentParts.join('\n\n')}`);
+        slides.push(`--- Slayt ${slideIndexNum} ---\n${contentParts.join('\n\n')}`);
       } else {
         unreadableSlides.push(slideIndexNum);
-        slides.push(
-          `--- Slayt ${slideNum} ---\n[UYARI: Bu slaytta yalnızca görsel/şekil bulunuyor; okunabilir metin katmanı yok.]`,
-        );
       }
 
       if (i % 8 === 0) {
@@ -672,9 +781,10 @@ export async function extractFile(
       }
     }
 
-    const text = stripTechnicalMarkup(slides.join('\n\n').slice(0, 600_000));
-    const hasRealContent = slides.some((s) => !s.includes('[UYARI: Bu slaytta yalnızca görsel/şekil bulunuyor'));
-    if (!text.trim() || !hasRealContent) {
+    const deckText = slides.join('\n\n');
+    if (deckText.length > 600_000) warnings.push('Sunumun ilk 600.000 karakteri işlendi. Devamını ayrı yükleyebilirsin.');
+    const text = stripTechnicalMarkup(deckText.slice(0, 600_000));
+    if (!text.trim()) {
       throw new Error('Sunum dosyasında metin bulunamadı.');
     }
     if (unreadableSlides.length > 0) {
@@ -688,6 +798,8 @@ export async function extractFile(
       text,
       pages: slideFiles.length,
       totalPages: slideFiles.length,
+      isScannedOcr: recoveredSlides.length > 0,
+      recoveredPages: recoveredSlides.length ? recoveredSlides : undefined,
       unreadablePages: unreadableSlides.length > 0 ? unreadableSlides : undefined,
       warnings: warnings.length > 0 ? warnings : undefined,
     };
@@ -829,12 +941,23 @@ export async function extractFile(
       }
     }
 
-    const text = stripTechnicalMarkup(orderedBlocks.join('\n\n').slice(0, 1_200_000));
+    if (!orderedBlocks.length && /r:embed=/.test(docXml)) {
+      onProgress?.(50, 'Word belgesindeki görseller okunuyor…');
+      const relations = await zip.file('word/_rels/document.xml.rels')?.async('text');
+      const text = await officeReader(zip, signal)(docXml, relations, 'word', file.name);
+      if (!text) throw new Error(RETRY_NOTE);
+      onProgress?.(95, 'Görselden okunan metin hazır.');
+      return { kind: 'text', text: text.slice(0, 1_200_000), isScannedOcr: true,
+        warnings: text.length > 1_200_000 ? ['İlk 1.200.000 karakter işlendi. Devamını ayrı yükleyebilirsin.'] : undefined };
+    }
+    const documentText = orderedBlocks.join('\n\n');
+    const warnings = documentText.length > 1_200_000 ? ['Word belgesinin ilk 1.200.000 karakteri işlendi. Devamını ayrı yükleyebilirsin.'] : undefined;
+    const text = stripTechnicalMarkup(documentText.slice(0, 1_200_000));
     if (!text.trim()) throw new Error('Word belgesi boş.');
     const wordCount = text.split(/\s+/).filter(Boolean).length;
     const estPages = Math.max(1, Math.ceil(wordCount / 320));
     onProgress?.(95, 'Word belgesi başlık ve tablolarıyla hazır.');
-    return { kind: 'text', text, pages: estPages, totalPages: estPages };
+    return { kind: 'text', text, pages: estPages, warnings };
   }
 
   throw new Error('Desteklenmeyen dosya formatı. PDF, PPTX, DOCX, TXT/MD, Görsel veya Ses yükleyin.');

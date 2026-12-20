@@ -122,6 +122,7 @@ export async function routedRagAnswer(params: {
   history?: Array<{ role: 'user' | 'assistant'; content: string }>;
   coachMode?: CoachMode;
   images?: Array<{ data: string; mimeType: string; name?: string }>;
+  sourceHits?: SearchHit[];
   fallbackContextText?: string;
   notebookTitle?: string;
   course?: string | null;
@@ -150,11 +151,15 @@ export async function routedRagAnswer(params: {
   let queryVector: number[] | undefined;
 
   if (snap.embedderStatus === 'ready' && params.docIds && params.docIds.length > 0) {
-    const qVecs = await neuralEngine.embedTexts([`query: ${retrievalQuery}`]);
-    if (qVecs[0]) queryVector = qVecs[0];
+    try {
+      const qVecs = await neuralEngine.embedTexts([`query: ${retrievalQuery}`]);
+      if (qVecs[0]) queryVector = qVecs[0];
+    } catch (error) {
+      if (!params.sourceHits?.length) throw error;
+    }
   }
 
-  const hits =
+  const indexed =
     params.docIds && params.docIds.length === 0
       ? []
       : await searchChunks({
@@ -162,8 +167,19 @@ export async function routedRagAnswer(params: {
           docIds: params.docIds,
           topK: 7,
           queryVector,
+        }).catch(error => {
+          if (params.sourceHits?.length) return [];
+          throw error;
         });
 
+  // Keep the strongest page matches ahead of the index. A failed index must
+  // never prevent a student from asking about the currently open file.
+  const direct = params.sourceHits || [];
+  const semantic = indexed.filter(hit => !direct.some(d =>
+    d.chunk.docId === hit.chunk.docId && d.chunk.text === hit.chunk.text));
+  const hits = direct[0]?.score > 0
+    ? [...direct.slice(0, 4), ...semantic, ...direct.slice(4)]
+    : [...semantic, ...direct];
   const fallbackText = (params.fallbackContextText || '').trim();
   const hitContext =
     hits.length > 0
