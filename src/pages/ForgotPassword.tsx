@@ -1,3 +1,4 @@
+import WinterSnow from '@/components/WinterSnow';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
@@ -52,10 +53,10 @@ const ForgotPassword = () => {
   ];
 
   return (
-    <div className="min-h-[100dvh] flex flex-col lg:flex-row overflow-x-clip relative">
+    <div className="econ-winter-page min-h-[100dvh] flex flex-col lg:flex-row overflow-x-clip relative">
       {/* Left panel */}
       <div
-        className="hidden lg:flex lg:w-1/2 flex-col justify-between p-10 xl:p-14 relative overflow-hidden"
+        className="econ-winter-feature hidden lg:flex lg:w-1/2 flex-col justify-between p-10 xl:p-14 relative overflow-hidden"
         style={{
           background: isNovember10
             ? (theme === 'dark'
@@ -66,6 +67,7 @@ const ForgotPassword = () => {
                 : 'linear-gradient(145deg, #001845 0%, #002d7a 45%, #00439c 100%)')
         }}
       >
+        <WinterSnow placement="feature" />
         <div className="relative z-10">
           <div className="flex items-center gap-3 mb-6">
             <EconLogo allWhite className="h-8 w-36 sm:h-9 sm:w-40" />
@@ -104,7 +106,7 @@ const ForgotPassword = () => {
 
       {/* Right panel */}
       <div
-        className="flex-1 flex flex-col items-center px-6 bg-background relative min-h-[100dvh] lg:min-h-0"
+        className="econ-winter-auth-body flex-1 flex flex-col items-center px-6 bg-background relative min-h-[100dvh] lg:min-h-0"
         style={{
           paddingTop: 'calc(env(safe-area-inset-top, 0px) + var(--ios-pwa-top-buffer, 0px) + 1rem)',
           paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + 1.5rem)',

@@ -129,7 +129,7 @@ const Welcome = () => {
 
     return (
       <div
-        className="relative flex min-h-[100dvh] w-full items-center justify-center overflow-x-clip bg-background px-4 py-8"
+        className="econ-winter-page relative flex min-h-[100dvh] w-full items-center justify-center overflow-x-clip bg-background px-4 py-8"
         style={{
           paddingTop: 'calc(env(safe-area-inset-top, 0px) + var(--ios-pwa-top-buffer, 0px) + 1.5rem)',
           paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + 1.5rem)',
@@ -251,7 +251,7 @@ const Welcome = () => {
 
   return (
     <div
-      className="relative flex min-h-[100dvh] w-full flex-col items-center justify-center overflow-x-clip bg-background px-4 py-6 sm:px-6 sm:py-10"
+      className="econ-winter-page relative flex min-h-[100dvh] w-full flex-col items-center justify-center overflow-x-clip bg-background px-4 py-6 sm:px-6 sm:py-10"
       style={{
         paddingTop: 'calc(env(safe-area-inset-top, 0px) + var(--ios-pwa-top-buffer, 0px) + 1.25rem)',
         paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + 1.5rem)',

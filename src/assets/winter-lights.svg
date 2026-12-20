@@ -1,31 +1,34 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="144" height="20" viewBox="0 0 144 20" fill="none">
+<svg xmlns="http://www.w3.org/2000/svg" width="160" height="32" viewBox="0 0 160 32" preserveAspectRatio="none" fill="none">
   <defs>
-    <linearGradient id="c" x1="0" y1="0" x2="0" y2="1">
-      <stop stop-color="#698bad"/><stop offset="1" stop-color="#9bb6d0"/>
-    </linearGradient>
-    <linearGradient id="a" x2="0" y2="1"><stop stop-color="#fff4ba"/><stop offset=".65" stop-color="#ffc45d"/><stop offset="1" stop-color="#c98a2e"/></linearGradient>
-    <linearGradient id="b" x2="0" y2="1"><stop stop-color="#d4ffff"/><stop offset=".65" stop-color="#65ddf6"/><stop offset="1" stop-color="#239fd4"/></linearGradient>
-    <linearGradient id="r" x2="0" y2="1"><stop stop-color="#ffdad7"/><stop offset=".66" stop-color="#f38b89"/><stop offset="1" stop-color="#b53d5f"/></linearGradient>
+    <linearGradient id="gold" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#FFF8CF"/><stop offset=".4" stop-color="#FFDA72"/><stop offset="1" stop-color="#EBAE42"/></linearGradient>
+    <linearGradient id="ice" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#EDFFFF"/><stop offset=".48" stop-color="#9BEAFF"/><stop offset="1" stop-color="#29A6D4"/></linearGradient>
+    <linearGradient id="ruby" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#FFE8E2"/><stop offset=".48" stop-color="#FF9A9A"/><stop offset="1" stop-color="#E05D75"/></linearGradient>
+    <linearGradient id="mint" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#E3FFF2"/><stop offset=".48" stop-color="#A3F1D3"/><stop offset="1" stop-color="#38B899"/></linearGradient>
   </defs>
-  <path d="M0 2 Q36 15 72 2 T144 2" stroke="#91aecb" stroke-width="1.35" stroke-linecap="round"/>
-  <g transform="translate(18 7) rotate(-12)">
-    <ellipse cx="0" cy="5" rx="6.5" ry="7" fill="#ffca66" opacity=".13"/>
-    <rect x="-2.4" y="-1.5" width="4.8" height="3" rx="1" fill="url(#c)"/>
-    <path d="M-3 2Q-4.2 6 0 10Q4.2 6 3 2Z" fill="url(#a)"/><path d="M-1.4 3 -1.4 5.7" stroke="#fff" stroke-opacity=".7" stroke-linecap="round"/>
+  <!-- Horizontal tangents and identical endpoints make neighboring swags join exactly. -->
+  <path d="M0 3 C26 3 17 14 40 14 S57 3 80 3 S97 14 120 14 S134 3 160 3" stroke="#AFCBE4" stroke-opacity=".88" stroke-width="1.55" stroke-linecap="round"/>
+  <g transform="translate(20 8.5) rotate(-15)">
+    <ellipse cy="6" rx="10" ry="10" fill="#FFD16A" opacity=".30"/>
+    <rect x="-2.65" y="-2.4" width="5.3" height="4.4" rx="1.2" fill="#5B86A7"/>
+    <path d="M-3.6 1.3Q-5.4 6.4 0 11Q5.4 6.4 3.6 1.3Z" fill="url(#gold)"/>
+    <path d="M-1.8 3v3" stroke="white" stroke-width="1.25" stroke-opacity=".85" stroke-linecap="round"/>
   </g>
-  <g transform="translate(54 7) rotate(12)">
-    <ellipse cx="0" cy="5" rx="6.5" ry="7" fill="#85dbff" opacity=".16"/>
-    <rect x="-2.4" y="-1.5" width="4.8" height="3" rx="1" fill="url(#c)"/>
-    <path d="M-3 2Q-4.2 6 0 10Q4.2 6 3 2Z" fill="url(#b)"/><path d="M-1.4 3 -1.4 5.7" stroke="#fff" stroke-opacity=".7" stroke-linecap="round"/>
+  <g transform="translate(60 8.5) rotate(15)">
+    <ellipse cy="6" rx="10" ry="10" fill="#8AE6FF" opacity=".30"/>
+    <rect x="-2.65" y="-2.4" width="5.3" height="4.4" rx="1.2" fill="#5B86A7"/>
+    <path d="M-3.6 1.3Q-5.4 6.4 0 11Q5.4 6.4 3.6 1.3Z" fill="url(#ice)"/>
+    <path d="M-1.8 3v3" stroke="white" stroke-width="1.25" stroke-opacity=".85" stroke-linecap="round"/>
   </g>
-  <g transform="translate(90 7) rotate(-12)">
-    <ellipse cx="0" cy="5" rx="6.5" ry="7" fill="#f3a5ad" opacity=".15"/>
-    <rect x="-2.4" y="-1.5" width="4.8" height="3" rx="1" fill="url(#c)"/>
-    <path d="M-3 2Q-4.2 6 0 10Q4.2 6 3 2Z" fill="url(#r)"/><path d="M-1.4 3 -1.4 5.7" stroke="#fff" stroke-opacity=".7" stroke-linecap="round"/>
+  <g transform="translate(100 8.5) rotate(-15)">
+    <ellipse cy="6" rx="10" ry="10" fill="#FF9DA8" opacity=".28"/>
+    <rect x="-2.65" y="-2.4" width="5.3" height="4.4" rx="1.2" fill="#5B86A7"/>
+    <path d="M-3.6 1.3Q-5.4 6.4 0 11Q5.4 6.4 3.6 1.3Z" fill="url(#ruby)"/>
+    <path d="M-1.8 3v3" stroke="white" stroke-width="1.25" stroke-opacity=".85" stroke-linecap="round"/>
   </g>
-  <g transform="translate(126 7) rotate(12)">
-    <ellipse cx="0" cy="5" rx="6.5" ry="7" fill="#ffca66" opacity=".13"/>
-    <rect x="-2.4" y="-1.5" width="4.8" height="3" rx="1" fill="url(#c)"/>
-    <path d="M-3 2Q-4.2 6 0 10Q4.2 6 3 2Z" fill="url(#a)"/><path d="M-1.4 3 -1.4 5.7" stroke="#fff" stroke-opacity=".7" stroke-linecap="round"/>
+  <g transform="translate(140 8.5) rotate(15)">
+    <ellipse cy="6" rx="10" ry="10" fill="#90F2CD" opacity=".28"/>
+    <rect x="-2.65" y="-2.4" width="5.3" height="4.4" rx="1.2" fill="#5B86A7"/>
+    <path d="M-3.6 1.3Q-5.4 6.4 0 11Q5.4 6.4 3.6 1.3Z" fill="url(#mint)"/>
+    <path d="M-1.8 3v3" stroke="white" stroke-width="1.25" stroke-opacity=".85" stroke-linecap="round"/>
   </g>
 </svg>

@@ -1019,6 +1019,7 @@ const Dashboard = () => {
               aria-hidden="true"
               className="pointer-events-none absolute -right-10 -top-12 h-44 w-44 rounded-full bg-sky-300/15 blur-3xl"
             />
+            <WinterSnow placement="feature" />
             {/* Subtle vector ring + thin-stroke Trophy icon watermark (Lucide line icon) */}
             <div
               aria-hidden="true"

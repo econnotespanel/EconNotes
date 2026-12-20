@@ -1,3 +1,4 @@
+import WinterSnow from './WinterSnow';
 import { ActivityCard } from './ActivityCard';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
@@ -499,12 +500,13 @@ const MondayWheelPopup = () => {
         <DialogContent
           onOpenAutoFocus={(e) => e.preventDefault()}
           className={cn(
-            'w-[calc(100vw-1.5rem)] max-w-md grid-cols-[minmax(0,1fr)] max-h-[calc(100dvh-2rem)] overflow-x-hidden overflow-y-auto overscroll-contain rounded-[28px] p-0 sm:p-0 gap-0 text-white backdrop-blur-2xl [&>button]:hidden',
+            'econ-winter-wheel-hero w-[calc(100vw-1.5rem)] max-w-md grid-cols-[minmax(0,1fr)] max-h-[calc(100dvh-2rem)] overflow-x-hidden overflow-y-auto overscroll-contain rounded-[28px] p-0 sm:p-0 gap-0 text-white backdrop-blur-2xl [&>button]:hidden',
             isNovember10
               ? 'border border-white/15 bg-gradient-to-b from-zinc-900 via-zinc-900 to-zinc-950 shadow-[0_24px_64px_rgba(0,0,0,0.65)]'
               : 'border border-blue-300/35 bg-gradient-to-br from-[#061a44] via-[#103987] to-[#0a2555] shadow-[0_24px_72px_rgba(0,55,145,0.6)]',
           )}
         >
+          <WinterSnow placement="feature" />
           <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
             <div className="absolute -right-14 -top-14 h-48 w-48 rounded-full bg-sky-400/20 blur-3xl" />
             <div className="absolute -left-14 top-1/3 h-48 w-48 rounded-full bg-blue-500/20 blur-3xl" />

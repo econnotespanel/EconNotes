@@ -1,5 +1,6 @@
 import './mobileGlass.css';
 import WinterSnow from './WinterSnow';
+import { WinterGarland } from './WinterFrame';
 import { useAuth } from '@/contexts/AuthContext';
 import { useNavigate, useLocation } from 'react-router-dom';
 import {
@@ -384,6 +385,7 @@ const Sidebar = () => {
         }}
       >
         <WinterSnow placement="menu" />
+        <WinterGarland menu />
         {/* Top Centered Logo Header + Mobile Close Button */}
         <div className="econ-menu-head relative flex h-[70px] sm:h-[74px] shrink-0 items-center justify-center border-b border-slate-200/65 dark:border-slate-800/75 px-12 md:px-5">
           <button

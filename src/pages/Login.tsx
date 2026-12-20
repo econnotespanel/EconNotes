@@ -1,3 +1,4 @@
+import WinterSnow from '@/components/WinterSnow';
 import { useState, useEffect } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { supabase } from '@/integrations/supabase/client';
@@ -440,7 +441,7 @@ const Login = () => {
   // Show penalty expired countdown screen
   if (penaltyInfo?.expired && penaltyCountdown > 0) {
     return (
-      <div className="min-h-[100dvh] flex items-center justify-center bg-background p-4">
+      <div className="econ-winter-page min-h-[100dvh] flex items-center justify-center bg-background p-4">
         <div className="max-w-md text-center space-y-4 animate-fade-in">
           <div className="flex justify-center">
             <div className="p-4 rounded-full bg-warning/10">
@@ -469,10 +470,10 @@ const Login = () => {
   ];
 
   return (
-    <div className="min-h-[100dvh] flex flex-col lg:flex-row overflow-x-clip bg-background text-foreground antialiased selection:bg-cyan-500/30 selection:text-cyan-200">
+    <div className="econ-winter-page min-h-[100dvh] flex flex-col lg:flex-row overflow-x-clip bg-background text-foreground antialiased selection:bg-cyan-500/30 selection:text-cyan-200">
       {/* Left panel - Classic PlayStation-blue platform features (desktop) */}
       <div
-        className="hidden lg:flex lg:w-1/2 flex-col justify-between p-10 xl:p-14 relative overflow-hidden z-10"
+        className="econ-winter-feature hidden lg:flex lg:w-1/2 flex-col justify-between p-10 xl:p-14 relative overflow-hidden z-10"
         style={{
           background: isNovember10
             ? (theme === 'dark'
@@ -483,6 +484,7 @@ const Login = () => {
                 : 'linear-gradient(145deg, #001845 0%, #002d7a 45%, #00439c 100%)'),
         }}
       >
+        <WinterSnow placement="feature" />
         <div className="relative z-10">
           <div className="flex items-center gap-3 mb-6">
             <EconLogo allWhite className="h-8 w-36 sm:h-9 sm:w-40" />
@@ -533,14 +535,14 @@ const Login = () => {
 
       {/* Right panel - Frosted Glass Login Console */}
       <div
-        className="relative flex-1 flex flex-col items-center px-4 sm:px-8 min-h-[100dvh] lg:min-h-0 overflow-x-clip"
+        className="econ-winter-auth-body relative flex-1 flex flex-col items-center px-4 sm:px-8 min-h-[100dvh] lg:min-h-0 overflow-x-clip"
         style={{
           paddingTop: 'calc(env(safe-area-inset-top, 0px) + var(--ios-pwa-top-buffer, 0px) + 1rem)',
           paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + 1.5rem)',
         }}
       >
         {/* Ambient Background */}
-        <AmbientShaderBackground intensity={0.9} />
+        <AmbientShaderBackground intensity={0.9} className="econ-winter-landing-ambient" />
 
         <div className="relative z-20 my-auto w-full max-w-md flex flex-col items-center">
           {/* Top Navigation Row */}

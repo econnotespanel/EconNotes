@@ -29,7 +29,7 @@ const Layout = ({
     return (
       <div
         data-testid="studio-focus-shell"
-        className="fixed inset-0 z-[60] flex h-[100dvh] w-full flex-col overflow-hidden bg-background text-foreground selection:bg-primary/20"
+        className="econ-winter-focus-surface fixed inset-0 z-[60] flex h-[100dvh] w-full flex-col overflow-hidden bg-background text-foreground selection:bg-primary/20"
         style={{
           paddingTop: 'calc(env(safe-area-inset-top, 0px) + var(--ios-pwa-top-buffer, 0px))',
           paddingBottom: 'env(safe-area-inset-bottom, 0px)',
@@ -47,7 +47,7 @@ const Layout = ({
   return (
     <div className="econ-app-shell min-h-[100dvh] bg-background relative overflow-x-clip selection:bg-primary/20">
       {/* Subtle Light/Dark Ambient Canvas Backdrop */}
-      <div className="pointer-events-none fixed inset-0 z-0 overflow-hidden" aria-hidden="true">
+      <div className="econ-app-ambient pointer-events-none fixed inset-0 z-0 overflow-hidden" aria-hidden="true">
         <div
           className={cn(
             'hidden md:block absolute -top-36 right-1/4 w-[760px] h-[420px] rounded-full blur-[120px] pointer-events-none',
@@ -76,7 +76,7 @@ const Layout = ({
       <Sidebar />
 
       {/* Right Main Column: Header + Content + Footer */}
-      <div className="relative z-10 flex min-h-[100dvh] flex-col md:pl-[17.25rem]">
+      <div className="econ-app-column relative z-10 flex min-h-[100dvh] flex-col md:pl-[17.25rem]">
         <Header />
 
         <main
@@ -108,7 +108,7 @@ const Layout = ({
         </main>
 
         {!studioMode && (
-          <footer className="relative z-10 flex items-center justify-center border-t border-slate-200/70 dark:border-slate-800/80 bg-card/40 px-6 py-4 pb-[calc(env(safe-area-inset-bottom,0px)+6.75rem)] text-center text-xs text-muted-foreground md:pb-5">
+          <footer className="econ-app-footer relative z-10 flex items-center justify-center border-t border-slate-200/70 dark:border-slate-800/80 bg-card/40 px-6 py-4 pb-[calc(env(safe-area-inset-bottom,0px)+6.75rem)] text-center text-xs text-muted-foreground md:pb-5">
             <span>EconNotes, Düzce Üniversitesi öğrencileri tarafından geliştirilmiştir.</span>
           </footer>
         )}

@@ -7,7 +7,7 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/compone
 import EconLogo from '@/components/EconLogo';
 import { CUE_SECONDS, INTRO_DURATION, formatIntroTime, introChapters } from './introChapters';
 
-const film = '/econnotes-intro-v1.mp4?v=4';
+const film = '/econnotes-intro-v1.mp4?v=5';
 const segment = CUE_SECONDS * 2;
 const acknowledged = new Set<string>();
 

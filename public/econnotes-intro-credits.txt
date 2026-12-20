@@ -3,4 +3,4 @@ Görseller, Türkçe anlatım metni ve özgün müzik: EconNotes için hazırlan
 Yapay Türkçe kadın sesi: Wite Tech, Pocket TTS Turkish (female_1).
 Model: https://huggingface.co/wite-tech/pocket-tts-turkish
 Lisans: Creative Commons Attribution 4.0 International (https://creativecommons.org/licenses/by/4.0/)
-Seslendirme bu rehber için üretilmiş, düzenlenmiş ve özgün müzikle mikslenmiştir.
+Seslendirme bu rehber için üretilmiş, düzenlenmiş ve özgün, yeniden düzenlenmiş pop enstrümantal müzikle mikslenmiştir.

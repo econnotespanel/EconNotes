@@ -14,7 +14,7 @@ const NotFound = () => {
 
   return (
     <div
-      className="safe-area-screen flex flex-col items-center justify-center bg-background px-4 py-10 text-foreground"
+      className="econ-winter-page safe-area-screen flex flex-col items-center justify-center bg-background px-4 py-10 text-foreground"
       style={{
         paddingTop: "calc(env(safe-area-inset-top, 0px) + var(--ios-pwa-top-buffer, 0px) + 1.5rem)",
         paddingBottom: "calc(env(safe-area-inset-bottom, 0px) + 1.5rem)",

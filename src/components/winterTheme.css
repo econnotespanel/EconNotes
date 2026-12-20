@@ -1,121 +1,230 @@
-/* The winter atmosphere is entirely decorative and scoped to the existing seasonal token. */
+/* A single seasonal layer for the entire application, including standalone routes.
+   Nothing outside the newYear mode is recolored or animated. */
+.econ-winter-frame,
+.econ-winter-garland,
 .econ-winter-snow,
-.econ-winter-greeting {
-  display: none;
-}
+.econ-winter-greeting { display: none; }
 
 html[data-seasonal-theme="newYear"] {
-  --winter-ice: #d8efff;
-  --winter-flake: #3877b5;
-  --winter-light-string: url('../assets/winter-lights.svg');
+  --winter-rail: 36px;
+  --winter-safe-top: calc(env(safe-area-inset-top, 0px) + var(--ios-pwa-top-buffer, 0px));
+  --winter-flake: #478bbd;
+  --winter-frost: rgb(179 214 243 / .55);
+  --winter-wire: url('../assets/winter-lights.svg');
+  --winter-rail-bg: linear-gradient(180deg, #e6f4ff, #f6fbff);
+  --winter-page-bg:
+    radial-gradient(ellipse at 5% 8%, rgb(172 216 249 / .57), transparent 37rem),
+    radial-gradient(ellipse at 96% 14%, rgb(192 217 255 / .65), transparent 43rem),
+    radial-gradient(ellipse at 4% 96%, rgb(218 237 255 / .88), transparent 37rem),
+    radial-gradient(ellipse at 94% 96%, rgb(249 225 184 / .28), transparent 30rem),
+    linear-gradient(148deg, #eef7ff 0%, #f9fcff 49%, #e6f2ff 100%);
+  --winter-panel-bg: linear-gradient(145deg, rgb(219 238 255 / .43), transparent 45%, rgb(219 238 255 / .18));
+  --winter-navy-bg: radial-gradient(ellipse at 95% 5%, #3884bd 0%, transparent 66%),
+    radial-gradient(ellipse at 0% 100%, #143a72, transparent 70%),
+    linear-gradient(132deg, #071c40, #123d77 60%, #145990);
+  --background: 209 65% 96%;
+  --card: 208 85% 99%;
+  --popover: 208 85% 99%;
+  --muted: 210 47% 92%;
+  --border: 209 44% 83%;
+  --input: 210 38% 84%;
+  --sidebar-background: 208 82% 99%;
+  --sidebar-border: 210 48% 84%;
+  --panel-shadow: 0 8px 26px -16px rgb(31 85 142 / .32), 0 1px 3px rgb(30 77 132 / .06);
+  --panel-shadow-hover: 0 12px 32px -14px rgb(25 93 172 / .24);
+  --gradient-neon: linear-gradient(116deg, #1454bc, #2067d5 62%, #3188d9);
 }
-
 html.dark[data-seasonal-theme="newYear"] {
-  --winter-flake: #b5dcff;
-  /* Keep the normal dark-theme button/link contrast despite the seasonal palette. */
+  --winter-flake: #b7ddff;
+  --winter-frost: rgb(101 161 213 / .24);
+  --winter-rail-bg: linear-gradient(180deg, #0d2344, #0a192f);
+  --winter-page-bg:
+    radial-gradient(ellipse at 1% 8%, rgb(28 77 135 / .64), transparent 38rem),
+    radial-gradient(ellipse at 97% 14%, rgb(24 65 114 / .66), transparent 40rem),
+    radial-gradient(ellipse at 96% 98%, rgb(36 79 111 / .28), transparent 35rem),
+    linear-gradient(148deg, #08162a, #0a1426 55%, #122c48);
+  --winter-panel-bg: linear-gradient(145deg, rgb(66 126 191 / .12), transparent 55%);
+  --background: 216 55% 10%;
+  --card: 216 45% 14%;
+  --popover: 216 48% 14%;
+  --muted: 216 38% 19%;
+  --border: 213 34% 25%;
+  --input: 213 34% 26%;
+  --sidebar-background: 216 54% 12%;
+  --sidebar-border: 213 35% 24%;
+  --panel-shadow: 0 8px 30px -13px rgb(0 6 20 / .68), 0 1px 4px rgb(0 6 20 / .3);
   --primary: 217 91% 58% !important;
   --accent: 217 91% 58% !important;
   --ring: 212 92% 70% !important;
   --sidebar-primary: 217 91% 58% !important;
 }
 
-html[data-seasonal-theme="newYear"] .econ-app-shell {
-  background-image:
-    radial-gradient(ellipse at 95% 3%, rgb(116 193 255 / 15%), transparent 34rem),
-    radial-gradient(ellipse at 1% 99%, rgb(255 202 120 / 8%), transparent 25rem);
+/* The strand is full bleed, with equally sized swags and complete bulbs at either edge.
+   It never hangs off the header or overlays any interactive control. */
+html[data-seasonal-theme="newYear"] #root {
+  padding-top: var(--winter-rail);
+  background: var(--winter-page-bg);
 }
-
-html[data-seasonal-theme="newYear"] .econ-app-header-surface {
-  border-bottom-color: rgb(126 174 221 / 42%);
-  background-image: linear-gradient(110deg, rgb(105 184 255 / 9%), transparent 60%, rgb(255 213 150 / 8%));
-}
-
-/* Half a string hangs below the menu/header seam, never over controls. */
-html[data-seasonal-theme="newYear"] .econ-app-header-surface::after,
-html[data-seasonal-theme="newYear"] .econ-menu-head::after,
-html[data-seasonal-theme="newYear"] [data-tour="dashboard-hero"]::before {
-  content: '';
+html[data-seasonal-theme="newYear"] .econ-winter-frame { display: contents; }
+html[data-seasonal-theme="newYear"] .econ-winter-garland {
+  display: block;
   pointer-events: none;
+  user-select: none;
+  background: var(--winter-rail-bg);
+  border-bottom: 1px solid var(--winter-frost);
+}
+html[data-seasonal-theme="newYear"] .econ-winter-garland-global {
+  position: fixed;
+  z-index: 35;
+  inset: 0 0 auto;
+  height: calc(var(--winter-safe-top) + var(--winter-rail));
+  padding-top: var(--winter-safe-top);
+  box-shadow: 0 4px 18px rgb(40 108 176 / .09);
+}
+.econ-winter-garland-wire {
+  --winter-swags: 2;
+  height: 100%;
+  background-color: #113356;
+  background-image: var(--winter-wire), linear-gradient(110deg, #0c274a, #174d79 52%, #102a4e);
+  background-repeat: round no-repeat, no-repeat;
+  background-position: left center;
+  background-size: calc(100% / var(--winter-swags)) 100%, 100% 100%;
+  box-shadow: inset 0 -1px 0 rgb(211 236 255 / .32);
+}
+@media (min-width: 550px) { .econ-winter-garland-wire { --winter-swags: 4; } }
+@media (min-width: 820px) { .econ-winter-garland-wire { --winter-swags: 5; } }
+@media (min-width: 1100px) { .econ-winter-garland-wire { --winter-swags: 7; } }
+@media (min-width: 1400px) { .econ-winter-garland-wire { --winter-swags: 9; } }
+@media (min-width: 1750px) { .econ-winter-garland-wire { --winter-swags: 11; } }
+@media (min-width: 2150px) { .econ-winter-garland-wire { --winter-swags: 13; } }
+
+html[data-seasonal-theme="newYear"] :is(.econ-app-shell, .econ-winter-page) {
+  min-height: calc(100dvh - var(--winter-rail));
+  background-color: transparent;
+}
+html[data-seasonal-theme="newYear"] .econ-app-column {
+  min-height: calc(100dvh - var(--winter-rail));
+}
+html[data-seasonal-theme="newYear"] .econ-app-ambient { display: none; }
+html[data-seasonal-theme="newYear"] :is(.econ-app-header, .econ-winter-sticky) {
+  top: var(--winter-rail);
+}
+html[data-seasonal-theme="newYear"] :is(.econ-app-header-surface,.econ-winter-header-surface) {
+  background-color: hsl(var(--card));
+  background-image: var(--winter-panel-bg);
+  border-bottom-color: var(--winter-frost);
+  box-shadow: 0 4px 20px rgb(41 106 172 / .04);
+}
+
+/* Every shared content surface, footer and dialog inherits the cool palette.
+   Existing colored course cards and protected document canvases are not restyled. */
+html[data-seasonal-theme="newYear"] :is(.econ-app-shell,.econ-winter-page,.econ-winter-dark-page) .bg-card:not([class*="bg-gradient"]):not([style*="background"]) {
+  background-image: var(--winter-panel-bg);
+}
+html[data-seasonal-theme="newYear"] :is(.econ-app-shell,.econ-winter-page,.econ-winter-dark-page) .bg-card[class*="border-slate"] { border-color: var(--winter-frost); }
+html[data-seasonal-theme="newYear"] :is(.econ-app-shell,.econ-winter-page) .bg-card\/40 {
+  border-color: var(--winter-frost);
+}
+html[data-seasonal-theme="newYear"] [role="dialog"].bg-background:not([data-mobile-intro]) {
+  background-image: var(--winter-panel-bg);
+  border-color: var(--winter-frost);
+}
+html[data-seasonal-theme="newYear"] .econ-app-footer {
+  border-color: var(--winter-frost);
+  background-color: hsl(var(--card) / .62);
+  background-image: var(--winter-panel-bg);
+}
+html[data-seasonal-theme="newYear"] .econ-app-footer::before {
+  content: '';
   position: absolute;
-  height: 20px;
-  z-index: 2;
-  background: var(--winter-light-string) repeat-x center top / 144px 20px;
-}
-html[data-seasonal-theme="newYear"] .econ-app-header-surface::after {
-  bottom: -14px;
-  inset-inline: 0;
-  opacity: .87;
-}
-html[data-seasonal-theme="newYear"] .econ-menu-head::after {
-  bottom: -13px;
-  inset-inline: 0;
-  opacity: .92;
-}
-html[data-seasonal-theme="newYear"] .econ-menu-head {
-  z-index: 1;
-}
-html[data-seasonal-theme="newYear"] .econ-menu-scroll {
-  position: relative;
-  z-index: 1;
-  padding-top: max(23px, 1.6rem);
-}
-html[data-seasonal-theme="newYear"] .econ-menu-foot {
-  position: relative;
-  z-index: 1;
+  inset: -1px 8% auto;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, #9ccaf0, #e7be7e, #a8e5f5, transparent);
 }
 html[data-seasonal-theme="newYear"] .econ-glass-menu {
   isolation: isolate;
-  border-color: rgb(118 173 226 / 40%);
-  background-image:
-    radial-gradient(ellipse at 96% 0%, rgb(141 202 255 / 19%), transparent 38%),
-    radial-gradient(ellipse at 0 100%, rgb(129 187 253 / 12%), transparent 36%);
+  border-color: var(--winter-frost);
+  background-color: hsl(var(--sidebar-background));
+  background-image: var(--winter-panel-bg),
+    radial-gradient(ellipse at 96% 0%, rgb(115 189 247 / .24), transparent 46%),
+    radial-gradient(ellipse at 0% 100%, rgb(120 183 241 / .13), transparent 40%);
 }
+html[data-seasonal-theme="newYear"] :is(.econ-menu-head,.econ-menu-scroll,.econ-menu-foot) {
+  position: relative;
+  z-index: 1;
+}
+html[data-seasonal-theme="newYear"] :is(.econ-menu-head,.econ-menu-foot) { border-color: var(--winter-frost); }
+html[data-seasonal-theme="newYear"] .econ-menu-foot {
+  background: linear-gradient(180deg, transparent, hsl(var(--card) / .82));
+}
+html[data-seasonal-theme="newYear"] .econ-winter-garland-menu { display: none; }
 html[data-seasonal-theme="newYear"] .econ-liquid-dock {
-  border-color: rgb(111 174 232 / 50%);
-  box-shadow: 0 6px 26px rgb(17 69 141 / 15%), inset 0 1px 0 rgb(244 251 255 / 60%);
+  border-color: var(--winter-frost);
+  background-color: hsl(var(--card) / .92);
+  background-image: var(--winter-panel-bg);
+  box-shadow: 0 8px 30px rgb(17 69 141 / .18), inset 0 1px 0 rgb(244 251 255 / .32);
 }
-html[data-seasonal-theme="newYear"] .econ-liquid-dock::after {
-  content: '';
-  position: absolute;
-  inset: 1px 24% auto;
-  height: 1px;
-  background: linear-gradient(90deg, transparent, #f6ce84, #b5eaff, transparent);
-  pointer-events: none;
+html[data-seasonal-theme="newYear"] .econ-liquid-active-pill {
+  background: linear-gradient(120deg, #1555bf, #2876de 68%, #3d9fdc);
+}
+html[data-seasonal-theme="newYear"] :is([data-tour="dashboard-hero"],[data-tour="dashboard-trivia"],.econ-winter-feature,.econ-winter-wheel-hero) {
+  background: var(--winter-navy-bg) !important;
+  isolation: isolate;
 }
 html[data-seasonal-theme="newYear"] [data-tour="dashboard-hero"] {
-  padding-top: max(34px, 2.2rem);
-  background-image:
-    radial-gradient(ellipse at 100% -45%, #428fc9 0%, transparent 68%),
-    linear-gradient(115deg, #06183d, #092b66 54%, #164b8c);
-}
-html[data-seasonal-theme="newYear"] [data-tour="dashboard-hero"]::before {
-  inset: 0 0 auto;
-  opacity: .95;
+  box-shadow: 0 16px 36px -18px #1c599bb0;
+  border: 1px solid rgb(124 193 245 / .34);
 }
 html[data-seasonal-theme="newYear"] .econ-winter-greeting {
   display: flex;
   align-items: center;
   gap: 6px;
-  margin-bottom: 3px;
-  font-size: .72rem;
+  margin-bottom: 5px;
+  font-size: .8rem;
   font-weight: 700;
-  letter-spacing: .045em;
-  color: #ffe2a6;
+  color: #ffe4a9;
 }
-.econ-winter-greeting span { font-size: .98rem; }
+.econ-winter-greeting span { font-size: 1rem; }
 
-/* All snow is below the reading/navigation layer. The moving part uses compositor transforms only. */
+/* Full-bleed public/auth routes, including the standalone trivia and install experiences. */
+html[data-seasonal-theme="newYear"] .econ-winter-auth-body {
+  background-color: transparent;
+}
+@media (max-width: 1023px) { html[data-seasonal-theme="newYear"] .econ-winter-auth-body { min-height: calc(100dvh - var(--winter-rail)); } }
+html[data-seasonal-theme="newYear"] .econ-winter-dark-page {
+  min-height: calc(100dvh - var(--winter-rail));
+  background: var(--winter-navy-bg) !important;
+  isolation: isolate;
+}
+html[data-seasonal-theme="newYear"] .econ-winter-trivia-backdrop {
+  background: var(--winter-page-bg);
+}
+html[data-seasonal-theme="newYear"] .econ-winter-trivia-backdrop > :not(.econ-winter-snow) { display: none; }
+html[data-seasonal-theme="newYear"] .econ-winter-trivia-backdrop[data-quiz-active="true"] .econ-winter-flake { animation: none; opacity: .13; }
+html[data-seasonal-theme="newYear"] .econ-winter-landing-nav { top: calc(var(--winter-rail) + env(safe-area-inset-top, 0px) + .75rem) !important; }
+html[data-seasonal-theme="newYear"] .econ-winter-landing-nav > nav { background-color: hsl(var(--card) / .94); border-color: var(--winter-frost); }
+html[data-seasonal-theme="newYear"] .econ-winter-focus-surface {
+  background-color: hsl(var(--background));
+}
+
+/* Snow is behind text, inputs and note viewers; no canvas, timer, or JS animation loop. */
 html[data-seasonal-theme="newYear"] .econ-winter-snow {
   display: block;
   position: absolute;
-  inset: 0;
   z-index: 0;
+  inset: 0;
   pointer-events: none;
   user-select: none;
   overflow: hidden;
   color: var(--winter-flake);
 }
-html[data-seasonal-theme="newYear"] .econ-winter-snow-hero { color: #dff4ff; }
+html[data-seasonal-theme="newYear"] .econ-winter-snow-world:not(.econ-winter-trivia-backdrop .econ-winter-snow-world) {
+  position: fixed;
+  z-index: -1;
+  top: calc(var(--winter-safe-top) + var(--winter-rail));
+  bottom: 0;
+}
+html[data-seasonal-theme="newYear"] :is(.econ-winter-snow-hero,.econ-winter-snow-feature) { color: #e4f5ff; }
 .econ-winter-flake {
   position: absolute;
   top: var(--flake-y);
@@ -123,7 +232,7 @@ html[data-seasonal-theme="newYear"] .econ-winter-snow-hero { color: #dff4ff; }
   width: var(--flake-size);
   height: var(--flake-size);
   border-radius: 50%;
-  opacity: .32;
+  opacity: .35;
   background: currentColor;
   animation: econ-winter-fall var(--flake-duration) var(--flake-delay) linear infinite;
 }
@@ -131,51 +240,88 @@ html[data-seasonal-theme="newYear"] .econ-winter-snow-hero { color: #dff4ff; }
   width: auto;
   height: auto;
   background: transparent;
-  font-size: calc(var(--flake-size) * 2.8);
+  font-size: calc(var(--flake-size) * 3.4);
   line-height: 1;
-  opacity: .33;
 }
-.econ-winter-snow-hero .econ-winter-flake { opacity: .46; }
 @keyframes econ-winter-fall {
-  0%, 100% { transform: translate3d(-8px, -36px, 0); opacity: 0; }
-  14% { opacity: .46; }
-  50% { transform: translate3d(15px, 12px, 0); opacity: .5; }
-  83% { opacity: .27; }
-  99% { transform: translate3d(-4px, 56px, 0); opacity: 0; }
+  0%, 100% { transform: translate3d(-9px, -42px, 0); opacity: 0; }
+  15% { opacity: .45; }
+  48% { transform: translate3d(16px, 14px, 0); opacity: .52; }
+  83% { opacity: .32; }
+  99% { transform: translate3d(-6px, 80px, 0); opacity: 0; }
+}
+@media (min-width: 768px) {
+  html[data-seasonal-theme="newYear"] .econ-glass-menu {
+    top: calc(.625rem + var(--winter-rail));
+    height: calc(100dvh - 1.25rem - var(--winter-rail));
+  }
 }
 @media (max-width: 767px) {
-  /* One strand at the header is sufficient on narrow screens. */
-  html[data-seasonal-theme="newYear"] [data-tour="dashboard-hero"]::before { display: none; }
-  html[data-seasonal-theme="newYear"] [data-tour="dashboard-hero"] { padding-top: max(22px, 1.5rem); }
   html[data-seasonal-theme="newYear"] .econ-glass-menu {
-    --menu-wash: rgb(109 185 248 / 29%);
-    --menu-surface: rgb(246 251 255 / 85%);
-    background:
-      radial-gradient(ellipse at 97% 0%, var(--menu-wash),transparent 50%),
-      radial-gradient(ellipse at 0 100%,rgb(147 196 246 / 18%),transparent 45%),
-      var(--menu-surface);
+    padding-top: calc(var(--winter-safe-top) + var(--winter-rail)) !important;
+    background-color: hsl(var(--sidebar-background) / .94);
   }
-  html.dark[data-seasonal-theme="newYear"] .econ-glass-menu {
-    --menu-wash: rgb(47 112 187 / 34%);
-    --menu-surface: rgb(6 17 39 / 90%);
+  html[data-seasonal-theme="newYear"] .econ-winter-garland-menu {
+    display: block;
+    position: absolute;
+    z-index: 2;
+    inset: 0 0 auto;
+    height: calc(var(--winter-safe-top) + var(--winter-rail));
+    padding-top: var(--winter-safe-top);
   }
   html[data-seasonal-theme="newYear"] .econ-glass-menu:not([data-open="true"]) .econ-winter-flake {
     animation-play-state: paused;
   }
-  .econ-winter-flake:nth-child(n+9) { display: none; }
+  html[data-seasonal-theme="newYear"] .econ-winter-flake:nth-child(n+9) { display: none; }
+  html[data-seasonal-theme="newYear"] .econ-winter-snow-world .econ-winter-flake:nth-child(-n+14) { display: block; }
 }
-@media (prefers-reduced-motion: reduce) {
-  .econ-winter-flake {
-    animation: none !important;
-    opacity: .26;
-  }
-}
-/* On very short landscape screens, preserve as much working space as possible. */
 @media (max-height: 440px) {
-  html[data-seasonal-theme="newYear"] .econ-app-header-surface::after {
-    height: 12px;
-    bottom: -9px;
-  }
-  html[data-seasonal-theme="newYear"] .econ-winter-snow-menu .econ-winter-flake { animation: none; }
+  html[data-seasonal-theme="newYear"] { --winter-rail: 22px; }
+  .econ-winter-flake { animation: none; }
 }
+/* Preserve the purpose of immersive study/focus mode and full-screen media. */
+html[data-seasonal-theme="newYear"] #root:has([data-testid="studio-focus-shell"]) { padding-top: 0; }
+html[data-seasonal-theme="newYear"] #root:has([data-testid="studio-focus-shell"]) .econ-winter-frame { display: none; }
+@media (prefers-reduced-motion: reduce) {
+  .econ-winter-flake { animation: none !important; opacity: .29; }
+}
+html[data-seasonal-theme="newYear"] .econ-winter-landing-ambient { opacity: .22; }
 
+/* Layered ice crystals: larger decorative accents only on spacious brand/feature surfaces. */
+html[data-seasonal-theme="newYear"] :is([data-tour="dashboard-hero"],.econ-winter-feature)::before {
+  content: '❄';
+  position: absolute;
+  pointer-events: none;
+  z-index: 0;
+  font: 400 clamp(7rem, 13vw, 14rem)/1 system-ui, sans-serif;
+  right: 13%;
+  top: -20%;
+  color: rgb(214 241 255 / .12);
+  transform: rotate(-17deg);
+}
+html[data-seasonal-theme="newYear"] [data-tour="dashboard-trivia"] {
+  border: 1px solid rgb(140 197 242 / .36);
+}
+html[data-seasonal-theme="newYear"] .econ-winter-snow-world .crystal { font-size: calc(var(--flake-size) * 4.4); }
+html[data-seasonal-theme="newYear"] .econ-winter-snow-menu .crystal { font-size: calc(var(--flake-size) * 4); }
+@media(max-width: 767px) {
+  html[data-seasonal-theme="newYear"] { --winter-rail: 34px; }
+  html[data-seasonal-theme="newYear"] [data-tour="dashboard-hero"]::before { right: 0; top: -8%; }
+}
+@media(max-height: 440px) { html[data-seasonal-theme="newYear"] { --winter-rail: 22px; } }
+
+html[data-seasonal-theme="newYear"] [data-activity-card] {
+  background: linear-gradient(118deg, #09264d, #175184 100%);
+  border-color: rgb(159 213 255 / .45);
+}
+html[data-seasonal-theme="newYear"] [data-activity-card]::before {
+  content: '❄';
+  position: absolute;
+  right: 30px;
+  top: -12px;
+  font: 400 4.1rem/1 system-ui, sans-serif;
+  transform: rotate(-17deg);
+  color: rgb(216 241 255 / .11);
+  pointer-events: none;
+  z-index: -1;
+}

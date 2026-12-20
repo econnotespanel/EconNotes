@@ -1,3 +1,4 @@
+import WinterSnow from '@/components/WinterSnow';
 import { cn } from '@/lib/utils';
 
 interface TriviaArenaBackdropProps {
@@ -15,7 +16,8 @@ export function TriviaArenaBackdrop({ variant = 'lobby' }: TriviaArenaBackdropPr
   const isGrandPrize = variant === 'grand_prize';
 
   return (
-    <div className="pointer-events-none fixed inset-0 z-0 overflow-hidden" aria-hidden="true">
+    <div className="econ-winter-trivia-backdrop pointer-events-none fixed inset-0 z-0 overflow-hidden" aria-hidden="true" data-quiz-active={isCalmQuiz}>
+      <WinterSnow placement="world" />
       {/* Base directional gradient wash (Light & Dark tuned separately) */}
       <div
         className={cn(

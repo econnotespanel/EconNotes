@@ -1089,7 +1089,7 @@ export default function DailyTrivia() {
 
   if (authLoading || loading) {
     return (
-      <div className="safe-area-screen relative flex flex-col items-center justify-center overflow-hidden bg-background p-6 text-muted-foreground">
+      <div className="econ-winter-page safe-area-screen relative flex flex-col items-center justify-center overflow-hidden bg-background p-6 text-muted-foreground">
         <TriviaArenaBackdrop variant="lobby" />
         <div className="relative z-10 flex flex-col items-center gap-3 rounded-3xl border border-slate-200/80 bg-white/90 px-8 py-7 shadow-lg backdrop-blur-xl dark:border-blue-400/15 dark:bg-[#0b1730]/90">
           <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#174ec4]/10 text-[#174ec4] dark:bg-blue-500/15 dark:text-blue-400">
@@ -1103,7 +1103,7 @@ export default function DailyTrivia() {
 
   if (!user) {
     return (
-      <div className="safe-area-screen relative flex items-center justify-center overflow-hidden bg-background p-4">
+      <div className="econ-winter-page safe-area-screen relative flex items-center justify-center overflow-hidden bg-background p-4">
         <TriviaArenaBackdrop variant="lobby" />
         <Card className="relative z-10 w-full max-w-md overflow-hidden rounded-[26px] border-slate-200/90 bg-white/95 shadow-[0_24px_60px_-18px_rgba(11,42,110,0.22)] backdrop-blur-xl dark:border-blue-400/20 dark:bg-[#0b1730]/95">
           <div className="relative overflow-hidden bg-gradient-to-br from-[#061a44] via-[#103987] to-[#185bd2] px-6 py-8 text-center text-white">
@@ -1161,7 +1161,7 @@ export default function DailyTrivia() {
   return (
     <div
       className={cn(
-        'relative min-h-[100dvh] overflow-x-clip bg-background text-foreground selection:bg-[#1f62e8]/20',
+        'econ-winter-page relative min-h-[100dvh] overflow-x-clip bg-background text-foreground selection:bg-[#1f62e8]/20',
         audioPrefs.reducedMotion && 'trivia-reduced-motion',
       )}
       style={{
@@ -1172,9 +1172,9 @@ export default function DailyTrivia() {
       <TriviaArenaBackdrop variant={backdropVariant} />
 
       {/* iPhone Safe-Area Aware Standalone Header (Solid Surface to Prevent iOS PWA Top-Edge Blur) */}
-      <header className="sticky top-0 z-30 w-full">
+      <header className="econ-winter-sticky sticky top-0 z-30 w-full">
         <div
-          className="border-b border-slate-200/85 bg-white dark:border-blue-400/15 dark:bg-[#071229]"
+          className="econ-winter-header-surface border-b border-slate-200/85 bg-white dark:border-blue-400/15 dark:bg-[#071229]"
           style={{
             paddingTop: 'calc(env(safe-area-inset-top, 0px) + var(--ios-pwa-top-buffer, 0px))',
             paddingLeft: 'env(safe-area-inset-left, 0px)',

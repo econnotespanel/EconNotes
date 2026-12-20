@@ -1,3 +1,4 @@
+import WinterSnow from '@/components/WinterSnow';
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { supabase } from '@/integrations/supabase/client';
@@ -72,12 +73,13 @@ const ResetPassword = () => {
   if (!isRecovery && !done) {
     return (
       <div
-        className="min-h-[100dvh] flex items-center justify-center p-4 bg-gradient-to-br from-[#06183d] via-[#0b2a6e] to-[#0f3a8f] relative overflow-hidden"
+        className="econ-winter-dark-page min-h-[100dvh] flex items-center justify-center p-4 bg-gradient-to-br from-[#06183d] via-[#0b2a6e] to-[#0f3a8f] relative overflow-hidden"
         style={{
           paddingTop: 'calc(env(safe-area-inset-top, 0px) + var(--ios-pwa-top-buffer, 0px) + 1rem)',
           paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + 1.5rem)',
         }}
       >
+        <WinterSnow placement="feature" />
         <div className="absolute inset-0 decorative-lines opacity-10" />
         <Card className="w-full max-w-md glass-card animate-fade-in relative z-10">
           <CardHeader className="text-center space-y-3">
@@ -99,13 +101,14 @@ const ResetPassword = () => {
 
   return (
     <div
-      className="min-h-[100dvh] flex items-center justify-center p-4 bg-gradient-to-br from-[#06183d] via-[#0b2a6e] to-[#0f3a8f] relative overflow-hidden"
+      className="econ-winter-dark-page min-h-[100dvh] flex items-center justify-center p-4 bg-gradient-to-br from-[#06183d] via-[#0b2a6e] to-[#0f3a8f] relative overflow-hidden"
       style={{
         paddingTop: 'calc(env(safe-area-inset-top, 0px) + var(--ios-pwa-top-buffer, 0px) + 1rem)',
         paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + 1.5rem)',
       }}
     >
-      <div className="absolute inset-0 decorative-lines opacity-10" />
+      <WinterSnow placement="feature" />
+        <div className="absolute inset-0 decorative-lines opacity-10" />
       <Card className="w-full max-w-md glass-card animate-fade-in relative z-10">
         <CardHeader className="text-center space-y-3">
           <div className="flex justify-center">

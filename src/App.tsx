@@ -7,6 +7,7 @@ import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { AuthProvider, useAuth } from "@/contexts/AuthContext";
 import { OnboardingProvider } from "@/contexts/OnboardingContext";
+import WinterFrame from "@/components/WinterFrame";
 import MobileIntro from "@/components/onboarding/MobileIntro";
 import GuidedPlatformTour from "@/components/onboarding/GuidedPlatformTour";
 import ForcePasswordChange from "@/components/ForcePasswordChange";
@@ -117,6 +118,7 @@ const App = () => {
       <ErrorBoundary>
         <ThemeProvider>
           <SiteConfigProvider>
+          <WinterFrame />
           <AuthProvider>
             <UserPenaltyMonitor />
             <TooltipProvider>

@@ -96,7 +96,7 @@ describe('Sesli tanıtım', () => {
     fireEvent.click(screen.getByText('Tanıtımı izle'));
     const movie = document.querySelector('video')!;
     expect(movie).toHaveAttribute('playsinline');
-    expect(movie).toHaveAttribute('src', '/econnotes-intro-v1.mp4?v=4');
+    expect(movie).toHaveAttribute('src', '/econnotes-intro-v1.mp4?v=5');
     expect(HTMLMediaElement.prototype.play).toHaveBeenCalled();
     expect(introChapters.length).toBe(14);
     expect(formatIntroTime(INTRO_DURATION)).toBe('2:20');
