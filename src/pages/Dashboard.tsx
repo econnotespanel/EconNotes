@@ -26,6 +26,7 @@ import {
 import DailyTriviaLauncher from '@/components/DailyTriviaLauncher';
 import MondayWheelPopup from '@/components/MondayWheelPopup';
 import Layout from '@/components/Layout';
+import WinterSnow from '@/components/WinterSnow';
 import DashboardLeaderboardCard from '@/components/DashboardLeaderboardCard';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -707,6 +708,7 @@ const Dashboard = () => {
               : 'bg-gradient-to-r from-[#06183d] via-[#0b2a6e] to-[#0f3a8f]',
           )}
         >
+          <WinterSnow placement="hero" />
           {/* Subtle vector light-arc geometry (pure SVG, zero raster/AI images) */}
           <svg
             aria-hidden="true"
@@ -746,6 +748,7 @@ const Dashboard = () => {
           <div className="relative z-10 flex flex-col gap-3.5 sm:gap-5 lg:flex-row lg:items-center lg:justify-between">
             {/* Greeting Text */}
             <div className="min-w-0 space-y-1.5">
+              <p className="econ-winter-greeting"><span aria-hidden="true">✦</span> Mutlu yıllar!</p>
               <h1 className="text-[22px] leading-tight font-extrabold tracking-tight sm:text-[30px] sm:leading-[1.15]">
                 {isBirthdayToday ? (
                   <>

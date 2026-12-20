@@ -45,7 +45,7 @@ const Layout = ({
   }
 
   return (
-    <div className="min-h-[100dvh] bg-background relative overflow-x-clip selection:bg-primary/20">
+    <div className="econ-app-shell min-h-[100dvh] bg-background relative overflow-x-clip selection:bg-primary/20">
       {/* Subtle Light/Dark Ambient Canvas Backdrop */}
       <div className="pointer-events-none fixed inset-0 z-0 overflow-hidden" aria-hidden="true">
         <div

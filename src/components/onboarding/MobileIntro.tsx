@@ -7,7 +7,7 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/compone
 import EconLogo from '@/components/EconLogo';
 import { CUE_SECONDS, INTRO_DURATION, formatIntroTime, introChapters } from './introChapters';
 
-const film = '/econnotes-intro-v1.mp4?v=3';
+const film = '/econnotes-intro-v1.mp4?v=4';
 const segment = CUE_SECONDS * 2;
 const acknowledged = new Set<string>();
 
@@ -152,6 +152,7 @@ function IntroPlayer({ onClose }: { onClose: () => void }) {
           {ended ? 'Tamamla' : started ? 'Kapat ve devam et' : 'Şimdilik geç'}
         </button>
         {!started && <p className="pb-1 text-center text-xs text-muted-foreground">Tekrar izlemek için Menü’den Tanıtım’ı seç.</p>}
+        {started && <p className="text-center text-xs text-muted-foreground"><a href="/econnotes-intro-credits.txt" target="_blank" rel="noopener noreferrer" className="underline underline-offset-2">Ses ve müzik bilgisi</a></p>}
       </div>
     </div>
   );

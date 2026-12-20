@@ -261,10 +261,10 @@ const Header = () => {
   const formattedPoints = (points?.points ?? 0).toLocaleString('tr-TR');
 
   return (
-    <header className="sticky top-0 z-30 w-full">
+    <header className="econ-app-header sticky top-0 z-30 w-full">
       {/* Solid opaque top surface prevents iOS 26 Standalone PWA native progressive blur over header controls */}
       <div
-        className="w-full border-b border-slate-200/70 dark:border-slate-800/80 bg-background"
+        className="econ-app-header-surface relative w-full border-b border-slate-200/70 dark:border-slate-800/80 bg-background"
         style={{
           paddingTop: 'calc(env(safe-area-inset-top, 0px) + var(--ios-pwa-top-buffer, 0px))',
           paddingLeft: 'env(safe-area-inset-left, 0px)',

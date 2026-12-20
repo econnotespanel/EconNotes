@@ -403,13 +403,10 @@
     background-size: 80px 80px;
   }
 
+  html[data-seasonal-theme="newYear"] body::before,
   html[data-seasonal-theme="newYear"] body::after {
-    opacity: .55;
-    background-image:
-      radial-gradient(circle, hsl(0 78% 60% / .75) 0 2px, transparent 2.5px),
-      radial-gradient(circle, hsl(42 92% 60% / .7) 0 1.5px, transparent 2px);
-    background-size: 72px 72px, 41px 41px;
-    animation: seasonal-sparkle 5s ease-in-out infinite alternate;
+    /* Snow is restricted to decorative menu and welcome surfaces. */
+    display: none;
   }
 
   html[data-seasonal-theme="ramadan"] body::after {

@@ -159,12 +159,13 @@ const SiteDesignPanel = () => {
                 onChange={(e) => setTheme(t => ({ ...t, seasonalMode: e.target.value as SeasonalThemeId }))}
                 className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
               >
-                <option value="default">Özel gün temasını kapat</option>
+                <option value="default">EconNotes (20 Aralık–7 Ocak yılbaşı teması)</option>
+                <option value="off">Özel gün temasını kapat</option>
                 <option value="auto">Otomatik (takvime göre)</option>
                 {SEASONAL_THEMES.map(item => <option key={item.id} value={item.id}>{item.emoji} {item.label}</option>)}
               </select>
               <p className="text-[11px] text-muted-foreground">
-                Otomatik mod; 18 Mart, 23 Nisan, 19 Mayıs, 29 Ekim, 10 Kasım, bayramlar ve yılbaşı dönemlerinde aktif olur.
+                EconNotes seçeneği her yıl 20 Aralık–7 Ocak arasında yılbaşı temasını açar. Otomatik takvim diğer özel günleri de kapsar. Kapat seçeneği tüm özel günleri devre dışı bırakır.
               </p>
             </div>
           </div>

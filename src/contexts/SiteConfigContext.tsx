@@ -12,6 +12,7 @@ export interface SiteTheme {
 export type SeasonalThemeId =
   | 'default'
   | 'auto'
+  | 'off'
   | 'march18'
   | 'october29'
   | 'april23'
@@ -22,7 +23,7 @@ export type SeasonalThemeId =
   | 'newYear';
 
 export interface SeasonalTheme {
-  id: Exclude<SeasonalThemeId, 'default' | 'auto'>;
+  id: Exclude<SeasonalThemeId, 'default' | 'auto' | 'off'>;
   label: string;
   emoji: string;
   primary: string;
@@ -40,7 +41,7 @@ export const SEASONAL_THEMES: SeasonalTheme[] = [
   { id: 'november10', label: '10 Kasım', emoji: '🖤', primary: '0 0% 14%', accent: '0 0% 20%', neon: '0 0% 80%' },
   { id: 'ramadan', label: 'Ramazan Bayramı', emoji: '🌙', primary: '262 65% 52%', accent: '262 35% 20%', neon: '45 92% 63%' },
   { id: 'sacrifice', label: 'Kurban Bayramı', emoji: '✨', primary: '160 62% 38%', accent: '160 32% 18%', neon: '42 92% 60%' },
-  { id: 'newYear', label: 'Yılbaşı', emoji: '🎄', primary: '145 58% 34%', accent: '145 30% 17%', neon: '0 78% 60%' },
+  { id: 'newYear', label: 'Yılbaşı', emoji: '🎄', primary: '215 90% 38%', accent: '215 85% 38%', neon: '195 88% 63%' },
 ];
 
 const BAYRAM_DATES: Record<number, { ramadan: [string, string]; sacrifice: [string, string] }> = {
@@ -52,14 +53,22 @@ const BAYRAM_DATES: Record<number, { ramadan: [string, string]; sacrifice: [stri
 };
 
 export function getSeasonalTheme(id: SeasonalThemeId, date = new Date()): SeasonalTheme | null {
-  if (id !== 'auto') return SEASONAL_THEMES.find(theme => theme.id === id) || null;
+  if (id === 'off') return null;
+  if (id !== 'auto' && id !== 'default') return SEASONAL_THEMES.find(theme => theme.id === id) || null;
   const formatter = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Istanbul', year: 'numeric', month: '2-digit', day: '2-digit' });
   const parts = formatter.formatToParts(date);
   const year = Number(parts.find(part => part.type === 'year')?.value);
   const month = parts.find(part => part.type === 'month')?.value || '';
   const day = parts.find(part => part.type === 'day')?.value || '';
   const current = `${month}-${day}`;
-  const fixed: Array<[Exclude<SeasonalThemeId, 'default' | 'auto'>, string, string]> = [
+  // The standard EconNotes theme celebrates the year end automatically.
+  // Other commemorations remain opt-in via the full calendar.
+  if (id === 'default') {
+    return current >= '12-20' || current <= '01-07'
+      ? SEASONAL_THEMES.find(theme => theme.id === 'newYear') || null
+      : null;
+  }
+  const fixed: Array<[Exclude<SeasonalThemeId, 'default' | 'auto' | 'off'>, string, string]> = [
     ['newYear', '12-20', '01-07'],
     ['march18', '03-18', '03-18'],
     ['april23', '04-23', '04-23'],
@@ -71,7 +80,7 @@ export function getSeasonalTheme(id: SeasonalThemeId, date = new Date()): Season
   if (match) return SEASONAL_THEMES.find(theme => theme.id === match[0]) || null;
   const bayram = BAYRAM_DATES[year];
   if (bayram) {
-    const bayramMatch = (Object.entries(bayram) as Array<[Exclude<SeasonalThemeId, 'default' | 'auto'>, [string, string]]>)
+    const bayramMatch = (Object.entries(bayram) as Array<[Exclude<SeasonalThemeId, 'default' | 'auto' | 'off'>, [string, string]]>)
       .find(([, [from, to]]) => current >= from && current <= to);
     if (bayramMatch) return SEASONAL_THEMES.find(theme => theme.id === bayramMatch[0]) || null;
   }
@@ -184,7 +193,6 @@ export const SiteConfigProvider: React.FC<{ children: React.ReactNode }> = ({ ch
           pages: (data.pages || {}) as Record<string, boolean>,
         };
         setConfig(next);
-        applyTheme(next.theme);
         document.title = `${next.brand_name}${next.tagline ? ' — ' + next.tagline : ''}`;
       }
     } catch (error) {
@@ -199,6 +207,13 @@ export const SiteConfigProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     const interval = setInterval(() => { void refresh(); }, 60000);
     return () => clearInterval(interval);
   }, [refresh]);
+
+  useEffect(() => {
+    applyTheme(config.theme);
+    // Re-evaluate the local Istanbul calendar even if a refresh fails.
+    const interval = window.setInterval(() => applyTheme(config.theme), 60000);
+    return () => window.clearInterval(interval);
+  }, [config.theme]);
 
   const isPageEnabled = useCallback(
     (path: string) => config.pages?.[path] !== false,

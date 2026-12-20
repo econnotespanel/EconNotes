@@ -1,0 +1,181 @@
+/* The winter atmosphere is entirely decorative and scoped to the existing seasonal token. */
+.econ-winter-snow,
+.econ-winter-greeting {
+  display: none;
+}
+
+html[data-seasonal-theme="newYear"] {
+  --winter-ice: #d8efff;
+  --winter-flake: #3877b5;
+  --winter-light-string: url('../assets/winter-lights.svg');
+}
+
+html.dark[data-seasonal-theme="newYear"] {
+  --winter-flake: #b5dcff;
+  /* Keep the normal dark-theme button/link contrast despite the seasonal palette. */
+  --primary: 217 91% 58% !important;
+  --accent: 217 91% 58% !important;
+  --ring: 212 92% 70% !important;
+  --sidebar-primary: 217 91% 58% !important;
+}
+
+html[data-seasonal-theme="newYear"] .econ-app-shell {
+  background-image:
+    radial-gradient(ellipse at 95% 3%, rgb(116 193 255 / 15%), transparent 34rem),
+    radial-gradient(ellipse at 1% 99%, rgb(255 202 120 / 8%), transparent 25rem);
+}
+
+html[data-seasonal-theme="newYear"] .econ-app-header-surface {
+  border-bottom-color: rgb(126 174 221 / 42%);
+  background-image: linear-gradient(110deg, rgb(105 184 255 / 9%), transparent 60%, rgb(255 213 150 / 8%));
+}
+
+/* Half a string hangs below the menu/header seam, never over controls. */
+html[data-seasonal-theme="newYear"] .econ-app-header-surface::after,
+html[data-seasonal-theme="newYear"] .econ-menu-head::after,
+html[data-seasonal-theme="newYear"] [data-tour="dashboard-hero"]::before {
+  content: '';
+  pointer-events: none;
+  position: absolute;
+  height: 20px;
+  z-index: 2;
+  background: var(--winter-light-string) repeat-x center top / 144px 20px;
+}
+html[data-seasonal-theme="newYear"] .econ-app-header-surface::after {
+  bottom: -14px;
+  inset-inline: 0;
+  opacity: .87;
+}
+html[data-seasonal-theme="newYear"] .econ-menu-head::after {
+  bottom: -13px;
+  inset-inline: 0;
+  opacity: .92;
+}
+html[data-seasonal-theme="newYear"] .econ-menu-head {
+  z-index: 1;
+}
+html[data-seasonal-theme="newYear"] .econ-menu-scroll {
+  position: relative;
+  z-index: 1;
+  padding-top: max(23px, 1.6rem);
+}
+html[data-seasonal-theme="newYear"] .econ-menu-foot {
+  position: relative;
+  z-index: 1;
+}
+html[data-seasonal-theme="newYear"] .econ-glass-menu {
+  isolation: isolate;
+  border-color: rgb(118 173 226 / 40%);
+  background-image:
+    radial-gradient(ellipse at 96% 0%, rgb(141 202 255 / 19%), transparent 38%),
+    radial-gradient(ellipse at 0 100%, rgb(129 187 253 / 12%), transparent 36%);
+}
+html[data-seasonal-theme="newYear"] .econ-liquid-dock {
+  border-color: rgb(111 174 232 / 50%);
+  box-shadow: 0 6px 26px rgb(17 69 141 / 15%), inset 0 1px 0 rgb(244 251 255 / 60%);
+}
+html[data-seasonal-theme="newYear"] .econ-liquid-dock::after {
+  content: '';
+  position: absolute;
+  inset: 1px 24% auto;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, #f6ce84, #b5eaff, transparent);
+  pointer-events: none;
+}
+html[data-seasonal-theme="newYear"] [data-tour="dashboard-hero"] {
+  padding-top: max(34px, 2.2rem);
+  background-image:
+    radial-gradient(ellipse at 100% -45%, #428fc9 0%, transparent 68%),
+    linear-gradient(115deg, #06183d, #092b66 54%, #164b8c);
+}
+html[data-seasonal-theme="newYear"] [data-tour="dashboard-hero"]::before {
+  inset: 0 0 auto;
+  opacity: .95;
+}
+html[data-seasonal-theme="newYear"] .econ-winter-greeting {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 3px;
+  font-size: .72rem;
+  font-weight: 700;
+  letter-spacing: .045em;
+  color: #ffe2a6;
+}
+.econ-winter-greeting span { font-size: .98rem; }
+
+/* All snow is below the reading/navigation layer. The moving part uses compositor transforms only. */
+html[data-seasonal-theme="newYear"] .econ-winter-snow {
+  display: block;
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  user-select: none;
+  overflow: hidden;
+  color: var(--winter-flake);
+}
+html[data-seasonal-theme="newYear"] .econ-winter-snow-hero { color: #dff4ff; }
+.econ-winter-flake {
+  position: absolute;
+  top: var(--flake-y);
+  left: var(--flake-x);
+  width: var(--flake-size);
+  height: var(--flake-size);
+  border-radius: 50%;
+  opacity: .32;
+  background: currentColor;
+  animation: econ-winter-fall var(--flake-duration) var(--flake-delay) linear infinite;
+}
+.econ-winter-flake.crystal {
+  width: auto;
+  height: auto;
+  background: transparent;
+  font-size: calc(var(--flake-size) * 2.8);
+  line-height: 1;
+  opacity: .33;
+}
+.econ-winter-snow-hero .econ-winter-flake { opacity: .46; }
+@keyframes econ-winter-fall {
+  0%, 100% { transform: translate3d(-8px, -36px, 0); opacity: 0; }
+  14% { opacity: .46; }
+  50% { transform: translate3d(15px, 12px, 0); opacity: .5; }
+  83% { opacity: .27; }
+  99% { transform: translate3d(-4px, 56px, 0); opacity: 0; }
+}
+@media (max-width: 767px) {
+  /* One strand at the header is sufficient on narrow screens. */
+  html[data-seasonal-theme="newYear"] [data-tour="dashboard-hero"]::before { display: none; }
+  html[data-seasonal-theme="newYear"] [data-tour="dashboard-hero"] { padding-top: max(22px, 1.5rem); }
+  html[data-seasonal-theme="newYear"] .econ-glass-menu {
+    --menu-wash: rgb(109 185 248 / 29%);
+    --menu-surface: rgb(246 251 255 / 85%);
+    background:
+      radial-gradient(ellipse at 97% 0%, var(--menu-wash),transparent 50%),
+      radial-gradient(ellipse at 0 100%,rgb(147 196 246 / 18%),transparent 45%),
+      var(--menu-surface);
+  }
+  html.dark[data-seasonal-theme="newYear"] .econ-glass-menu {
+    --menu-wash: rgb(47 112 187 / 34%);
+    --menu-surface: rgb(6 17 39 / 90%);
+  }
+  html[data-seasonal-theme="newYear"] .econ-glass-menu:not([data-open="true"]) .econ-winter-flake {
+    animation-play-state: paused;
+  }
+  .econ-winter-flake:nth-child(n+9) { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .econ-winter-flake {
+    animation: none !important;
+    opacity: .26;
+  }
+}
+/* On very short landscape screens, preserve as much working space as possible. */
+@media (max-height: 440px) {
+  html[data-seasonal-theme="newYear"] .econ-app-header-surface::after {
+    height: 12px;
+    bottom: -9px;
+  }
+  html[data-seasonal-theme="newYear"] .econ-winter-snow-menu .econ-winter-flake { animation: none; }
+}
+
