@@ -1,4 +1,5 @@
-import { studyBody, isMathLine } from './studyText';
+import { refineCourse, planCandidates, termLabel } from './duzceMatch';
+import { studyBody, isMathLine, restoreTurkish } from './studyText';
 import { stripTechnicalMarkup } from '@/lib/academicTextSanitizer';
 import {
   detectCourseIdentity,
@@ -154,6 +155,13 @@ export function analyzeSingleSource(rawSrc: ExtractedSourceItem): AnalyzedSource
     confirmedByUser: Boolean(src.courseConfirmedByUser),
   });
 
+  const match = refineCourse(rawSrc, detection.course);
+  if (match) {
+    detection.course = match.name;
+    detection.evidence = ['Düzce Üniversitesi İktisat · ' + match.codes, ...detection.evidence];
+    detection.candidates = [...new Set([match.name, ...detection.candidates])];
+  }
+
   const headings = extractFullDocumentOutline(src.text || '', 28);
   const formulas = extractFormulasFromText(src.text || '', 20);
   const tablesCount = ((src.text || '').match(/^\|.+\|.+\|$/gm) || []).length >= 2
@@ -163,7 +171,7 @@ export function analyzeSingleSource(rawSrc: ExtractedSourceItem): AnalyzedSource
   const unreadablePages = Array.isArray(src.unreadablePages) ? src.unreadablePages : [];
   const warnings = [...(src.extractionWarnings || [])];
   if (omitted.length) warnings.push(src.name + ' · ' + omitted.slice(0, 6).join(', ') +
-    (omitted.length > 6 ? '…' : '') + ' içindekiler satırları çalışmaya alınmadı.');
+    (omitted.length > 6 ? '…' : '') + ' · Kapak, içindekiler veya liste satırları çalışmaya alınmadı.');
   if (
     unreadablePages.length > 0 &&
     !warnings.some((w) => w.includes('okunabilir metin') || w.includes('yalnızca görsel'))
@@ -210,7 +218,7 @@ export function analyzeSingleSource(rawSrc: ExtractedSourceItem): AnalyzedSource
 export function enrichSourceWithCourseDetection(src: ExtractedSourceItem): ExtractedSourceItem {
   const profile = analyzeSingleSource(src);
   // Keep the complete original for the notebook reader and corrections, including the index.
-  return { ...profile.source, indexPages: src.indexPages, text: stripTechnicalMarkup(src.text || ''),
+  return { ...profile.source, indexPages: src.indexPages, text: restoreTurkish(stripTechnicalMarkup(src.text || '')),
     wordCount: src.wordCount, charCount: src.charCount };
 }
 
@@ -249,7 +257,7 @@ export function buildCanonicalSourceAnalysis(params: {
   const unconfirmedSources = profiles.filter((p) => p.needsConfirmation);
 
   const fingerprintSeed = profiles
-    .map((p) => `${p.source.id}:${p.resolvedCourse || 'unconfirmed'}:${hashStringSimple(p.source.text || '')}`)
+    .map((p) => `${p.source.id}:${p.source.planCourseId ? p.source.planCourseId + ':' : ''}${p.resolvedCourse || 'unconfirmed'}:${hashStringSimple(p.source.text || '')}`)
     .sort()
     .join('|');
   const fingerprint = hashStringSimple(fingerprintSeed || 'empty');
@@ -337,6 +345,10 @@ export function buildCanonicalSourceAnalysis(params: {
       `AKTİF KAYNAK HARİTASI (${profiles.length} kaynak, ~${totalPagesOrSlides} sayfa/slayt, ~${totalWords} kelime):`,
     );
     profiles.forEach((p, idx) => {
+      const [selected] = p.source.planCourseId && p.source.courseConfirmedByUser ? planCandidates(p.source) : [];
+      if (selected && selected.id === p.source.planCourseId) {
+        digestLines.push('Düzce Üniversitesi İktisat · ' + selected.code + ' · ' + selected.name + ' · ' + termLabel(selected.terms));
+      }
       digestLines.push(
         `- Kaynak ${idx + 1}: "${p.source.name}" | Gerçek Ders: ${
           p.resolvedCourse || 'Kullanıcı Onayı Bekleniyor'

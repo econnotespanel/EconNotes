@@ -156,7 +156,7 @@ interface NotebookStudioWorkspaceProps {
   onToggleAllSources: (selectAll: boolean) => void;
   onToggleMaterialSource: (materialId: string) => void;
   onReviseSource?: (old: ExtractedSourceItem, revised: ExtractedSourceItem) => void;
-  onUpdateSourceCourse: (sourceId: string, course: string) => void;
+  onUpdateSourceCourse: (sourceId: string, course: string, planCourseId?: string) => void;
   pendingCourseConfirmType: MaterialType | null;
   onCancelPendingCourseConfirm: () => void;
   onConfirmCoursesAndContinue: (assignments: Record<string, string>) => void;
@@ -490,7 +490,7 @@ export function NotebookStudioWorkspace({
     <div className="space-y-3">
       {guided ? (
         <>
-          <StudyStart entry={entry} onEntryChange={onEntryChange} sources={activeSources}
+          <StudyStart assignCourse={onUpdateSourceCourse} entry={entry} onEntryChange={onEntryChange} sources={activeSources}
             openSource={openAddSource} onImport={onAddSources} onRevise={onReviseSource} busy={chatBusy || isGenerating}>
             {chatView}
           </StudyStart>

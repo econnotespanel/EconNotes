@@ -1,3 +1,4 @@
+import { CoursePlan, type AssignCourse } from './CoursePlan';
 import { NumberReview } from './NumberReview';
 import { ArrowRight, ClipboardPaste, FileUp, FolderOpen, Loader2, Sparkles, X } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
@@ -33,7 +34,8 @@ function StudyIllustration() {
   </svg>;
 }
 
-export function StudyStart({ entry, onEntryChange, sources, openSource, children, busy, onImport, onRevise }: {
+export function StudyStart({ entry, onEntryChange, sources, openSource, children, busy, onImport, onRevise, assignCourse }: {
+  assignCourse?: AssignCourse;
   onRevise?: (old: ExtractedSourceItem, revised: ExtractedSourceItem) => void;
   onImport?: (items: ExtractedSourceItem[]) => Promise<void> | void;
   entry: Entry;
@@ -173,6 +175,8 @@ export function StudyStart({ entry, onEntryChange, sources, openSource, children
             <span className="min-w-0 flex-1 truncate text-sm font-medium">{names}</span>
             <Button size="sm" variant="outline" disabled={locked} onClick={() => openSource('upload')}>+ Not ekle</Button>
           </div>
+          {assignCourse && sources.map(src => <CoursePlan key={src.id} source={src} disabled={locked}
+            assign={assignCourse} multiple={sources.length > 1} />)}
           {sources.filter(src => src.kind === 'file').map(src =>
             <NumberReview key={src.id} source={src} disabled={locked} onRevise={onRevise} />)}
           {sources.map(src => {

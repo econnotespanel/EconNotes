@@ -1,3 +1,4 @@
+import { restoreStudyMaterial } from '@/lib/studySavedText';
 import { studyBody, INDEX_ONLY } from '@/lib/studyText';
 import { scopeStudySources, searchStudySources } from '@/lib/studyReading';
 import type { StudyRequest } from '@/types/study';
@@ -328,7 +329,7 @@ export default function Study() {
         if (cancelled) return;
 
         if (Array.isArray(matRes.data)) {
-          setMaterials(matRes.data as unknown as StudyMaterial[]);
+          setMaterials((matRes.data as unknown as StudyMaterial[]).map(restoreStudyMaterial));
         }
         if (Array.isArray(progRes.data)) {
           setProgress(progRes.data as unknown as StudyProgressRow[]);
@@ -629,7 +630,7 @@ export default function Study() {
   };
 
   const handleUpdateSourceCourse = useCallback(
-    (sourceId: string, newCourse: string) => {
+    (sourceId: string, newCourse: string, planCourseId?: string) => {
       const cleanCourse = newCourse.trim();
       if (!cleanCourse) return;
       let updatedSource: ExtractedSourceItem | null = null;
@@ -639,6 +640,7 @@ export default function Study() {
           updatedSource = {
             ...s,
             course: cleanCourse,
+            planCourseId,
             detectedCourse: cleanCourse,
             courseConfirmedByUser: true,
             courseNeedsConfirmation: false,

@@ -43,8 +43,11 @@ function PageImage({ file, page }: { file: File; page: number }) {
 
 export function NumberReview({ source, disabled, onRevise }: Props) {
   const [open, setOpen] = useState(false);
-  const rows = useMemo(() => numericLines(source.text), [source.text]);
-  const omitted = useMemo(() => studyBody(source.text).omitted, [source.text]);
+  const { omitted, rows } = useMemo(() => {
+    const body = studyBody(source.text);
+    const skipped = new Set(body.indexPages);
+    return { omitted: body.omitted, rows: numericLines(source.text).filter(r => !r.page || !skipped.has(r.page)) };
+  }, [source.text]);
   const [edits, setEdits] = useState(new Map<number, string>());
   const [index, setIndex] = useState(0);
   const flagged = useMemo(() => rows.filter(row => row.hint), [rows]);
@@ -79,7 +82,7 @@ export function NumberReview({ source, disabled, onRevise }: Props) {
   if (!omitted.length && !rows.length) return null;
   return <div className="min-w-0 rounded-2xl border border-primary/15 bg-primary/[.035]">
     {!!omitted.length && <p className="break-words px-3.5 py-2 text-xs leading-5 text-muted-foreground">
-      İçindekiler satırları çalışma dışında tutuldu · {omitted.slice(0, 4).join(', ')}{omitted.length > 4 && '…'}
+      Kapak ve liste satırları atlandı · {omitted.slice(0, 4).join(', ')}{omitted.length > 4 && '…'}
     </p>}
     {!!rows.length && <Dialog open={open} onOpenChange={setOpen}>
       <button type="button" disabled={disabled} onClick={() => setOpen(true)}

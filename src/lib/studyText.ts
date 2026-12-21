@@ -1,6 +1,28 @@
+const t1Symbols: Record<string, string> = { '\u0015': '–', '\u0010': '(', '\u0012': '(', '\u0011': ')', '\u0013': ')' };
+
 // NFC is deliberate. Compatibility folding would silently turn x² and H₀ into x2 and H0.
 export function restoreTurkish(text: string) {
+  // T1 (Cork) text extracted without a Unicode font map. Also run on older
+  // cached excerpts. Never globally substitute a superscript or a legal §.
   return text.normalize('NFC')
+    .replace(/[^\P{Cc}\r\n\t]/gu, (glyph, index: number, raw: string) => {
+      const before = raw[index - 1] || '', after = raw[index + 1] || '';
+      if (glyph === '\u0019' && /[\p{L}§³]/u.test(before + after)) return 'ı';
+      if (glyph === '\u009d' && /\p{L}/u.test(after)) return 'İ';
+      if (glyph === '\u0093' && /\p{L}/u.test(after)) return 'Ş';
+      if (/\p{L}/u.test(before)) {
+        if (glyph === '\u001b' && /\p{Ll}/u.test(after)) return 'ff';
+        if (glyph === '\u001c') return 'fi';
+        if (glyph === '\u001d' && /\p{Ll}/u.test(after)) return 'fl';
+      }
+      return t1Symbols[glyph] || glyph;
+    })
+    .replace(/(?<=\p{L})§(?=\p{Ll})/gu, 'ğ')
+    .replace(/(?<!\p{L})(giri|satı|açıklanmı|deği|kö|dü|kar(?=³ı)|karşıla)³/giu,
+      (_, stem: string) => stem + 'ş')
+    .replace(/karşıla³/giu, stem => stem.slice(0, -1) + 'ş')
+    .replace(/^[ \t]*˘[ \t]*g/gm, 'ğ')
+    .replace(/^[ \t]*¸[ \t]*([sc])/gm, '$1\u0327')
     .replace(/(?:˙|\u0307)[ \t]*I(?=\p{Ll})/gu, 'İ')
     // Older TeX fonts position the breve before g and a cedilla on either side of s/c.
     .replace(/(?<=\p{L})[ \t]*(?:˘|\u0306)[ \t]*g/gu, 'ğ')
@@ -22,7 +44,7 @@ export function hasQuantities(s: string) {
 // A navigation line needs more than a section number or an ellipsis.
 // Work line by line so an index ending halfway down a page cannot hide the lesson below it.
 const leader = /(?:[.·․][ \t]*){5,}|(?:…[ \t]*){2,}/u;
-const contents = /^(?:#+\s*)?(?:[İIiı]ç[İIiı]ndek[İIiı]ler|[Ii]cindekiler|table of contents|contents)\s*:?$/iu;
+const contents = /^(?:#+\s*)?(?:[İIiı]ç[İIiı]ndek[İIiı]ler|[Ii]cindekiler|[ŞşSs]ek[İIiı]l l[İIiı]stes[İIiı]|tabl[oO] l[İIiı]stes[İIiı]|table of contents|contents)\s*:?$/iu;
 const entry = /^(?:\d+(?:\.\d+)*[.)]?\s+)?\p{L}[^=<>?!|%≤≥−]{1,92}\s+\d{1,4}$/u;
 const marker = /^--- (Sayfa|Slayt) (\d+) ---[ \t]*$/;
 
@@ -39,15 +61,24 @@ export function studyBody(raw: string) {
       if (leader.test(line) && !/[=<>≤≥?|]/.test(line)) dotted++;
       if (entry.test(line)) numbered++;
     }
-    if (!dotted && !(title && numbered)) return;
+    // A dated title page immediately before an index is bibliographic material.
+    // Keep it in the reader and use it for course detection only.
+    const cover = label === 'Sayfa 1' && lines.slice(end + 1, end + 5).some(s => contents.test(s.trim()))
+      && lines.slice(start, end).some(s => /^hazırlayan\s*:?$/iu.test(s.trim()))
+      && lines.slice(start, end).some(s => /^\d{1,2}\s+\p{L}+\s+20\d\d$/u.test(s.trim()));
+    if (!dotted && !title && !cover) return;
     let inIndex = title || dotted >= 2;
     let hasBody = false;
+    const strongIndex = title && dotted + numbered >= 3;
     for (let i = start; i < end; i++) {
       const line = lines[i].trim();
       if (!line) continue;
       const dots = leader.test(line) && !/[=<>≤≥?|]/.test(line)
         && (inIndex || /^\d+(?:\.\d+)*\s/.test(line) || /\d+$/.test(line));
-      if (contents.test(line) || dots || (inIndex && (entry.test(line) || /^\d{1,4}$/.test(line)))) {
+      const wrappedEntry = strongIndex && inIndex && /^\d+(?:\.\d+)+\s+\p{L}/u.test(line)
+        && !/[=<>|≤≥?!]/.test(line) && leader.test(lines[i + 1] || '');
+      const footer = strongIndex && /^(?:i{1,3}|iv|vi{0,3}|ix|x)$/i.test(line) && !lines.slice(i + 1, end).join('').trim();
+      if (cover || footer || wrappedEntry || contents.test(line) || dots || (inIndex && (entry.test(line) || /^\d{1,4}$/.test(line)))) {
         lines[i] = '';
         omitted.add(label || 'Metin');
       } else {
@@ -73,7 +104,7 @@ export function studyBody(raw: string) {
   return { text: onlyIndex ? '' : text, omitted: [...omitted], indexPages, onlyIndex };
 }
 
-export const INDEX_ONLY = 'Seçim yalnızca içindekiler satırlarından oluşuyor. Konunun anlatıldığı sayfayı seç veya ders metnini yükle.';
+export const INDEX_ONLY = 'Seçimde yalnızca kapak, içindekiler veya liste sayfaları var. Konunun anlatıldığı sayfayı seç veya ders metnini yükle.';
 
 // These are review hints, never automatic changes. Do not guess a locale for 1.250,
 // eval expressions, or treat rounded divisions as exact contradictions.

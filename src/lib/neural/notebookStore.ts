@@ -1,3 +1,4 @@
+import { restoreTurkish } from '@/lib/studyText';
 import { enrichSourceWithCourseDetection } from '@/lib/studySourceAnalysis';
 import type { ExtractedSourceItem, StudioNotebook } from '@/types/study';
 
@@ -42,6 +43,7 @@ function sanitizeSourceForStorage(src: ExtractedSourceItem, maxChars = 120_000):
     originNoteId: src.originNoteId,
     originType: src.originType,
     course: src.course ?? null,
+    planCourseId: src.planCourseId,
     detectedCourse: src.detectedCourse ?? null,
     detectedDiscipline: src.detectedDiscipline ?? null,
     courseConfidence: src.courseConfidence,
@@ -84,7 +86,10 @@ export function loadUserNotebooks(userId: string): StudioNotebook[] {
           // Self-heal any previously cached sources whose course was not explicitly confirmed by user
           // so stale cross-notebook course labels (e.g. "Turizm Ekonomisi" on Ottoman Economic History) never linger
           const healedSources = rawSources.map(src => {
-            const item = src && !src.courseConfirmedByUser ? enrichSourceWithCourseDetection(src) : src;
+            if (!src?.text) return src;
+            const text = restoreTurkish(src.text);
+            const repaired = { ...src, text, charCount: src.charCount > src.text.length ? src.charCount : text.length };
+            const item = !src.courseConfirmedByUser ? enrichSourceWithCourseDetection(repaired) : repaired;
             if (!item?.text || item.charCount <= item.text.length) return item;
             const notice = 'Cihazda notun yalnızca ilk bölümü saklanabildi. Tamamıyla çalışmak için dosyayı yeniden yükle.';
             return { ...item, wordCount: item.text.trim().split(/\s+/).length, charCount: item.text.length,

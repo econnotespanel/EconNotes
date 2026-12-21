@@ -467,6 +467,7 @@ export interface ExtractedSourceItem {
   detectedDiscipline?: string | null;
   courseConfidence?: CourseDetectionConfidence;
   courseConfirmedByUser?: boolean;
+  planCourseId?: string;
   courseNeedsConfirmation?: boolean;
   courseCandidates?: string[];
   courseEvidence?: string[];

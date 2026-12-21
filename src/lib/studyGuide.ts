@@ -1,4 +1,5 @@
-import { isMathLine as isMath, reviewHint, studyBody } from './studyText';
+import { isMathLine as isMath, reviewHint, studyBody, restoreTurkish } from './studyText';
+import { lessonScore, teachingLines } from './studyNarration';
 import { scopeStudySources } from './studyReading';
 import { assertReadableNote } from './sourceReadability';
 import { matchesStudyFocus } from './studyRequest';
@@ -20,6 +21,7 @@ export interface Topic {
   evidence: string[];
   evidenceRefs?: string[];
   spansUnits?: boolean;
+  lesson?: boolean;
   focus?: string;
   visual?: VideoScenarioChapter['diagramType'];
 }
@@ -39,12 +41,12 @@ const distinct = (values: string[]) => Array.from(new Set(values));
 const isHeading = (s: string) => s.length <= 92 && !isMath(s) && !/[.!?]$/.test(s)
   && /\p{L}/u.test(s) && (/^(?:#{1,6} |\d+(?:\.\d+)*[.)-]?\s+\p{Lu}|(?:Ünite|Bölüm|Hafta) \d+)/u.test(s)
   || (s === s.toLocaleUpperCase('tr-TR') && s.length > 4) || /:$/.test(s));
-const cleanTitle = (s: string) => s.replace(/^(?:#+\s*|\d+(?:\.\d+)*[.)-]\s+)/, '').replace(/:$/, '').trim();
+const cleanTitle = (s: string) => s.replace(/^(?:#+\s*|\d+(?:\.\d+)*[.)-]?\s+(?=\p{Lu}))/u, '').replace(/:$/, '').trim();
 const shortTitle = (s: string) => s.split(/\s+/).slice(0, 7).join(' ').replace(/[.,:;]+$/, '');
 
 // Decimal points, initials and minus signs must survive both narration and extraction.
 export function guideSentences(raw: string): string[] {
-  const s = raw.replace(/(?<![\p{L}\d)])\*\*([^*\n]+)\*\*/gu, '$1')
+  const s = restoreTurkish(raw).replace(/(?<![\p{L}\d)])\*\*([^*\n]+)\*\*/gu, '$1')
     .replace(/^[•▪]\s+/gm, '').replace(/^-\s+(?=\p{Lu}\p{Ll}{2,})/gmu, '').trim();
   return s.split(/\n+|(?<=[!?])\s+|(?<!\b(?:Dr|Prof|örn|vb|vs|bkz))(?<=\.)\s+(?=[\p{Lu}\d(“])/u)
     .map(v => v.replace(/\s+/g, ' ').trim())
@@ -62,6 +64,12 @@ function readUnits(src: ExtractedSourceItem) {
     size = 0;
   }
   const rows = text.split('\n');
+  // Distinguish chapter running headers from numbered subsection headings.
+  const repeated = new Map<string, number>();
+  rows.forEach((line, i) => {
+    if (/^--- Sayfa /.test(rows[i - 1] || '') && isHeading(line)) repeated.set(line, (repeated.get(line) || 0) + 1);
+  });
+  let subsection = '', chapter = '';
   let columns: string[] = [];
   for (let row = 0; row < rows.length; row++) {
     const raw = rows[row];
@@ -92,16 +100,23 @@ function readUnits(src: ExtractedSourceItem) {
       continue;
     }
     columns = [];
+    if (!pending.length && !title && (repeated.get(line) || 0) > 1) {
+      title = chapter === line && subsection ? subsection : cleanTitle(line);
+      if (chapter !== line) subsection = '';
+      chapter = line;
+      continue;
+    }
     const wrapped = ref.startsWith('Sayfa') && /^\p{Ll}/u.test(rows[row + 1]?.trim() || '');
-    if (isHeading(line) || (!wrapped && ref && !pending.length && !title && line.length < 66 &&
+    if ((isHeading(line) && (/\p{L}{3}/u.test(line) || /^#/.test(line))) || (!wrapped && /\p{L}{3}/u.test(line) && ref && !pending.length && !title && line.length < 66 &&
         !/[.!?]$/.test(line) && !isMath(line) && /^[\p{Lu}]/u.test(line))) {
       flush();
       title = cleanTitle(line);
+      if (/^\d+\.\d+/.test(line)) subsection = title;
       continue;
     }
     // PDF text layers break sentences at the right margin, even after one word.
     let paragraph = line;
-    while (ref.startsWith('Sayfa') && !isMath(paragraph) && !/[.!?:]$/.test(paragraph) && row + 1 < rows.length) {
+    while (ref.startsWith('Sayfa') && (!isMath(paragraph) || /\p{Ll}{4,}-?$/u.test(paragraph)) && !/[.!?:]$/.test(paragraph) && row + 1 < rows.length) {
       const next = rows[row + 1].trim();
       if (!next || /^(---|[•▪|#]|-\s)/.test(next) || isHeading(next) || isMath(next.split(/[.!?]\s/, 1)[0]) || !/^\p{Ll}/u.test(next)) break;
       paragraph = (paragraph.endsWith('-') ? paragraph.slice(0, -1) : paragraph + ' ') + next;
@@ -138,7 +153,16 @@ export function buildGuideTopics(sources: ExtractedSourceItem[], depth: SummaryD
     : depth === 'short' ? 8 : depth === 'standard' ? 20 : 64;
   const focus = request?.focus;
   const items = sources.map(source => {
-    const all = readUnits(source);
+    let all = readUnits(source);
+    if (video) {
+      const merged: typeof all = [];
+      for (const unit of all) {
+        const last = merged.at(-1);
+        if (last && last.ref === unit.ref && last.title === unit.title) last.sentences.push(...unit.sentences);
+        else merged.push(unit);
+      }
+      all = merged;
+    }
     if (!focus || !request?.exclusive) return { source, units: all };
     // Scope before sampling so a focused request can find even the last page.
     const units = all.flatMap(unit => {
@@ -161,7 +185,13 @@ export function buildGuideTopics(sources: ExtractedSourceItem[], depth: SummaryD
     const n = Math.min(units.length, Math.max(1, Math.round(target * units.length / unitCount)));
     const usedTitles = new Map<string, number>();
     for (let i = 0; i < n; i++) {
-      const group = units.slice(Math.floor(i * units.length / n), Math.floor((i + 1) * units.length / n));
+      const windowUnits = units.slice(Math.floor(i * units.length / n), Math.floor((i + 1) * units.length / n));
+      // Build each video chapter around a coherent passage. Don't splice a
+      // definition from one page into an unrelated equation from another.
+      const score = (u: typeof units[number]) => lessonScore(u.sentences) + (/\p{L}{3}/u.test(u.title) ? 5 : 0) +
+        (focus && matchesStudyFocus(u.title + ' ' + u.sentences.join(' '), focus) ? 100 : 0);
+      const group = video ? [windowUnits.map(unit => ({ unit, score: score(unit) }))
+        .reduce((a, b) => b.score > a.score ? b : a).unit] : windowUnits;
       const locations = new Map<string, string>();
       const lines = group.flatMap(u => u.sentences.filter(s => {
         const key = signature(s);
@@ -173,15 +203,16 @@ export function buildGuideTopics(sources: ExtractedSourceItem[], depth: SummaryD
       if (!lines.length) continue;
       const refs = distinct(group.map(g => g.ref).filter(Boolean));
       const range = refs.length > 1 ? refs[0] + ' – ' + refs[refs.length - 1] : refs[0];
-      const titles = distinct(group.map(g => g.title)).filter(Boolean);
+      const headings = group.filter(u => u.title !== shortTitle(u.sentences[0]) && /\p{L}{3}/u.test(u.title));
+      const titles = distinct((headings.length ? headings : group).map(g => g.title)).filter(Boolean);
       const heading = titles.length > 1 && titles[0].length + titles[titles.length - 1].length < 74
         ? titles[0] + ' · ' + titles[titles.length - 1] : titles[0] || source.name;
       const occurrence = (usedTitles.get(heading) || 0) + 1;
       usedTitles.set(heading, occurrence);
-      const evidence = lines.length > 28 ? [lines[0], ...ranked(lines.slice(1, -1), 26), lines[lines.length - 1]] : lines;
+      const evidence = video ? teachingLines(lines, 24) : lines.length > 28 ? [lines[0], ...ranked(lines.slice(1, -1), 26), lines[lines.length - 1]] : lines;
       topics.push({
         id: 'source-' + fileIndex + '-' + i,
-        spansUnits: group.length > 1, focus,
+        lesson: video, spansUnits: group.length > 1, focus,
         title: occurrence === 1 ? heading : heading + ' (' + occurrence + ')',
         ref: [source.name, range].filter(Boolean).join(' · '),
         evidence, evidenceRefs: evidence.map(line => locations.get(line) || source.name),
@@ -232,7 +263,7 @@ export function factRole(line: string) {
 
 export function composeSection(topic: Topic, depth: SummaryDepth, aiText = '') {
   const budget = depth === 'short' ? 2 : depth === 'standard' ? 4 : depth === 'textbook' ? 18 : 12;
-  const limit = Math.min(budget, Math.max(topic.spansUnits ? 2 : 1, Math.ceil(topic.evidence.length *
+  const limit = topic.lesson ? Math.min(budget, topic.evidence.length) : Math.min(budget, Math.max(topic.spansUnits ? 2 : 1, Math.ceil(topic.evidence.length *
     (depth === 'short' ? 0.32 : depth === 'standard' ? 0.65 : 1))));
   const accepted = guideSentences(stripTechnicalMarkup(aiText).replace(/^#+ .*$/gm, ''))
     .filter(line => supportedSentence(line, topic));
@@ -253,7 +284,8 @@ export function composeSection(topic: Topic, depth: SummaryDepth, aiText = '') {
     pages.get(ref)!.push(topic.evidence[i]);
   });
   const coverage = pages.size > 1 ? ranked([...pages.values()].map(lines => ranked(lines, 1)[0]), limit) : [];
-  const pool = [focused || accepted[0] || topic.evidence[0], ...(topic.spansUnits ? tail : []),
+  const script = topic.lesson ? teachingLines(topic.evidence, budget) : [];
+  const pool = [...(focused ? [focused] : []), ...script, focused || accepted[0] || topic.evidence[0], ...(topic.spansUnits ? tail : []),
     ...quantitative.slice(0, 1), ...(topic.spansUnits ? [] : tail),
     ...coverage, ...accepted, ...details, ...quantitative.slice(1), ...facts, ...topic.evidence];
   const selected: string[] = [];

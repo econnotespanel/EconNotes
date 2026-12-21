@@ -1,3 +1,4 @@
+import { teachSection, teachingLines } from './studyNarration';
 import { factRole, guideSentences } from './studyGuide';
 import type { StudyContentPayload, StudyRequest, SummaryContent, VideoScenarioPlan } from '@/types/study';
 
@@ -10,22 +11,11 @@ export function lessonFromGuide(summary: SummaryContent, plan: VideoScenarioPlan
     const visual = chapter?.diagramType && !['visual', 'curve'].includes(chapter.diagramType)
       ? chapter.diagramType : lines.some(s => factRole(s) === 'Ayrım') ? 'comparison'
       : lines.some(s => /önce|sonra|ardından|aşama|adım/iu.test(s)) ? 'timeline' : 'structure';
-    const sentences: string[] = [];
-    for (const line of lines) {
-      // Split at word boundaries for two-line captions, never slice numbers or operators.
-      let part = '';
-      for (const word of line.split(/\s+/)) {
-        if (part && part.length + word.length > 128) {
-          sentences.push(part);
-          part = '';
-        }
-        part = part ? part + ' ' + word : word;
-      }
-      if (part) sentences.push(part);
-    }
+    const { sentences, labels, recall } = teachSection(section.heading, lines, factRole,
+      plan?.narrationStyle || 'feynman', request?.videoDepth === 'short');
     return [{
       title: section.heading, narration: sentences.join(' '), sentences, visual,
-      labels: sentences.map((s, i) => i && factRole(s) === 'Ana fikir' ? 'Açıklama' : factRole(s)),
+      labels, recall,
       ref: section.pageRange || '', keyTakeaways: lines,
       keyTerms: (summary.keyTerms || []).filter(t => t.term === section.heading),
     }];
@@ -59,10 +49,7 @@ export function attachStudyPack(summary: SummaryContent, request: StudyRequest, 
       (_, i) => all[Math.round(i * (all.length - 1) / (maxScenes - 1))]);
     const sections = chosen.map(section => {
       const lines = guideSentences(section.content);
-      const keys = new Set([...new Set([lines[0], lines.find(l => factRole(l) === 'Bağıntı'),
-        lines.find(l => factRole(l) === 'İlişki'), lines.find(l => factRole(l) === 'Örnek'),
-        ...lines].filter(Boolean))].slice(0, maxLines));
-      return { ...section, content: lines.filter(l => keys.has(l)).join('\n') };
+      return { ...section, content: teachingLines(lines, maxLines).join('\n') };
     });
     const refs = new Set(sections.map(s => s.pageRange));
     pack.video = lessonFromGuide({ ...summary, sections, practice: summary.practice?.filter(q => refs.has(q.sectionRef || q.ref)) },

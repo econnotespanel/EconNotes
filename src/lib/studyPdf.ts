@@ -2,13 +2,28 @@ import { sanitizeMarkdownTableCell } from './academicTextSanitizer';
 import { restoreTurkish } from './studyText';
 
 type Run = { str?: string; hasEOL?: boolean; transform?: number[]; width?: number };
-type Cell = { x: number; text: string };
+type Cell = { x: number; text: string; right?: number };
 type Row = { cells: Cell[]; y: number; size: number };
 
 function formatRows(rows: Row[]) {
   const out: string[] = [];
   for (let i = 0; i < rows.length; i++) {
     const { cells, size } = rows[i];
+    // Typeset fractions: the numerator sits ABOVE the equals sign and the
+    // denominator below it. Require measured, aligned, overlapping extents.
+    const top = rows[i + 1], bottom = rows[i + 2];
+    if (cells.length === 1 && /=\s*$/.test(cells[0].text) && cells[0].right &&
+        top?.cells.length === 1 && bottom?.cells.length === 1 &&
+        top.y - rows[i].y > size * .35 && top.y - rows[i].y < size &&
+        rows[i].y - bottom.y > size * .35 && rows[i].y - bottom.y < size) {
+      const a = top.cells[0], b = bottom.cells[0];
+      if (a.right && b.right && Math.min(a.x, b.x) >= cells[0].right - 1 &&
+          Math.min(a.x, b.x) - cells[0].right <= size && Math.abs(a.x + a.right - b.x - b.right) < size) {
+        out.push(cells[0].text + ' (' + a.text + ') / (' + b.text + ')');
+        i += 2;
+        continue;
+      }
+    }
     // Only infer a table from a header and two or more aligned rows of data.
     // Leave ambiguous layouts in reading order rather than guessing missing cells.
     let end = i + 1;
@@ -54,7 +69,7 @@ export function formatPdfItemsToText(items: Run[]) {
     const delta = row ? y - row.y : 0;
     const last = row?.cells[row.cells.length - 1];
     const script = row && last && size < row.size * 0.88 && gap >= -2 && gap <= row.size * 0.36 &&
-      Math.abs(delta) >= row.size * 0.16 && Math.abs(delta) <= row.size * 0.72 &&
+      Math.abs(delta) >= row.size * 0.14 && Math.abs(delta) <= row.size * 0.72 &&
       /[\p{L}\d)]$/u.test(last.text) && /^[\d+\-−]{1,4}$/.test(value);
     if (script && last) {
       const digits = delta > 0 ? '⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻' : '₀₁₂₃₄₅₆₇₈₉₊₋';
@@ -65,11 +80,18 @@ export function formatPdfItemsToText(items: Run[]) {
     } else if (Number.isFinite(gap) && gap > row.size * 1.7) {
       row.cells.push({ x, text: value });
     } else {
-      const separated = space || /^\s/.test(it.str) || Math.abs(gap) > Math.min(1.8, Math.max(0.3, size * 0.12));
-      last.text += (separated ? ' ' : '') + value;
+      // A TeX accent may overlap the next glyph. Respect the original space
+      // before a word (e.g. "bir ¸" + "sekilde"), not the negative advance.
+      if (gap < 0 && last.text.endsWith('¸') && /^[sScC]/.test(value)) {
+        last.text = last.text.slice(0, -1) + (value[0] + '\u0327').normalize('NFC') + value.slice(1);
+      } else {
+        const separated = space || /^\s/.test(it.str) || Math.abs(gap) > Math.min(1.8, Math.max(0.3, size * 0.12));
+        last.text += (separated ? ' ' : '') + value;
+      }
     }
     space = /\s$/.test(it.str);
     right = t && it.width && it.width > 0 && t[0] > 0 ? x + it.width : undefined;
+    row.cells[row.cells.length - 1].right = right;
     if (it.hasEOL) row = undefined;
   }
   return formatRows(rows);

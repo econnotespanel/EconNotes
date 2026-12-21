@@ -859,6 +859,21 @@ const VideoPlayer: React.FC<NeuralVideoStudioProps & { studio: StudioContent }> 
       </div>
       {activeScene.sourceLabel && <p className="shrink-0 truncate px-1 text-xs text-slate-400">{activeScene.sourceLabel}</p>}
       <div className="space-y-1.5 overflow-y-auto overscroll-contain">
+        {activeScene.recall && <details key={activeScene.id} className="mb-2 rounded-xl border border-cyan-300/25 bg-cyan-300/5 p-3 text-sm text-white"
+          onToggle={e => { if (e.currentTarget.open) setIsPlaying(false); }}>
+          <summary className="cursor-pointer text-cyan-200">
+            <span className="text-xs font-semibold">Dur ve düşün</span>
+            <span className="my-1 block break-words text-white">{activeScene.recall.question}</span>
+            <span className="text-xs underline">Yanıtı kontrol et</span>
+          </summary>
+          <p className="mt-2 break-words border-t border-cyan-300/20 pt-2 leading-relaxed">{activeScene.recall.answer}</p>
+          <button type="button" onClick={e => {
+            e.currentTarget.closest('details')?.removeAttribute('open');
+            setDrawerOpen(false);
+            jumpToScene(activeSceneIndex, 0, true);
+          }}
+            className="mt-2 rounded-lg bg-cyan-300/15 px-3 py-2 text-xs text-cyan-100">Bölümü yeniden dinle</button>
+        </details>}
         {activeScene.sentences.map((line, i) => {
           const time = sentenceTime(activeScene, i);
           const current = activeSentence === i;
@@ -1155,7 +1170,7 @@ const VideoPlayer: React.FC<NeuralVideoStudioProps & { studio: StudioContent }> 
             </button>
           )}
           </div>
-          <div className="hidden h-full min-h-0 w-full flex-1 max-lg:flex landscape:max-lg:max-w-[39%]">{transcript}</div>
+          <div className="hidden h-full min-h-0 w-full flex-1 max-lg:flex landscape:max-lg:max-w-[39%]">{(!drawerOpen || drawerTab !== 'text') && transcript}</div>
         </main>
 
         {/* Sağ Çekmece (Bölümler, Notlar, Ses Motoru) */}

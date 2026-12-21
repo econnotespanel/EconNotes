@@ -3,6 +3,8 @@
 // tekrarsız, derinlikli üniversite semineri kalitesinde Dr. Deniz & Barış diyaloğuna ve
 // zengin görsel türlere (Görseller, Şekiller, Tablolar, Grafikler, Senaryolar, Zaman Akışı, Kıyaslama) dönüştürür.
 
+import { restoreTurkish } from '@/lib/studyText';
+import type { Recall } from '@/lib/studyNarration';
 import { garbledText } from '@/lib/sourceReadability';
 
 export type DiagramType =
@@ -60,6 +62,7 @@ export interface StudioDiagram {
 
 export interface StudioScene {
   sourceLabel?: string;
+  recall?: Recall;
   id: string;
   index: number;
   /** Sahnenin ana açılış konuşmacısı */
@@ -1890,9 +1893,9 @@ export function buildStudioContent(
   if (c.guideVideo) {
     const scenes = rawScenes.map((raw, index) => {
       const sentences: string[] = Array.isArray(raw?.sentences)
-        ? raw.sentences.filter((s: unknown) => typeof s === 'string' && s.trim()) : [];
+        ? raw.sentences.filter((s: unknown) => typeof s === 'string' && s.trim()).map(restoreTurkish) : [];
       if (!sentences.length || garbledText(sentences.join(' '))) return null;
-      const heading = cleanText(raw.title) || title;
+      const heading = restoreTurkish(cleanText(raw.title) || title);
       const nodes = sentences.map((line, i) => ({
         label: raw.labels?.[i] || heading, subtext: line, badge: String(i + 1),
       }));
@@ -1906,6 +1909,10 @@ export function buildStudioContent(
         },
       });
       scene.sourceLabel = String(raw.ref || '');
+      const check = raw.recall as Partial<Recall> | undefined;
+      if (typeof check?.question === 'string' && typeof check.answer === 'string') {
+        scene.recall = { question: check.question, answer: check.answer };
+      }
       return scene;
     }).filter((scene): scene is StudioScene => scene !== null);
     // Never replace a damaged saved lesson with an unrelated generated curriculum.

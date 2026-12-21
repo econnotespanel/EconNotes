@@ -1,3 +1,5 @@
+import { speakMath } from './mathSpeech';
+import { restoreTurkish } from '@/lib/studyText';
 import { supabase } from '@/integrations/supabase/client';
 import { wordStart } from './playback';
 import type { Speaker, StudioScene } from './sceneModel';
@@ -100,24 +102,16 @@ const ROMAN_ORDINAL_TR: Record<string, string> = {
  * kesme işaretlerinde teklemeden, akıcı bir üniversite hocası diksiyonuyla okuyacağı metne dönüştürür.
  */
 export function normalizeForTurkishSpeech(raw: string): string {
-  let t = (raw || '').trim();
+  let t = restoreTurkish(raw || '').trim();
   if (!t) return '';
 
   // Sahne başı numaralandırma rozetlerini ("01 · Bağlam ve Durum") doğal konuşmaya çevir
-  t = t.replace(/\b0?(\d)\s*·\s*/g, (_, d) => {
+  t = t.replace(/^0?(\d)\s*·\s*(?=\p{Lu}\p{Ll})/u, (_, d) => {
     const n = Number(d);
     return ORDINAL_TR[n] ? `${ORDINAL_TR[n]} aşama olan ` : '';
   });
 
-  // Preserve signs and operation order in spoken formulas instead of reading "/" as "veya".
-  t = t.replace(/(^|[\s(])[−-](?=\d)/g, '$1eksi ');
-  if (/[=≤≥≈]|\d\s*[/×÷]\s*\d/.test(t)) {
-    t = t.replace(/\(/g, ' parantez aç ').replace(/\)/g, ' parantez kapat ')
-      .replace(/<=|≤/g, ' küçük eşit ').replace(/>=|≥/g, ' büyük eşit ')
-      .replace(/=/g, ' eşittir ').replace(/≈/g, ' yaklaşık ')
-      .replace(/\+/g, ' artı ').replace(/[−-]/g, ' eksi ')
-      .replace(/[×*]/g, ' çarpı ').replace(/[/÷]/g, ' bölü ');
-  }
+  t = speakMath(t);
 
   // Parantez içi açıklamaları doğal virgül nefesine çevir
   t = t.replace(/\s*\(([^)]{2,140})\)/g, ', $1,');
@@ -516,7 +510,11 @@ export function buildSceneSpeakerTurns(
 
   for (let i = startIdx; i < scene.sentences.length; i++) {
     const raw = (scene.sentences[i] || '').trim();
-    const spoken = normalizeForTurkishSpeech(raw);
+    const normalized = normalizeForTurkishSpeech(raw);
+    // A bare equation between spoken sentences needs a pause in the audio
+    // even when its caption deliberately has no trailing punctuation.
+    const spoken = normalized && /[=≤≥≠<>≈]/.test(raw) && !/[.!?,;:]$/.test(normalized)
+      ? normalized + '.' : normalized;
     if (!spoken) continue;
     const spk: Speaker = scene.sentenceSpeakers?.[i] || scene.speaker;
 
@@ -971,9 +969,11 @@ export function playSceneConversationally(opts: PlaySceneSpeechOptions): () => v
     audio.volume = volumeNow();
 
     // Eğer bulut sesi nedeniyle sentenceEndSec boşsa karakter ağırlıklı zaman sınırları üret
-    const totalDispChars = Math.max(
+    // The spoken form of a short formula can take longer than an entire
+    // caption. Use identical timing weights when playing and seeking a clip.
+    const totalSpokenChars = Math.max(
       1,
-      turn.displaySentences.reduce((acc, s) => acc + Math.max(1, s.length), 0),
+      turn.spokenSentences.reduce((acc, s) => acc + Math.max(1, s.length), 0),
     );
 
     const syncLoop = () => {
@@ -1002,9 +1002,9 @@ export function playSceneConversationally(opts: PlaySceneSpeechOptions): () => v
       } else {
         let cumChars = 0;
         for (let k = 0; k < turn.displaySentences.length; k++) {
-          const prevEnd = (cumChars / totalDispChars) * dur;
-          cumChars += Math.max(1, turn.displaySentences[k].length);
-          const curEnd = (cumChars / totalDispChars) * dur;
+          const prevEnd = (cumChars / totalSpokenChars) * dur;
+          cumChars += Math.max(1, turn.spokenSentences[k].length);
+          const curEnd = (cumChars / totalSpokenChars) * dur;
           if (cur <= curEnd || k === turn.displaySentences.length - 1) {
             subIdx = k;
             segStartSec = prevEnd;
@@ -1065,8 +1065,8 @@ export function playSceneConversationally(opts: PlaySceneSpeechOptions): () => v
           const begin = ends[firstPart - 1] || 0;
           audio.currentTime = audio.duration * (begin + (ends[firstPart] - begin) * ratio) / clip.durationSec;
         } else {
-          const before = turn.displaySentences.slice(0, firstPart).join('').length;
-          audio.currentTime = audio.duration * (before + firstChar) / totalDispChars;
+          const before = turn.spokenSentences.slice(0, firstPart).join('').length;
+          audio.currentTime = audio.duration * (before + ratio * turn.spokenSentences[firstPart].length) / totalSpokenChars;
         }
       };
       audio.ontimeupdate = checkProgress;

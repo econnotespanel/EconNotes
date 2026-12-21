@@ -46,9 +46,10 @@ export function scopeStudySources(sources: ExtractedSourceItem[], instruction: s
   const navigation = new Set<number>();
   const selected = sources.flatMap(src => {
     const pages = readPages(src).filter(p => selection.has(p.number) && (!slidesOnly || p.kind === 'Slayt'));
-    const excluded = new Set((src.indexPages || []).filter(n => selection.has(n)));
+    const navigationPages = src.indexPages || studyBody(src.text).indexPages;
+    const excluded = new Set(navigationPages.filter(n => selection.has(n)));
     const usable = pages.filter(p => {
-      if (!studyBody(p.text).onlyIndex) return true;
+      if (!excluded.has(p.number) && !studyBody(p.text).onlyIndex) return true;
       excluded.add(p.number);
       return false;
     });
