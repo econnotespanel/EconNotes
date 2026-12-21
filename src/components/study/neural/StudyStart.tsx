@@ -1,3 +1,5 @@
+import { PageReview } from './PageReview';
+import { originalFile } from '@/lib/studyReview';
 import { CoursePlan, type AssignCourse } from './CoursePlan';
 import { NumberReview } from './NumberReview';
 import { ArrowRight, ClipboardPaste, FileUp, FolderOpen, Loader2, Sparkles, X } from 'lucide-react';
@@ -51,6 +53,7 @@ export function StudyStart({ entry, onEntryChange, sources, openSource, children
   const picker = useRef<HTMLInputElement>(null);
   const version = useRef(0);
   const controller = useRef<AbortController | null>(null);
+  const [reviewFiles, setReviewFiles] = useState<File[]>([]);
   const [partial, setPartial] = useState<ExtractedSourceItem[]>([]);
   const cancelImport = useCallback(() => {
     version.current++;
@@ -61,6 +64,7 @@ export function StudyStart({ entry, onEntryChange, sources, openSource, children
     setReading(null);
     setError('');
     setPartial([]);
+    setReviewFiles([]);
     return cancelImport;
   }, [entry, cancelImport]);
   const locked = busy || (entry === 'choose' && !!reading);
@@ -69,17 +73,19 @@ export function StudyStart({ entry, onEntryChange, sources, openSource, children
     if (!onImport || !files.length || locked) return;
     setError('');
     setPartial([]);
+    setReviewFiles([]);
     const request = ++version.current;
     const reader = new AbortController();
     controller.current = reader;
     setReading({ status: 'Dosya hazırlanıyor…', pct: 0 });
     try {
-      const { items, failed } = await readStudyFiles(files, true, reader.signal, progress => {
+      const { items, failed, reviewFiles: rejected } = await readStudyFiles(files, true, reader.signal, progress => {
         if (request === version.current) setReading(progress);
       });
       if (request !== version.current) return;
       if (failed.length) {
         setPartial(items);
+        setReviewFiles(rejected || []);
         setError(failed.join('\n'));
         return;
       }
@@ -151,6 +157,15 @@ export function StudyStart({ entry, onEntryChange, sources, openSource, children
               </button>
             </div>
             {error && <p role="alert" className="whitespace-pre-line break-words rounded-xl border border-destructive/20 bg-destructive/5 p-3 text-left text-sm text-destructive">{error}</p>}
+            {reviewFiles.map((file,i) => <PageReview key={i} file={file} disabled={locked} onApply={async item => {
+              const next = [...partial, item];
+              if (reviewFiles.length === 1) await onImport?.(next);
+              else {
+                setPartial(next);
+                setReviewFiles(reviewFiles.filter(f => f !== file));
+                setError(error.split('\n').filter(line => !line.startsWith(file.name + ' · ')).join('\n'));
+              }
+            }}/>)}
             {!!partial.length && <Button disabled={locked} onClick={async () => {
               try { await onImport?.(partial); }
               catch (err) { setError(err instanceof Error ? err.message : 'Not eklenemedi.'); }
@@ -177,8 +192,14 @@ export function StudyStart({ entry, onEntryChange, sources, openSource, children
           </div>
           {assignCourse && sources.map(src => <CoursePlan key={src.id} source={src} disabled={locked}
             assign={assignCourse} multiple={sources.length > 1} />)}
-          {sources.filter(src => src.kind === 'file').map(src =>
-            <NumberReview key={src.id} source={src} disabled={locked} onRevise={onRevise} />)}
+          {sources.filter(src => src.kind === 'file').map(src => {
+            const file = originalFile(src);
+            return <div key={src.id} className="space-y-2">
+              <NumberReview source={src} disabled={locked} onRevise={onRevise} />
+              {file && onRevise && (src.isScannedOcr || !!src.unreadablePages?.length) && <PageReview file={file}
+                source={src} disabled={locked} onApply={item => onRevise(src, item)}/>}
+            </div>;
+          })}
           {sources.map(src => {
             const warnings = (src.extractionWarnings || []).filter(w => !src.unreadablePages?.length ||
               !/^(PDF içinde okunabilir|Sunumda yalnızca)/.test(w));

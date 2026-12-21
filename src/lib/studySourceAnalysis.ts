@@ -1,4 +1,5 @@
-import { refineCourse, planCandidates, termLabel } from './duzceMatch';
+import { damagedStudyMaterial } from './studySavedText';
+import { alignCourse, planCandidates, termLabel } from './duzceMatch';
 import { studyBody, isMathLine, restoreTurkish } from './studyText';
 import { stripTechnicalMarkup } from '@/lib/academicTextSanitizer';
 import {
@@ -130,14 +131,14 @@ export function extractFormulasFromText(text: string, maxFormulas = 24): string[
 }
 
 export function analyzeSingleSource(rawSrc: ExtractedSourceItem): AnalyzedSourceProfile {
-  const { text: cleanText, omitted, indexPages } = studyBody(stripTechnicalMarkup(rawSrc.text || ''));
+  const { text: cleanText, omitted, indexPages, excludedCount, excludedPages } = studyBody(stripTechnicalMarkup(rawSrc.text || ''));
   const src: ExtractedSourceItem =
     cleanText !== (rawSrc.text || '')
       ? {
           ...rawSrc,
           text: cleanText,
           indexPages: [...new Set([...(rawSrc.indexPages || []), ...indexPages])],
-          wordCount: cleanText.trim() ? cleanText.trim().split(/\s+/).filter(Boolean).length : rawSrc.wordCount,
+          wordCount: cleanText.trim().split(/\s+/).filter(Boolean).length,
           charCount: cleanText.length,
         }
       : rawSrc;
@@ -148,19 +149,12 @@ export function analyzeSingleSource(rawSrc: ExtractedSourceItem): AnalyzedSource
     Boolean(src.courseConfirmedByUser) ||
     (src.kind === 'note' && !isGenericCoursePlaceholder(src.course));
 
-  const detection = detectCourseIdentity({
+  const detection = alignCourse(rawSrc, detectCourseIdentity({
     text: src.text || '',
     fileNameOrTitle: src.name,
     explicitCourse: shouldUseExplicit && !isGenericCoursePlaceholder(src.course) ? src.course : undefined,
     confirmedByUser: Boolean(src.courseConfirmedByUser),
-  });
-
-  const match = refineCourse(rawSrc, detection.course);
-  if (match) {
-    detection.course = match.name;
-    detection.evidence = ['Düzce Üniversitesi İktisat · ' + match.codes, ...detection.evidence];
-    detection.candidates = [...new Set([match.name, ...detection.candidates])];
-  }
+  }));
 
   const headings = extractFullDocumentOutline(src.text || '', 28);
   const formulas = extractFormulasFromText(src.text || '', 20);
@@ -170,6 +164,8 @@ export function analyzeSingleSource(rawSrc: ExtractedSourceItem): AnalyzedSource
 
   const unreadablePages = Array.isArray(src.unreadablePages) ? src.unreadablePages : [];
   const warnings = [...(src.extractionWarnings || [])];
+  if (excludedCount) warnings.push(src.name + ' · ' + excludedCount + ' satır güvenilir okunamadığı için çalışmaya alınmadı.' +
+    (excludedPages.length ? ' Sayfa veya slayt ' + excludedPages.slice(0, 12).join(', ') + (excludedPages.length > 12 ? '…' : '') : ''));
   if (omitted.length) warnings.push(src.name + ' · ' + omitted.slice(0, 6).join(', ') +
     (omitted.length > 6 ? '…' : '') + ' · Kapak, içindekiler veya liste satırları çalışmaya alınmadı.');
   if (
@@ -313,7 +309,7 @@ export function buildCanonicalSourceAnalysis(params: {
   const candidateSummary = allowPriorSummarySync
     ? (params.allMaterials || []).find(
         (m) =>
-          m.material_type === 'summary' &&
+          m.material_type === 'summary' && !damagedStudyMaterial(m) &&
           (m.content?.metadata?.sourceMode !== 'local' || Boolean(m.content?.qualityAudit?.passed)) &&
           (m.content?.metadata?.sourceFingerprint === fingerprint ||
             (m.exam_profile as Record<string, unknown> | null | undefined)?.sourceFingerprint ===

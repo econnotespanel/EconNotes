@@ -1,3 +1,5 @@
+import { needsVisualAnalysis } from './studyGuide';
+import { alignCourse } from './duzceMatch';
 import { attachOriginal } from './studyReview';
 import { INDEX_ONLY, studyBody } from './studyText';
 import { assertReadableNote, checkReadingCancelled } from './sourceReadability';
@@ -672,6 +674,7 @@ export async function readStudyFiles(
 ) {
   const items: ExtractedSourceItem[] = [];
   const failed: string[] = [];
+  const reviewFiles: File[] = [];
   for (const [i, file] of files.entries()) {
     try {
       if (guided && !/\.(pdf|pptx|docx|txt|md|jpg|jpeg|png|webp)$/i.test(file.name)) {
@@ -687,15 +690,19 @@ export async function readStudyFiles(
       if (guided && (!item.text.trim() || /\[(?:Taranmış PDF|Görsel Ders Notu:|Ses Kaydı:)/iu.test(item.text))) {
         throw new Error('Metin okunamadı. Daha net bir kopya yükle veya metni yapıştır.');
       }
+      if (guided && item.isScannedOcr && needsVisualAnalysis([item])) {
+        throw new Error('Görselde tam bir ifade okunamadı. Sayfa seçip metni kontrol edebilirsin.');
+      }
       if (studyBody(item.text).onlyIndex) throw new Error(INDEX_ONLY);
       attachOriginal(item, file);
       items.push(item);
     } catch (err) {
       checkReadingCancelled(signal);
+      if (/\.(?:pdf|png|jpe?g|webp)$/i.test(file.name)) reviewFiles.push(file);
       failed.push(file.name + ' · ' + (err instanceof Error ? err.message : 'Dosya okunamadı.'));
     }
   }
-  return { items, failed };
+  return { items, failed, reviewFiles };
 }
 
 export async function extractUploadedSource(
@@ -906,14 +913,18 @@ export function combineStudySources(
 
   // Evaluate EVERY source independently so earlier sources never contaminate newer sources
   const enrichedItems = validItems.map((src) => {
-    const det = detectCourseIdentity({
-      text: src.text || '',
+    const { text } = studyBody(src.text || '');
+    const det = alignCourse(src, detectCourseIdentity({
+      text,
       fileNameOrTitle: src.name,
       explicitCourse: !isGenericCoursePlaceholder(src.course) ? src.course : undefined,
       confirmedByUser: Boolean(src.courseConfirmedByUser),
-    });
+    }));
     return {
       ...src,
+      text,
+      wordCount: countWords(text),
+      charCount: text.length,
       course: src.courseConfirmedByUser && !isGenericCoursePlaceholder(src.course) ? src.course : det.course,
       detectedCourse: det.course,
       detectedDiscipline: det.discipline,

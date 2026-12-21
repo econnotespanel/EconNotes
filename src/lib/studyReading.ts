@@ -45,8 +45,9 @@ export function scopeStudySources(sources: ExtractedSourceItem[], instruction: s
   const found = new Set<number>();
   const navigation = new Set<number>();
   const selected = sources.flatMap(src => {
-    const pages = readPages(src).filter(p => selection.has(p.number) && (!slidesOnly || p.kind === 'Slayt'));
-    const navigationPages = src.indexPages || studyBody(src.text).indexPages;
+    const body = studyBody(src.text);
+    const pages = readPages({ ...src, text: body.text }).filter(p => selection.has(p.number) && (!slidesOnly || p.kind === 'Slayt'));
+    const navigationPages = src.indexPages || body.indexPages;
     const excluded = new Set(navigationPages.filter(n => selection.has(n)));
     const usable = pages.filter(p => {
       if (!excluded.has(p.number) && !studyBody(p.text).onlyIndex) return true;
@@ -55,13 +56,15 @@ export function scopeStudySources(sources: ExtractedSourceItem[], instruction: s
     });
     for (const number of excluded) navigation.add(number);
     if (!usable.length) return [];
+    const flagged = body.excludedPages.filter(n => selection.has(n));
     const text = usable.map(p => {
       found.add(p.number);
       return '--- ' + p.kind + ' ' + p.number + ' ---\n' + p.text;
     }).join('\n\n');
     return [{ ...src, text, indexPages: [...excluded], images: undefined, audio: undefined, charCount: text.length,
       wordCount: usable.reduce((n,p) => n + p.text.split(/\s+/).length, 0), pagesOrSlides: usable.length,
-      totalPagesInFile: undefined, unreadablePages: undefined, extractionWarnings: undefined }];
+      totalPagesInFile: undefined, unreadablePages: undefined,
+      extractionWarnings: flagged.length ? ['Seçilen sayfalardaki belirsiz satırlar atlandı (' + flagged.join(', ') + ').'] : undefined }];
   });
   if (!found.size && navigation.size) throw new Error(INDEX_ONLY);
   const missing = [...selection].filter(n => !found.has(n) && !navigation.has(n));

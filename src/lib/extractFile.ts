@@ -1,7 +1,7 @@
 import { formatPdfItemsToText } from './studyPdf';
 import { officeMath } from './studyOfficeMath';
 import { restoreTurkish, isMathLine } from './studyText';
-import { checkReadingCancelled, garbledText, RETRY_NOTE } from './sourceReadability';
+import { checkReadingCancelled, garbledText, reliableLines, RETRY_NOTE, CHECK_READING } from './sourceReadability';
 import * as pdfjsLib from 'pdfjs-dist';
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.js?url';
 import JSZip from 'jszip';
@@ -365,7 +365,7 @@ async function renderPage(pdf: pdfjsLib.PDFDocumentProxy, num: number): Promise<
   try {
     const page = await pdf.getPage(num);
     const original = page.getViewport({ scale: 1 });
-    const scale = Math.min(2.5, 2100 / Math.max(original.width, original.height, 1));
+    const scale = Math.min(4, 2100 / Math.max(original.width, original.height, 1));
     const viewport = page.getViewport({ scale });
     canvas.width = Math.ceil(viewport.width);
     canvas.height = Math.ceil(viewport.height);
@@ -382,7 +382,7 @@ async function renderPage(pdf: pdfjsLib.PDFDocumentProxy, num: number): Promise<
 }
 
 // Reread the requested page locally only while the student is comparing it.
-export async function previewStudyPage(file: File, pageNumber: number, signal: AbortSignal) {
+export async function previewStudyPage(file: File, pageNumber: number, signal: AbortSignal, onCount?: (total: number) => void) {
   const data = await readFileAsArrayBuffer(file);
   checkReadingCancelled(signal);
   const task = pdfjsLib.getDocument({ data, isEvalSupported: false, disableFontFace: true });
@@ -391,6 +391,7 @@ export async function previewStudyPage(file: File, pageNumber: number, signal: A
   try {
     const pdf = await task.promise;
     checkReadingCancelled(signal);
+    onCount?.(pdf.numPages);
     const page = await renderPage(pdf, pageNumber);
     return page && 'data:' + page.mimeType + ';base64,' + page.data;
   } finally {
@@ -417,7 +418,9 @@ export async function readStudyImage(image: ExtractedImagePage, signal?: AbortSi
       new Promise<string>((_, reject) => { timer = setTimeout(() => reject(new Error('Görsel okuma zaman aşımı.')), 40_000); }),
     ]);
     const clean = restoreTurkish(stripTechnicalMarkup(text)).trim();
-    return !garbledText(clean) && ((clean.length >= 15 && /\p{L}{3}/u.test(clean)) || isFormula(clean)) ? clean : '';
+    if (garbledText(clean) && !clean.includes(CHECK_READING)) return '';
+    const trusted = reliableLines(clean);
+    return !garbledText(trusted) && ((trusted.length >= 15 && /\p{L}{3}/u.test(trusted)) || isFormula(trusted)) ? clean : '';
   } finally {
     clearTimeout(timer);
   }
@@ -517,7 +520,7 @@ export async function extractFile(
     const pdf = await pdfjsLib.getDocument({ data: buf, isEvalSupported: false, disableFontFace: true }).promise;
     try {
       const total = pdf.numPages;
-      const maxPages = Math.min(total, 500);
+      const maxPages = Math.min(total, 1000);
       const parts: string[] = new Array(maxPages).fill('');
       const unreadablePages: number[] = [];
       const warnings: string[] = [];
@@ -535,9 +538,24 @@ export async function extractFile(
             try {
               const page = await pdf.getPage(pageNum);
               const content = await page.getTextContent();
-              const pageText = stripTechnicalMarkup(formatPdfItemsToText(content.items.filter(i => 'str' in i)));
+              const items = content.items.filter(i => 'str' in i);
+              const pageText = stripTechnicalMarkup(formatPdfItemsToText(items));
               const nonWs = pageText.replace(/\s+/g, '').length;
-              if (garbledText(pageText)) {
+              // Searchable scans can have an invisible, stretched text layer
+              // over a full-page photo. Re-read these instead of trusting old OCR.
+              const stretched = items.filter(it => {
+                const [a,b,c,d] = it.transform || [];
+                return Math.abs(Math.hypot(a,b) - Math.hypot(c,d)) > .1;
+              }).length;
+              let hiddenScan = false;
+              if (stretched >= 8 && typeof page.getOperatorList === 'function') {
+                const ops = await page.getOperatorList();
+                hiddenScan = ops.fnArray.some((op, i) =>
+                  op === pdfjsLib.OPS.setTextRenderingMode && ops.argsArray[i]?.[0] === 3) &&
+                  ops.fnArray.some((op,i) => op === pdfjsLib.OPS.paintImageXObject &&
+                    ops.argsArray[i]?.[1] * ops.argsArray[i]?.[2] >= 240000);
+              }
+              if (hiddenScan || garbledText(pageText) || (pageText && !reliableLines(pageText))) {
                 suspect.add(pageNum);
                 unreadablePages.push(pageNum);
               } else if (nonWs >= 15 || isFormula(pageText)) {

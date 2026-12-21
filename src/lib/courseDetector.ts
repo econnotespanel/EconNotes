@@ -309,6 +309,11 @@ export const COURSE_PROFILES: CourseProfile[] = [
     ],
     strongPhrases: [
       'ekonometri',
+      'sekk',
+      'katsayi tahminleri',
+      'logaritmik model',
+      'ic ice olmayan modeller',
+      'karesel terimli model',
       'gauss markov',
       'en kucuk kareler',
       'coklu dogrusal baglanti',

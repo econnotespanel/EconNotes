@@ -21,7 +21,12 @@ function digits(value: string, set: string) {
 }
 
 export function speakMath(raw: string): string {
-  let text = raw.replace(/β(?:₀|_?0)/g, ' beta sıfır ').replace(/β(?:₁|_?1)/g, ' beta bir ')
+  let text = raw.replace(/\bSEKK\b/g, 'sıradan en küçük kareler')
+    .replace(/\bE\s*\(\s*([uy])\s*[|∣]\s*x\s*\)/g, (_, v: string) =>
+      ' iks verildiğinde ' + (v === 'u' ? 'u' : 'ye') + ' değişkeninin koşullu beklenen değeri ')
+    .replace(/\bE\s*\(\s*([uy])\s*\)/g, (_, v: string) =>
+      ' ' + (v === 'u' ? 'u' : 'ye') + ' değişkeninin beklenen değeri ')
+    .replace(/β(?:₀|_?0)/g, ' beta sıfır ').replace(/β(?:₁|_?1)/g, ' beta bir ')
     .replace(/([XxYyεϵu])(?:ᵢ|_i)/gu, '$1 alt i ')
     .replace(/σ²/g, 'varyans sigma kare').replace(/χ²/g, 'ki kare')
     .replace(/H[₀₁](?![\p{L}₀-₉\d])/gu, h => h === 'H₀' ? 'sıfır hipotezi' : 'alternatif hipotez')

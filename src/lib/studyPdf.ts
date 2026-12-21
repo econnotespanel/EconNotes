@@ -50,6 +50,18 @@ function formatRows(rows: Row[]) {
 }
 
 export function formatPdfItemsToText(items: Run[]) {
+  // Some exports rotate the entire slide. Rotate text coordinates together
+  // before grouping by baseline. Ignore isolated vertical sidebar labels.
+  const written = items.filter(it => it?.str?.trim() && it.transform?.length === 6);
+  const vertical = written.filter(({transform:t}) => Math.abs(t![1]) > 3 * Math.abs(t![0]));
+  if (vertical.length >= 3 && vertical.length > .75 * written.length) {
+    const sign = vertical[0].transform![1] > 0 ? 1 : -1;
+    items = items.map(it => {
+      if (!it?.transform) return it;
+      const [a,b,c,d,x,y] = it.transform;
+      return { ...it, transform: [sign*b,-sign*a,sign*d,-sign*c,sign*y,-sign*x] };
+    });
+  }
   const rows: Row[] = [];
   let row: Row | undefined;
   let right: number | undefined;

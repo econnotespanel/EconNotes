@@ -1,5 +1,5 @@
-import { useMemo, useState } from 'react';
-import { garbledText } from '@/lib/sourceReadability';
+import { useState } from 'react';
+import { damagedStudyMaterial } from '@/lib/studySavedText';
 import { ArrowLeft, Bot, Expand, Flag, Maximize2, Minimize2, PanelRightClose, PanelRightOpen, Shrink } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Sheet, SheetContent, SheetTrigger } from '@/components/ui/sheet';
@@ -59,21 +59,21 @@ export function NeuralWorkspaceFrame({
 
   // Older records may contain a corrupted PDF text layer. Preserve the record but
   // give the reader a recovery path instead of presenting it as a valid summary.
-  const [reviewId, setReviewId] = useState<string | null>(null);
-  const damaged = useMemo(() => {
-    if (material.material_type !== 'summary') return false;
-    const { overview, sections } = material.content;
-    return garbledText(String(overview || '')) || (Array.isArray(sections) &&
-      garbledText(sections.slice(0, 12).map(s => s?.heading + ' ' + s?.content).join(' ')));
-  }, [material]);
-  if (damaged && reviewId !== material.id) {
+  if (damagedStudyMaterial(material)) {
+    const c = material.content;
+    const text = [c.overview, ...(c.sections || []).flatMap(s => [s.heading, s.content]),
+      c.videoScript, ...(c.keyPoints || []), ...(c.cards || []).flatMap(card => [card.front, card.back]),
+      ...(c.questions || []).flatMap(q => [q.question, ...(q.options || []), q.sampleAnswer, q.explanation])].filter(Boolean).join('\n\n');
     return <section role="alert" className="mx-auto mt-10 max-w-lg space-y-4 rounded-2xl border bg-card p-6">
-      <h1 className="text-lg font-bold">Bu özette bozuk karakterler var</h1>
-      <p className="text-sm text-muted-foreground">Güvenilir bir özet için asıl dosyayı yeniden yükle. Önceki kaydın korunacak.</p>
+      <h1 className="text-lg font-bold">Bu kayıtta okuma hataları var</h1>
+      <p className="text-sm text-muted-foreground">Bu kayıt yeni çalışmalarda kullanılmayacak. Notu yeniden yükle ve işaretli satırları dosyayla karşılaştır. Eski kaydın korunur.</p>
       <div className="flex flex-wrap gap-2">
         <Button onClick={onReplaceNote || onBack}>Not seçimine dön</Button>
-        <Button variant="outline" onClick={() => setReviewId(material.id)}>Eski kaydı göster</Button>
+        <Button variant="outline" onClick={onBack}>Geri dön</Button>
       </div>
+      {text && <details><summary className="cursor-pointer text-sm">Eski metni göster</summary>
+        <p className="mt-3 whitespace-pre-wrap break-words text-sm leading-relaxed">{text}</p>
+      </details>}
     </section>;
   }
 

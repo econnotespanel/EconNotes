@@ -1,7 +1,7 @@
 import { isMathLine as isMath, reviewHint, studyBody, restoreTurkish } from './studyText';
 import { lessonScore, teachingLines } from './studyNarration';
 import { scopeStudySources } from './studyReading';
-import { assertReadableNote } from './sourceReadability';
+import { assertReadableNote, uncertainLine } from './sourceReadability';
 import { matchesStudyFocus } from './studyRequest';
 import type { StudyRequest } from '@/types/study';
 import { splitTableRow, stripTechnicalMarkup } from './academicTextSanitizer';
@@ -28,7 +28,7 @@ export interface Topic {
 
 // Keep the multimodal path for scans where OCR produced no usable note.
 export function needsVisualAnalysis(sources: ExtractedSourceItem[]) {
-  return sources.some(s => Boolean(s.images?.length) && (
+  return sources.some(s => Boolean(s.images?.length || (s.isScannedOcr && s.recoveredPages?.length)) && (
     /\[(?:Taranmış PDF|Görsel Ders Notu:)/iu.test(s.text || '') || readUnits(s).length === 0
   ));
 }
@@ -53,6 +53,69 @@ export function guideSentences(raw: string): string[] {
     .filter(v => (isMath(v) && v.length >= 3) || (v.length >= 9 && /\p{L}/u.test(v)));
 }
 
+// A scanned slide can contain a running course title, axes, author, formula
+// labels and several columns. Keep one unit per physical page and rank only
+// complete passages. Never bridge a gap left by a rejected line.
+function scannedUnit(rows: string[], ref: string) {
+  const titles: string[] = [];
+  const sentences: string[] = [];
+  for (let i=0; i<rows.length; i++) {
+    const row = rows[i].trim().replace(/^[>›»•▪]\s+/, '').replace(/^(?:El|Bl|Bİ|[mMH])\s+(?=İki |Bir |[xy] ile )/u, '');
+    if (/^(?:B[aıioO]|[Hh][goO])\s*[:=]|\bH[goO]\s+(?:aleyhine|lehine|redd)/u.test(row)) continue;
+    if (!row || uncertainLine(row) || /^\d+\s*\/\s*\d+$|^\p{Lu}\p{Ll}{1,14} \p{Lu}{4,}$/u.test(row)) continue;
+    if (/^\p{Lu}[\p{L} ]+ Giriş\s*[-–]|\b\d{4};|^[|&]|^[(]\d+\.\d+[)]$|^https?:|@/u.test(row)) continue;
+    if (/^(?:\p{L}+ye Giriş|Giriş|Ders Notları)$/u.test(row)) continue;
+    const heading = row.replace(/^(?:#+|\d+[.)])\s+/, '').replace(/:$/, '');
+    const capitalized = heading.match(/(?:^| )\p{Lu}\p{Ll}{2,}/gu)?.length || 0;
+    if (!sentences.length && heading.length < 86 && /^\p{Lu}/u.test(heading) &&
+        !/[.!?,="'<>]|[|$]|[-+]\s*$/.test(heading) && (capitalized >= 2 || /^[\p{Lu} ]{8,}$/u.test(heading)) &&
+        !/^\p{L}+ye Giriş$/iu.test(heading)) {
+      titles.push(heading);
+      continue;
+    }
+    let paragraph = row;
+    while (!/[.!?:]$/.test(paragraph) && i+1 < rows.length && /^\p{Ll}/u.test(rows[i+1].trim()) &&
+        !isMath(rows[i+1]) && paragraph.length < 470) {
+      const next = rows[++i].trim();
+      paragraph = (paragraph.endsWith('-') ? paragraph.slice(0,-1) : paragraph + ' ') + next;
+    }
+    for (const s of guideSentences(paragraph)) {
+      if (uncertainLine(s) || reviewHint(s) || /[£©]|[<>]-|,\s*$|^["(]\p{Ll}|[a-zıüö]\s+in\s+(?:ortalaması|değeri)|\bH[op]\b|^\p{Lu}{2,5}, \p{Ll}['’]|\s\?$/u.test(s)) continue;
+      const relation = /[=≥≤≠≈]/.test(s) && /[\d\p{L})]$/u.test(s.replace(/[.]$/, ''));
+      const prose = /^[“"(\p{Lu}\d]/u.test(s) && (s.match(/\p{L}{3,}/gu)?.length || 0) >= 3 &&
+        (/[.!?]$/.test(s) || /(?:[dt][iıuü]r|[ıiuü]r|[ae]bilir|[ae]kt[ae]d[ıi]r|[ae]z|[ıi]yor)$/u.test(s)) &&
+        !/^\d{1,2}\.\s+\p{Ll}|\b(?:[Bb][ıoO]|[A-Z][0-9])\s*[,;]|\s(?:[^\s]*[|<>&]\s*){2}/u.test(s);
+      if (relation || prose) sentences.push(prose && !relation && !/[.!?]$/.test(s) ? s + '.' : s);
+    }
+  }
+  if (!sentences.length) return [];
+  const title = titles.find(t => !/^(?:Öğrenme Çıktıları|Ders Notları|Giriş|Örnekler)$/iu.test(t)) || titles[0] || ref || 'Ders notu';
+  return [{ title, ref, sentences }];
+}
+
+// A page may start midway through a word or an equation. Don't turn a
+// continuation or a figure reference into a standalone study fact.
+function pageFragment(s: string) {
+  return /^[=≤≥≈≠]|[,;:]$|(?:^|\s)(?:ve|ile|veya|ancak|için|gibi)$/u.test(s)
+    || /^\p{Ll}{3,}[^()]*\)/u.test(s) || /^\([^()]+\)[.]?$/.test(s)
+    || (/^\p{Ll}{3,}/u.test(s) && !isMath(s) && !s.includes(':') && /[.]$/.test(s));
+}
+
+export function overviewLine(lines: string[], preferred?: string) {
+  const candidates = lines.filter(s => !pageFragment(s) && !uncertainLine(s) && !reviewHint(s) &&
+    !/^(?:Şekil|Tablo|Denklem|Aşağıda|Yukarıda|Burada,|Bu durumda|Bir önceki)|\b(?:RAW|PDF)\b|[|]\s*$/u.test(s));
+  const prose = candidates.filter(s => /^[“"‘(]?\p{Lu}/u.test(s) && /[.!]$/.test(s) &&
+    s.length <= 360 && (s.match(/\p{L}{3,}/gu)?.length || 0) >= 3);
+  if (preferred && prose.includes(preferred)) return preferred;
+  if (prose.length) {
+    const score = (s: string) => Number(/denir|anlamına gelir|ifade eder|gösterir|[dt][ıiuü]r\.|neden olur|art[ıa]r|azal/u.test(s)) * 3
+      + Number(s.length >= 40 && s.length < 190) - Number(/Şekil|Tablo|Bölüm|Denklem/u.test(s)) * 3;
+    return prose.reduce((a, b) => score(b) > score(a) ? b : a);
+  }
+  return candidates.find(s => isMath(s) && /[=≤≥≈≠]/.test(s) && s.length < 135)
+    || candidates.find(s => /^\p{Lu}/u.test(s) && /[?]$/.test(s));
+}
+
 function readUnits(src: ExtractedSourceItem) {
   const units: { title: string; ref: string; sentences: string[] }[] = [];
   const text = studyBody(stripTechnicalMarkup(src.text || '')).text.replace(/\r/g, '')
@@ -64,6 +127,10 @@ function readUnits(src: ExtractedSourceItem) {
     size = 0;
   }
   const rows = text.split('\n');
+  if (src.isScannedOcr && !/^--- (Sayfa|Slayt) /m.test(text) && !/^\|.*\|$/m.test(text)) {
+    return scannedUnit(rows, '');
+  }
+  const scans = new Set(src.recoveredPages);
   // Distinguish chapter running headers from numbered subsection headings.
   const repeated = new Map<string, number>();
   rows.forEach((line, i) => {
@@ -81,6 +148,12 @@ function readUnits(src: ExtractedSourceItem) {
       columns = [];
       ref = page[1] + ' ' + page[2];
       title = '';
+      if (scans.has(Number(page[2]))) {
+        let after = row + 1;
+        while (after < rows.length && !/^--- (Sayfa|Slayt) \d+ ---/.test(rows[after])) after++;
+        units.push(...scannedUnit(rows.slice(row+1, after), ref));
+        row = after - 1;
+      }
       continue;
     }
     if (/^\|.*\|$/.test(line) && /^\|(?:\s*:?-{2,}:?\s*\|){2,}$/.test(rows[row + 1]?.trim() || '')) {
@@ -123,6 +196,8 @@ function readUnits(src: ExtractedSourceItem) {
       row++;
     }
     for (const fact of guideSentences(paragraph)) {
+      if (ref.startsWith('Sayfa') && pageFragment(fact) &&
+          (!/^\p{Ll}{3,}\s/u.test(fact) || /[),;:]$/.test(fact))) continue;
       if (size > 1800 && pending.length > 1) flush();
       pending.push(fact);
       size += fact.length;
@@ -154,6 +229,13 @@ export function buildGuideTopics(sources: ExtractedSourceItem[], depth: SummaryD
   const focus = request?.focus;
   const items = sources.map(source => {
     let all = readUnits(source);
+    if (source.recoveredPages?.length) {
+      const covered = new Set(all.map(u => u.ref));
+      const missing = source.recoveredPages.filter(n => !covered.has('Sayfa ' + n) && !covered.has('Slayt ' + n) &&
+        !source.indexPages?.includes(n) && source.text.includes('--- Sayfa ' + n + ' ---'));
+      if (missing.length) warnings.push(source.name + ' · Tam bir ifade okunamayan sayfalar özete alınmadı (' +
+        missing.slice(0, 12).join(', ') + (missing.length > 12 ? '…' : '') + '). Sayfa kontrolünden düzeltebilirsin.');
+    }
     if (video) {
       const merged: typeof all = [];
       for (const unit of all) {
@@ -204,9 +286,11 @@ export function buildGuideTopics(sources: ExtractedSourceItem[], depth: SummaryD
       const refs = distinct(group.map(g => g.ref).filter(Boolean));
       const range = refs.length > 1 ? refs[0] + ' – ' + refs[refs.length - 1] : refs[0];
       const headings = group.filter(u => u.title !== shortTitle(u.sentences[0]) && /\p{L}{3}/u.test(u.title));
-      const titles = distinct((headings.length ? headings : group).map(g => g.title)).filter(Boolean);
+      const titles = distinct((headings.length ? headings : group).map(g => g.title)).filter(Boolean)
+        .filter(t => !range?.startsWith('Sayfa') || (!/^(?:Devam|Kaynakça|Örnek|Özet|Motivasyon)$|\bRAW\b|Üniversitesi$|^(?:Figure|Table|EXAMPLE) \d|^[^\p{Lu}\d]/u.test(t)
+          && !/[,:;]$|\b(?:ve|bir|için|ile|veya|göre|ancak)$/.test(t) && !isMath(t)));
       const heading = titles.length > 1 && titles[0].length + titles[titles.length - 1].length < 74
-        ? titles[0] + ' · ' + titles[titles.length - 1] : titles[0] || source.name;
+        ? titles[0] + ' · ' + titles[titles.length - 1] : titles[0] || range || source.name;
       const occurrence = (usedTitles.get(heading) || 0) + 1;
       usedTitles.set(heading, occurrence);
       const evidence = video ? teachingLines(lines, 24) : lines.length > 28 ? [lines[0], ...ranked(lines.slice(1, -1), 26), lines[lines.length - 1]] : lines;
@@ -307,7 +391,7 @@ export function composeSection(topic: Topic, depth: SummaryDepth, aiText = '') {
     heading: topic.title, pageRange: topic.ref,
     takeaways: (depth === 'comprehensive' || depth === 'textbook') && selected.length > 3
       ? details.filter(s => selected.includes(s)).slice(0, 3).map(s => factRole(s) + ' · ' + s) : [],
-    content: selected.map((s, i) => (i && (isMath(s) || isMath(selected[i - 1]) || s.includes(' · ') || i % 3 === 0) ? '\n\n' : i ? ' ' : '') + s).join(''),
+    content: selected.map((s, i) => (i && (isMath(s) || isMath(selected[i - 1]) || s.includes(' · ') || i % 3 === 0 || !/[.!?]$/.test(selected[i-1])) ? '\n\n' : i ? ' ' : '') + s).join(''),
   };
   const preferred = accepted.find(line => selected.includes(line));
   return { section, highlight: preferred || selected[0], usedModel: !!preferred };
@@ -316,7 +400,7 @@ export function composeSection(topic: Topic, depth: SummaryDepth, aiText = '') {
 // Keep column bindings from an actual table instead of inventing a comparison.
 export function firstSourceTable(sources: ExtractedSourceItem[]) {
   for (const source of sources) {
-    const rows = source.text.split('\n').map(s => s.trim());
+    const rows = studyBody(source.text).text.split('\n').map(s => s.trim());
     const cells = splitTableRow;
     for (let i = 1; i < rows.length; i++) {
       if (!/^\|[\s|:-]+\|$/.test(rows[i]) || !/^\|.*\|$/.test(rows[i - 1])) continue;
@@ -339,7 +423,7 @@ export function practiceQuestions(topics: Topic[], selected: GuideFormat[], requ
   if (!selected.length) return [];
   const bank = topics.flatMap(topic => topic.evidence.flatMap((text, index) => {
     // A suspect transcription can be reviewed, but must not become an answer key.
-    if (reviewHint(text)) return [];
+    if (reviewHint(text) || uncertainLine(text)) return [];
     const ref = topic.evidenceRefs?.[index] || topic.ref;
     const equation = text.match(/^([\p{L}][\p{L}\d_()'₀-₉²³]{0,16}|P\([^()=]{1,25}\))\s*=\s*([^=!?;]{1,82}?)\.?$/u);
     const fields = text.split(' · ').map(cell => cell.split(': '));

@@ -31,6 +31,16 @@ function walkthrough(lines: string[], heading = ''): Walkthrough | undefined {
     evidence: equality ? [cap, equality] : [cap],
     recall: { question: 'Harcama bütçeden küçükse eşitlik sağlanır mı?', answer: 'Hayır. Bütçe kısıtı sağlanır ama harcanmamış bir tutar kalır.' },
   };
+  const conditional = lines.find(s => /^E\s*\(\s*u\s*[|∣]\s*x\s*\)\s*=\s*0\.?$/.test(s));
+  const average = lines.find(s => /^E\s*\(\s*u\s*\)\s*=\s*0\.?$/.test(s));
+  if (conditional && average && /regresyon|koşullu|hata terimi/iu.test(content)) return {
+    intro: 'Hataların genel ortalaması sıfırsa her grupta da sıfır olduğunu söyleyebilir miyiz?',
+    explanation: ['Bu ilk eşitlik yalnızca genel ortalamayı anlatır. Farklı gruplardaki artılar ve eksiler birbirini götürebilir.',
+      'Şimdi x değerini sabit tut. Koşullu ortalama varsayımında, her x düzeyinde hatanın beklenen değeri sıfırdır.',
+      'Bu daha güçlü bir koşuldur. Tek tek bütün hataların sıfır olmasını gerektirmez.'],
+    evidence: [average, conditional],
+    recall: { question: 'Sadece genel ortalamayı bilmek yeterli mi?', answer: 'Hayır. Koşullu ortalama her x düzeyinde ayrı ayrı sıfır olmalı.' },
+  };
   const regression = lines.find(s => /^[Yy](?:ᵢ|_i)?\s*=\s*β(?:₀|_?0)\s*\+\s*β(?:₁|_?1)\s*[×*]?\s*[Xx](?:ᵢ|_i)?\s*\+\s*(?:[εϵu]|e)(?:ᵢ|_i)?\.?$/.test(s));
   if (regression && /regresyon|ekonometri|hata terimi/iu.test(content)) return {
     intro: 'Bir regresyon denkleminde sabit terimi, eğimi ve hata terimini nasıl ayırt edersin?',

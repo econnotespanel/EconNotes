@@ -1,6 +1,6 @@
 import { scopeStudySources } from './studyReading';
 import { sanitizeSummaryContent } from './academicTextSanitizer';
-import { buildGuideTopics, composeSection, formats, firstSourceTable, guideSentences, orderChapters, practiceQuestions, type Topic } from './studyGuide';
+import { buildGuideTopics, composeSection, formats, firstSourceTable, guideSentences, overviewLine, orderChapters, practiceQuestions, type Topic } from './studyGuide';
 import type { AnalyzedDocumentPlan } from './studyDocumentAnalyzer';
 import type { ProcessedStudyBundle, StudioGenerationSettings, SummaryChunkCheckpoint, SummaryContent } from '@/types/study';
 import type { MultiStageSummaryResult, SummaryProgressUpdate } from './studySummaryPipeline';
@@ -130,8 +130,9 @@ export async function composeStudyGuide(opts: Options, plan: AnalyzedDocumentPla
   // for this student's goal in the overview. Revalidate resumed checkpoints.
   const first = checkpoints.flatMap(cp => cp.sections.map((section, i) => {
     const lines = guideSentences(section.content);
-    return lines.includes(cp.keyPoints[i]) ? cp.keyPoints[i] : lines[0] || section.heading;
-  }));
+    return overviewLine(lines, cp.guideAssisted ? cp.keyPoints[i] : undefined);
+  })).filter((s): s is string => !!s);
+  if (!first.length) first.push(...sections.map(s => s.heading));
   const highlights = [...new Set(first.length <= 8 ? first : Array.from({ length: 8 },
     (_, i) => first[Math.round(i * (first.length - 1) / 7)]))];
   const terms = sections.flatMap((s, i) => {

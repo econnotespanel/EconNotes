@@ -1,3 +1,5 @@
+import { CHECK_HINT, CHECK_READING, uncertainLine } from './sourceReadability';
+
 const t1Symbols: Record<string, string> = { '\u0015': '–', '\u0010': '(', '\u0012': '(', '\u0011': ')', '\u0013': ')' };
 
 // NFC is deliberate. Compatibility folding would silently turn x² and H₀ into x2 and H0.
@@ -7,6 +9,7 @@ export function restoreTurkish(text: string) {
   return text.normalize('NFC')
     .replace(/[^\P{Cc}\r\n\t]/gu, (glyph, index: number, raw: string) => {
       const before = raw[index - 1] || '', after = raw[index + 1] || '';
+      if ([4, 6, 8].includes(glyph.charCodeAt(0)) && /^(?:imdi|üphesiz|u\b|[A-ZİĞÖŞÜÇ])/u.test(raw.slice(index + 1,index + 9))) return 'Ş';
       if (glyph === '\u0019' && /[\p{L}§³]/u.test(before + after)) return 'ı';
       if (glyph === '\u009d' && /\p{L}/u.test(after)) return 'İ';
       if (glyph === '\u0093' && /\p{L}/u.test(after)) return 'Ş';
@@ -50,6 +53,8 @@ const marker = /^--- (Sayfa|Slayt) (\d+) ---[ \t]*$/;
 
 export function studyBody(raw: string) {
   const lines = restoreTurkish(raw.replace(/\r\n?/g, '\n')).split('\n');
+  let excludedCount = 0;
+  const excludedPages = new Set<number>();
   const omitted = new Set<string>();
   const indexPages: number[] = [];
   let label = '', start = 0;
@@ -57,16 +62,32 @@ export function studyBody(raw: string) {
     let title = false, dotted = 0, numbered = 0;
     for (let i = start; i < end; i++) {
       const line = lines[i].trim();
+      if (uncertainLine(line)) {
+        excludedCount++;
+        if (label) excludedPages.add(Number(label.split(' ')[1]));
+        lines[i] = '';
+        continue;
+      }
       if (contents.test(line)) title = true;
       if (leader.test(line) && !/[=<>≤≥?|]/.test(line)) dotted++;
       if (entry.test(line)) numbered++;
+    }
+    if (label && excludedPages.has(Number(label.split(' ')[1])) && !lines.slice(start, end).join('').trim()) {
+      lines[start - 1] = '';
+      return;
     }
     // A dated title page immediately before an index is bibliographic material.
     // Keep it in the reader and use it for course detection only.
     const cover = label === 'Sayfa 1' && lines.slice(end + 1, end + 5).some(s => contents.test(s.trim()))
       && lines.slice(start, end).some(s => /^hazırlayan\s*:?$/iu.test(s.trim()))
       && lines.slice(start, end).some(s => /^\d{1,2}\s+\p{L}+\s+20\d\d$/u.test(s.trim()));
-    if (!dotted && !title && !cover) return;
+    const bibliography = label === 'Sayfa 1' && lines.slice(start, end).some(s => /\bDers Kitabı\s*:/iu.test(s)) &&
+      lines.slice(start, end).some(s => /(?:e-?mail:|@)/i.test(s)) && end-start <= 22;
+    if (!dotted && !title && !cover && !bibliography) return;
+    // Projected contents slides often have bullets and two columns instead of page numbers.
+    const entries = lines.slice(start, end).map(s => s.trim()).filter(Boolean);
+    const slideIndex = title && entries.length >= 6 && entries.filter(l => /[.!]$/.test(l) || /[=≤≥]/.test(l)).length === 0
+      && entries.filter(l => l.length < 65).length > .85 * entries.length;
     let inIndex = title || dotted >= 2;
     let hasBody = false;
     const strongIndex = title && dotted + numbered >= 3;
@@ -78,7 +99,7 @@ export function studyBody(raw: string) {
       const wrappedEntry = strongIndex && inIndex && /^\d+(?:\.\d+)+\s+\p{L}/u.test(line)
         && !/[=<>|≤≥?!]/.test(line) && leader.test(lines[i + 1] || '');
       const footer = strongIndex && /^(?:i{1,3}|iv|vi{0,3}|ix|x)$/i.test(line) && !lines.slice(i + 1, end).join('').trim();
-      if (cover || footer || wrappedEntry || contents.test(line) || dots || (inIndex && (entry.test(line) || /^\d{1,4}$/.test(line)))) {
+      if (cover || bibliography || slideIndex || footer || wrappedEntry || contents.test(line) || dots || (inIndex && (entry.test(line) || /^\d{1,4}$/.test(line)))) {
         lines[i] = '';
         omitted.add(label || 'Metin');
       } else {
@@ -101,7 +122,7 @@ export function studyBody(raw: string) {
   filter(lines.length);
   const text = lines.join('\n').replace(/\n{3,}/g, '\n\n').trim();
   const onlyIndex = !!omitted.size && !text.replace(/^--- (?:Sayfa|Slayt) \d+ ---$/gm, '').trim();
-  return { text: onlyIndex ? '' : text, omitted: [...omitted], indexPages, onlyIndex };
+  return { text: onlyIndex ? '' : text, omitted: [...omitted], indexPages, onlyIndex, excludedCount, excludedPages: [...excludedPages] };
 }
 
 export const INDEX_ONLY = 'Seçimde yalnızca kapak, içindekiler veya liste sayfaları var. Konunun anlatıldığı sayfayı seç veya ders metnini yükle.';
@@ -126,13 +147,15 @@ export function reviewHint(line: string) {
 }
 
 export function numericLines(text: string) {
-  const rows: { index: number; label: string; page?: number; line: string; hint: string }[] = [];
+  const rows: { index: number; label: string; page?: number; line: string; hint: string; excluded?: boolean }[] = [];
   let label = 'Metin', page: number | undefined;
   text.split('\n').forEach((line, index) => {
     const match = marker.exec(line);
     if (match) {
       label = match[1] + ' ' + match[2];
       page = Number(match[2]);
+    } else if (uncertainLine(line)) {
+      rows.push({ index, label, page, line: line.trimStart().replace(CHECK_READING, ''), hint: CHECK_HINT, excluded: true });
     } else if (!leader.test(line) && !/^\s*\d+(?:\.\d+)+\s+\p{Lu}[^=<>%≤≥]*$/u.test(line) && !/^\[(?:UYARI|Taranmış|Görsel Ders Notu)/iu.test(line)
       && (hasQuantities(line) || /(?:^|\s)[Oo][.,]\d|[0-9][OoIl][0-9]/.test(line) || (line.includes('|') && /\d/.test(line)))) {
       rows.push({ index, label, page, line, hint: reviewHint(line) });

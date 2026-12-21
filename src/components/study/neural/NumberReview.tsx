@@ -1,3 +1,4 @@
+import { uncertainLine } from '@/lib/sourceReadability';
 import { useEffect, useMemo, useState } from 'react';
 import { ChevronRight, ScanLine, Search, Sigma, Undo2, ZoomIn, ZoomOut } from 'lucide-react';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -51,7 +52,8 @@ export function NumberReview({ source, disabled, onRevise }: Props) {
   const [edits, setEdits] = useState(new Map<number, string>());
   const [index, setIndex] = useState(0);
   const flagged = useMemo(() => rows.filter(row => row.hint), [rows]);
-  const [alertsOnly, setAlertsOnly] = useState(false);
+  const excluded = rows.filter(row => row.excluded).length;
+  const [alertsOnly, setAlertsOnly] = useState(excluded > 0);
   const [query, setQuery] = useState('');
   const [error, setError] = useState('');
   const file = originalFile(source);
@@ -61,11 +63,11 @@ export function NumberReview({ source, disabled, onRevise }: Props) {
     return keyword ? filtered.filter(row => (row.label + ' ' + row.line).toLocaleLowerCase('tr-TR').includes(keyword)) : filtered;
   }, [query, rows, flagged, alertsOnly]);
   const row = matches[index];
-  const hint = row && reviewHint(edits.get(row.index) ?? row.line);
+  const hint = row && (edits.has(row.index) ? reviewHint(edits.get(row.index)!) : row.hint);
   const scan = row && (row.page ? source.recoveredPages?.includes(row.page) : source.isScannedOcr);
   const change = (value: string) => {
     const next = new Map(edits);
-    if (value === row.line) next.delete(row.index);
+    if (value === row.line && !row.excluded) next.delete(row.index);
     else next.set(row.index, value);
     setEdits(next);
     setError('');
@@ -84,12 +86,15 @@ export function NumberReview({ source, disabled, onRevise }: Props) {
     {!!omitted.length && <p className="break-words px-3.5 py-2 text-xs leading-5 text-muted-foreground">
       Kapak ve liste satırları atlandı · {omitted.slice(0, 4).join(', ')}{omitted.length > 4 && '…'}
     </p>}
+    {excluded > 0 && <p role="status" className="px-3.5 pt-3 text-xs font-medium leading-5 text-amber-900 dark:text-amber-200">
+      {excluded} satır net okunamadığı için çalışmaya alınmadı. Satırları dosyanla karşılaştırıp düzeltebilirsin.
+    </p>}
     {!!rows.length && <Dialog open={open} onOpenChange={setOpen}>
       <button type="button" disabled={disabled} onClick={() => setOpen(true)}
         className="flex w-full min-w-0 items-center gap-3 rounded-2xl px-3.5 py-2.5 text-left hover:bg-primary/5 focus-visible:ring-2 focus-visible:ring-primary">
         <span className="shrink-0 rounded-xl bg-primary/10 p-2 text-primary"><Sigma className="size-5"/></span>
         <span className="min-w-0 flex-1">
-          <span className="block text-sm font-semibold">Sayısal kontrol · {rows.length} satır</span>
+          <span className="block text-sm font-semibold">{excluded ? 'Okuma kontrolü' : 'Sayısal kontrol'} · {rows.length} satır</span>
           <span className="block truncate text-xs text-muted-foreground">{source.name} · {flagged.length ? flagged.length + " satırı gözden geçir" : source.isScannedOcr
             ? 'Görselden okunan değerleri kontrol et' : 'Formülleri ve değerleri incele'}</span>
         </span>
@@ -97,7 +102,7 @@ export function NumberReview({ source, disabled, onRevise }: Props) {
       </button>
       <DialogContent className={file ? 'sm:max-w-4xl' : 'sm:max-w-xl'} onOpenAutoFocus={e => e.preventDefault()}>
         <DialogHeader>
-          <DialogTitle>Sayısal kontrol</DialogTitle>
+          <DialogTitle>{excluded ? 'Okuma kontrolü' : 'Sayısal kontrol'}</DialogTitle>
           <DialogDescription className="break-words">{source.name} · Düzeltmeler defterdeki metne uygulanır. Asıl dosya ve önceki çalışmalar korunur.</DialogDescription>
         </DialogHeader>
         <div className={file ? 'grid min-w-0 gap-4 sm:grid-cols-2' : 'min-w-0'}>
@@ -126,7 +131,14 @@ export function NumberReview({ source, disabled, onRevise }: Props) {
                   className="mt-1.5 w-full resize-y rounded-xl border bg-background p-3 font-mono text-base font-normal leading-relaxed focus-visible:ring-2 focus-visible:ring-primary"/>
               </label>
               {hint && <p role="status" className="text-xs leading-5 text-amber-900 dark:text-amber-200">{hint}</p>}
-              {edits.has(row.index) && <button type="button" className="flex items-center gap-1 text-xs text-primary" onClick={() => change(row.line)}>
+              {row.excluded && !uncertainLine(row.line) && !edits.has(row.index) && onRevise && <button type="button" className="text-xs font-semibold text-primary"
+                onClick={() => change(row.line)}>Kaynakla aynı olduğunu doğruladım</button>}
+              {edits.has(row.index) && <button type="button" className="flex items-center gap-1 text-xs text-primary" onClick={() => {
+                const next = new Map(edits);
+                next.delete(row.index);
+                setEdits(next);
+                setError('');
+              }}>
                 <Undo2 className="size-4"/> Bu satırı geri al
               </button>}
               <div className="flex items-center justify-between gap-2">

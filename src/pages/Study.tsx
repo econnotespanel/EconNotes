@@ -1,4 +1,4 @@
-import { restoreStudyMaterial } from '@/lib/studySavedText';
+import { restoreStudyMaterial, damagedStudyMaterial } from '@/lib/studySavedText';
 import { studyBody, INDEX_ONLY } from '@/lib/studyText';
 import { scopeStudySources, searchStudySources } from '@/lib/studyReading';
 import type { StudyRequest } from '@/types/study';
@@ -195,7 +195,7 @@ export default function Study() {
       sources: checkedRaw, allMaterials: [], includePriorSummarySync: false,
     });
     const checkedMats: ExtractedSourceItem[] = materials
-      .filter((m) => activeNotebook.checkedMaterialIds.includes(m.id))
+      .filter((m) => activeNotebook.checkedMaterialIds.includes(m.id) && !damagedStudyMaterial(m))
       .map((mat) => {
         const txt = extractSearchableTextFromMaterial(mat);
         return {
@@ -359,7 +359,7 @@ export default function Study() {
 
   // SM-2 Card synchronization whenever materials change
   const refreshSrsCards = useCallback(() => {
-    setSrsCards(syncSrsCardsFromMaterials(materials));
+    setSrsCards(syncSrsCardsFromMaterials(materials.filter(m => !damagedStudyMaterial(m))));
   }, [materials]);
 
   useEffect(() => {
@@ -494,6 +494,7 @@ export default function Study() {
 
   const indexMaterialSilent = useCallback(
     async (mat: StudyMaterial) => {
+      if (damagedStudyMaterial(mat)) return;
       try {
         const text = extractSearchableTextFromMaterial(mat);
         if (!text.trim()) return;
@@ -618,6 +619,7 @@ export default function Study() {
     if (chatBusy || isGenerating || !activeNotebook?.sources.some(s => s.id === old.id && s.text === old.text)) {
       throw new Error('Not değişti veya işleniyor. Kontrol ekranını yeniden aç.');
     }
+    revised = enrichSourceWithCourseDetection(revised);
     historyStart.current = activeNotebook.messages.length;
     updateActiveNotebook(nb => ({
       ...nb,
@@ -753,6 +755,10 @@ export default function Study() {
 
   const handleToggleMaterialSource = (materialId: string) => {
     const mat = materials.find((m) => m.id === materialId);
+    if (mat && damagedStudyMaterial(mat) && !activeNotebook?.checkedMaterialIds.includes(materialId)) {
+      toast.error('Bu kayıtta okuma hataları var. Asıl notu yeniden yükle.');
+      return;
+    }
     if (mat) void indexMaterialSilent(mat);
     updateActiveNotebook((nb) => {
       const exists = nb.checkedMaterialIds.includes(materialId);
@@ -837,7 +843,7 @@ export default function Study() {
         activeNotebook.checkedSourceIds.includes(s.id),
       );
       const checkedMaterials = guided ? [] : materials.filter((m) =>
-        activeNotebook.checkedMaterialIds.includes(m.id),
+        activeNotebook.checkedMaterialIds.includes(m.id) && !damagedStudyMaterial(m),
       );
 
       for (const source of checkedSources) assertReadableNote(source.text || '');
@@ -847,7 +853,7 @@ export default function Study() {
       // cleaned page matches, chat history and other selected documents available.
       const bodies = reading.map(s => studyBody(s.text));
       if (bodies.length && bodies.every(body => body.onlyIndex)) throw new Error(INDEX_ONLY);
-      const searchable = scoped ? [] : checkedSources.filter((_, i) => !bodies[i].omitted.length);
+      const searchable = scoped ? [] : checkedSources.filter((_, i) => !bodies[i].omitted.length && !bodies[i].excludedCount);
       // Ensure active sources are indexed in IndexedDB with their OWN independent course
       if (!scoped) {
         const existingDocs = await getIndexedDocuments().catch(() => []);
@@ -872,7 +878,7 @@ export default function Study() {
       const res = await routedRagAnswer({
         question: params.text,
         docIds: scoped ? [] : activeDocIds,
-        history: scoped ? [] : priorHistory,
+        history: scoped || bodies.some(b => b.excludedCount) ? [] : priorHistory,
         sourceHits: searchStudySources(reading, params.text),
         coachMode: modeToUse,
         images: params.images?.map((i) => ({
@@ -1001,7 +1007,7 @@ export default function Study() {
     const checkedMatSources: ExtractedSourceItem[] = materials
       .filter(
         (m) =>
-          activeNotebook.checkedMaterialIds.includes(m.id) &&
+          activeNotebook.checkedMaterialIds.includes(m.id) && !damagedStudyMaterial(m) &&
           // Önceki yapay zekâ özetleri veya AI çıktıları asla yeni özetin kaynağı olarak kullanılmaz
           !(targetType === 'summary' && m.material_type === 'summary'),
       )
@@ -1106,6 +1112,7 @@ export default function Study() {
 
     // Collect prior questions & flashcards for the exact same sourceFingerprint so repeated runs never duplicate
     const sameSourceMaterials = materials.filter((m) => {
+      if (damagedStudyMaterial(m)) return false;
       const mFp =
         m.content?.metadata?.sourceFingerprint ||
         (m.exam_profile as Record<string, unknown> | null | undefined)?.sourceFingerprint;
@@ -1369,6 +1376,7 @@ export default function Study() {
       }
       const targetFp = bundle.sourceFingerprint || (typeof matFp === 'string' ? matFp : undefined);
       const sameSourceMats = materials.filter((m) => {
+        if (damagedStudyMaterial(m)) return false;
         const mFp =
           m.content?.metadata?.sourceFingerprint ||
           (m.exam_profile as Record<string, unknown> | null | undefined)?.sourceFingerprint;
@@ -1787,7 +1795,7 @@ export default function Study() {
               setShowSummaryProgress(false);
             }}
           />
-        ) : activeMaterial && (activeMaterial.material_type === 'video' || packVideo) ? (
+        ) : activeMaterial && (activeMaterial.material_type === 'video' || packVideo) && !damagedStudyMaterial(activeMaterial) ? (
           <Suspense
             fallback={
               <div className="flex min-h-[55vh] items-center justify-center gap-2 text-muted-foreground">
@@ -1809,6 +1817,7 @@ export default function Study() {
           </Suspense>
         ) : activeMaterial ? (
           <NeuralWorkspaceFrame
+            key={activeMaterial.id}
             material={activeMaterial}
             onBack={() => setActiveMaterial(null)}
             onReplaceNote={() => {

@@ -1,9 +1,12 @@
-import { checkReadingCancelled, garbledText } from './sourceReadability';
+import { straightenSlide } from './studySlide';
+import { checkReadingCancelled } from './sourceReadability';
 import { AssistantImageItem } from '@/lib/assistantAttachments';
 
-type OcrWord = { text: string; bbox?: { x0: number; y0: number; x1: number; y1: number } };
+import { assessReading, type ConfidenceLine, type ConfidenceWord } from './studyOcrQuality';
+
+type OcrWord = ConfidenceWord & { bbox?: { x0: number; y0: number; x1: number; y1: number } };
 type TesseractWorkerInstance = {
-  recognize: (image: string) => Promise<{ data?: { text?: string; confidence?: number; words?: OcrWord[] } }>;
+  recognize: (image: string, options?: { tessedit_pageseg_mode: string }) => Promise<{ data?: { text?: string; confidence?: number; lines?: ConfidenceLine[]; words?: OcrWord[] } }>;
   terminate: () => Promise<void>;
 };
 
@@ -156,6 +159,7 @@ async function prepareFastHighContrastJpeg(srcUrl: string, maxSize = 1180, contr
         ctx.imageSmoothingEnabled = true;
         ctx.imageSmoothingQuality = 'high';
         ctx.drawImage(img, pad, pad, targetW, targetH);
+        if (onReady) straightenSlide(ctx, maxSize);
         if (!contrast) {
           onReady?.(ctx);
           resolve(canvas.toDataURL('image/jpeg', 0.94));
@@ -285,23 +289,26 @@ function recognizeSingleImageCached(
         const enhancedUrl = await prepareFastHighContrastJpeg(img.previewUrl, studyPage ? 2100 : 1180, true, keepCanvas);
         onProgress?.(38, `Görseldeki soru ve sayılar taranıyor (${img.name})...`);
         checkReadingCancelled(signal);
-        const result = await worker.recognize(enhancedUrl);
+        // Let Tesseract find columns, tables and rotated blocks instead of reading
+        // a two-column slide as one long sentence. Options apply to this job only.
+        const result = await worker.recognize(enhancedUrl, studyPage ? { tessedit_pageseg_mode: '3' } : undefined);
         const read = (data: typeof result.data) => {
           const text = cleanOcrMathText(verifyOperators(data?.text || '', data?.words, pageCanvas), studyPage);
           const confidence = data?.confidence ?? 55;
-          return { text, confidence, usable: !!text && confidence >= 55 && !garbledText(text) };
+          return studyPage ? assessReading(text, confidence, data?.lines, data?.words)
+            : { text, confidence, usable: !!text, score: 0, flagged: 0 };
         };
         let best = read(result.data);
         // Faint strokes and coloured slides sometimes disappear under strong contrast.
-        if (studyPage && (!best.usable || best.confidence < 68)) {
+        if (studyPage && (!best.usable || best.confidence < 68 || best.flagged > 0)) {
           checkReadingCancelled(signal);
           pageCanvas = undefined;
           const normal = await prepareFastHighContrastJpeg(img.previewUrl, 2100, false, keepCanvas);
           checkReadingCancelled(signal);
           if (normal !== enhancedUrl) {
-            const retry = await worker.recognize(normal).catch(() => undefined);
+            const retry = await worker.recognize(normal, { tessedit_pageseg_mode: '3' }).catch(() => undefined);
             const second = read(retry?.data);
-            if (second.usable && (!best.usable || second.confidence > best.confidence)) best = second;
+            if (second.usable && (!best.usable || second.score > best.score || (second.score === best.score && second.flagged < best.flagged))) best = second;
           }
         }
         onProgress?.(96, 'Görsel okuma tamamlandı.');

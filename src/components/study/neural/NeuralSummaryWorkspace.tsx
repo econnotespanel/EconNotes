@@ -278,7 +278,7 @@ export function NeuralSummaryWorkspace({
     [priorityGuide, priorityFilter],
   );
 
-  const completedCount = Object.values(completedSections).filter(Boolean).length;
+  const completedCount = c.sections.filter((_, i) => completedSections?.[i] === true).length;
   const completionPct =
     c.sections.length > 0 ? Math.round((completedCount / c.sections.length) * 100) : 0;
 
@@ -847,7 +847,7 @@ export function NeuralSummaryWorkspace({
             </span>
             <span className="text-[11px] font-semibold text-primary">%{completionPct}</span>
           </div>
-          <Progress value={completionPct} className="h-1.5" />
+          <Progress aria-label="Tamamlanan bölümler" value={completionPct} className="h-1.5" />
 
           <div className="space-y-1.5">
             {c.sections.map((sec, idx) => (
