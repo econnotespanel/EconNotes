@@ -1,3 +1,4 @@
+import { studyBody, isMathLine } from './studyText';
 import { stripTechnicalMarkup } from '@/lib/academicTextSanitizer';
 import {
   detectCourseIdentity,
@@ -78,11 +79,10 @@ export function extractFormulasFromText(text: string, maxFormulas = 24): string[
 
   const pushFormula = (raw: string) => {
     const clean = raw.replace(/\s+/g, ' ').trim();
-    if (clean.length < 4 || clean.length > 160) return;
+    if (clean.length < 3 || clean.length > 160) return;
     if (/^---\s*(Sayfa|Slayt)\s+\d+/i.test(clean) || /^===/.test(clean)) return;
-    const key = clean.toLowerCase();
-    if (seen.has(key)) return;
-    seen.add(key);
+    if (seen.has(clean)) return;
+    seen.add(clean);
     formulas.push(clean);
   };
 
@@ -101,14 +101,12 @@ export function extractFormulasFromText(text: string, maxFormulas = 24): string[
       if (line.length > 180) continue;
     }
 
-    // 2. Inline equations embedded inside longer academic paragraphs
-    if (line.length > 180) {
-      const inlineEqRe =
-        /\b([A-Za-z][A-Za-z0-9_*']{0,8}\s*=\s*(?:[A-Za-z0-9_*'().^√Σ∑πθαβγδσμλ]+(?:\s*[+\-*/^·×÷]\s*[A-Za-z0-9_*'().^√Σ∑πθαβγδσμλ]+)+))/g;
-      let m: RegExpExecArray | null;
-      while ((m = inlineEqRe.exec(line)) !== null) {
+    // Do not cut off the fractional part of 0,75 or drop a minus in a long paragraph.
+    // If a boundary is unclear, keep the whole expression in the note, not a partial formula.
+    if (line.length > 160) {
+      for (const part of line.split(/(?<=[.!?;])\s+|\s+·\s+/u)) {
         if (formulas.length >= maxFormulas) break;
-        pushFormula(m[1]);
+        if (/[=<>≤≥≈≠]/.test(part)) pushFormula(part);
       }
       continue;
     }
@@ -122,7 +120,7 @@ export function extractFormulasFromText(text: string, maxFormulas = 24): string[
         line,
       );
 
-    if (hasEquationStructure || (hasStatsNotation && /[=<>≤≥±/()]/.test(line))) {
+    if ((isMathLine(line) && /[=<>≤≥≈≠]/.test(line)) || hasEquationStructure || (hasStatsNotation && /[=<>≤≥±/()]/.test(line))) {
       pushFormula(line);
     }
   }
@@ -131,12 +129,13 @@ export function extractFormulasFromText(text: string, maxFormulas = 24): string[
 }
 
 export function analyzeSingleSource(rawSrc: ExtractedSourceItem): AnalyzedSourceProfile {
-  const cleanText = stripTechnicalMarkup(rawSrc.text || '');
+  const { text: cleanText, omitted, indexPages } = studyBody(stripTechnicalMarkup(rawSrc.text || ''));
   const src: ExtractedSourceItem =
     cleanText !== (rawSrc.text || '')
       ? {
           ...rawSrc,
           text: cleanText,
+          indexPages: [...new Set([...(rawSrc.indexPages || []), ...indexPages])],
           wordCount: cleanText.trim() ? cleanText.trim().split(/\s+/).filter(Boolean).length : rawSrc.wordCount,
           charCount: cleanText.length,
         }
@@ -163,6 +162,8 @@ export function analyzeSingleSource(rawSrc: ExtractedSourceItem): AnalyzedSource
 
   const unreadablePages = Array.isArray(src.unreadablePages) ? src.unreadablePages : [];
   const warnings = [...(src.extractionWarnings || [])];
+  if (omitted.length) warnings.push(src.name + ' · ' + omitted.slice(0, 6).join(', ') +
+    (omitted.length > 6 ? '…' : '') + ' içindekiler satırları çalışmaya alınmadı.');
   if (
     unreadablePages.length > 0 &&
     !warnings.some((w) => w.includes('okunabilir metin') || w.includes('yalnızca görsel'))
@@ -208,7 +209,9 @@ export function analyzeSingleSource(rawSrc: ExtractedSourceItem): AnalyzedSource
  */
 export function enrichSourceWithCourseDetection(src: ExtractedSourceItem): ExtractedSourceItem {
   const profile = analyzeSingleSource(src);
-  return profile.source;
+  // Keep the complete original for the notebook reader and corrections, including the index.
+  return { ...profile.source, indexPages: src.indexPages, text: stripTechnicalMarkup(src.text || ''),
+    wordCount: src.wordCount, charCount: src.charCount };
 }
 
 /**

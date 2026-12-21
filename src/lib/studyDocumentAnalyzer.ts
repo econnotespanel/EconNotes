@@ -1,3 +1,4 @@
+import { isMathLine } from './studyText';
 /**
  * EconNotes Next-Generation Document Structural Analyzer (Stages 1, 2, 3)
  *
@@ -121,7 +122,7 @@ export function analyzeDocumentForSummary(
     const pBody = (pageMatch[2] || '').trim();
     if (
       Number.isFinite(pNum) &&
-      (pBody.length < 25 || /taranmış\s+sayfa|okunabilir\s+metin\s+yetersiz|metin\s+çıkarılamadı/i.test(pBody))
+      ((pBody.length < 25 && !isMathLine(pBody)) || /taranmış\s+sayfa|okunabilir\s+metin\s+yetersiz|metin\s+çıkarılamadı/i.test(pBody))
     ) {
       unreadablePageSet.add(pNum);
     }

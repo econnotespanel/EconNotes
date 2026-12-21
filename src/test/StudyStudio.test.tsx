@@ -302,6 +302,26 @@ describe('Redesigned EconNotes Çalışma Stüdyosu', () => {
     expect(mockInvoke).toHaveBeenCalledTimes(calls);
   }, 30_000);
 
+  it('corrects a specific numeric occurrence before generation without changing the original file', async () => {
+    render(<MemoryRouter><Study /></MemoryRouter>);
+    const input = await screen.findByLabelText('Ders dosyaları');
+    const text = '--- Sayfa 1 ---\nİÇİNDEKİLER\n1. Talep ........ 2\n2. Arz ........ 3\n' +
+      '--- Sayfa 2 ---\nTalep fonksiyonu\nQ = 1O0 − 0,75P\n--- Sayfa 3 ---\nQ = 1O0 − 0,75P';
+    const file = new File([text], 'Mikro İktisat.txt', { type: 'text/plain' });
+    fireEvent.change(input, { target: { files: [file] } });
+    fireEvent.click(await screen.findByRole('button', { name: /Sayısal kontrol/ }));
+    const dialog = within(screen.getByRole('dialog'));
+    expect(dialog.getByText(/Sayı içinde harf/)).toBeVisible();
+    fireEvent.click(dialog.getByRole('button', { name: 'Sonraki' }));
+    const editor = dialog.getByRole('textbox', { name: 'Okunan satır' });
+    fireEvent.change(editor, { target: { value: 'Q = 100 − 0,75P' } });
+    expect(dialog.queryByText(/Sayı içinde harf/)).toBeNull();
+    fireEvent.click(dialog.getByRole('button', { name: /Kaydet/ }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Notu oku' }));
+    expect(screen.getByRole('article', { name: 'Not metni' }).textContent).toBe(
+      text.replace('--- Sayfa 3 ---\nQ = 1O0', '--- Sayfa 3 ---\nQ = 100'));
+  }, 15_000);
+
   it('rejects broken imported text in the upload menu and lets the student retry', async () => {
     render(<MemoryRouter><Study /></MemoryRouter>);
     fireEvent.click(await screen.findByRole('button', { name: /Dosya yükle/i }));

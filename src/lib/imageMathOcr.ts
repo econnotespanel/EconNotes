@@ -240,12 +240,12 @@ function verifyOperators(raw: string, words?: OcrWord[], ctx?: CanvasRenderingCo
   return raw;
 }
 
-function cleanOcrMathText(raw: string): string {
+function cleanOcrMathText(raw: string, studyPage: boolean): string {
   return raw
     .replace(/\r\n/g, '\n')
     .replace(/[—–]/g, '-')
-    .replace(/[×✕]/g, '*')
-    .replace(/÷/g, '/')
+    .replace(/[×✕]/g, studyPage ? '×' : '*')
+    .replace(/÷/g, studyPage ? '÷' : '/')
     .replace(/[“”]/g, '"')
     .replace(/\n{3,}/g, '\n\n')
     .trim();
@@ -287,7 +287,7 @@ function recognizeSingleImageCached(
         checkReadingCancelled(signal);
         const result = await worker.recognize(enhancedUrl);
         const read = (data: typeof result.data) => {
-          const text = cleanOcrMathText(verifyOperators(data?.text || '', data?.words, pageCanvas));
+          const text = cleanOcrMathText(verifyOperators(data?.text || '', data?.words, pageCanvas), studyPage);
           const confidence = data?.confidence ?? 55;
           return { text, confidence, usable: !!text && confidence >= 55 && !garbledText(text) };
         };

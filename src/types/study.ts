@@ -474,6 +474,8 @@ export interface ExtractedSourceItem {
   pagesOrSlides: number;
   totalPagesInFile?: number;
   unreadablePages?: number[];
+  /** Excluded navigation pages, retained when applying the same page scope again. */
+  indexPages?: number[];
   recoveredPages?: number[];
   extractionWarnings?: string[];
   wordCount: number;

@@ -1,8 +1,9 @@
+import { isMathLine as isMath, reviewHint, studyBody } from './studyText';
 import { scopeStudySources } from './studyReading';
 import { assertReadableNote } from './sourceReadability';
 import { matchesStudyFocus } from './studyRequest';
 import type { StudyRequest } from '@/types/study';
-import { stripTechnicalMarkup } from './academicTextSanitizer';
+import { splitTableRow, stripTechnicalMarkup } from './academicTextSanitizer';
 import type {
   ExtractedSourceItem, GuideQuestion, GuideFormat, SummaryDepth, SummarySection,
   VideoScenarioChapter,
@@ -33,7 +34,6 @@ export function needsVisualAnalysis(sources: ExtractedSourceItem[]) {
 const lower = (s: string) => s.toLocaleLowerCase('tr-TR');
 const words = (s: string): string[] => lower(s).match(/[\p{L}\p{N}]+/gu) || [];
 const signature = (s: string) => s.normalize('NFC').replace(/\s+/gu, ' ').trim().replace(/[.!?]+$/, '');
-const isMath = (s: string) => /[=≤≥≈<>±∑∫√]|\\(?:frac|sum|sqrt)|[−-]\d+[,.]\d+/.test(s);
 const hasDigits = (s: string) => /\d/.test(s);
 const distinct = (values: string[]) => Array.from(new Set(values));
 const isHeading = (s: string) => s.length <= 92 && !isMath(s) && !/[.!?]$/.test(s)
@@ -44,7 +44,8 @@ const shortTitle = (s: string) => s.split(/\s+/).slice(0, 7).join(' ').replace(/
 
 // Decimal points, initials and minus signs must survive both narration and extraction.
 export function guideSentences(raw: string): string[] {
-  const s = raw.replace(/\*\*|`/g, '').replace(/^[-•▪]\s+/gm, '').trim();
+  const s = raw.replace(/(?<![\p{L}\d)])\*\*([^*\n]+)\*\*/gu, '$1')
+    .replace(/^[•▪]\s+/gm, '').replace(/^-\s+(?=\p{Lu}\p{Ll}{2,})/gmu, '').trim();
   return s.split(/\n+|(?<=[!?])\s+|(?<!\b(?:Dr|Prof|örn|vb|vs|bkz))(?<=\.)\s+(?=[\p{Lu}\d(“])/u)
     .map(v => v.replace(/\s+/g, ' ').trim())
     .filter(v => (isMath(v) && v.length >= 3) || (v.length >= 9 && /\p{L}/u.test(v)));
@@ -52,7 +53,7 @@ export function guideSentences(raw: string): string[] {
 
 function readUnits(src: ExtractedSourceItem) {
   const units: { title: string; ref: string; sentences: string[] }[] = [];
-  const text = stripTechnicalMarkup(src.text || '').replace(/\r/g, '')
+  const text = studyBody(stripTechnicalMarkup(src.text || '')).text.replace(/\r/g, '')
     .replace(/\[(?:UYARI:|Taranmış PDF|Görsel Ders Notu:|Ses Kaydı:|Slayt Tablosu|Tablo\b)[^\]]*\]/giu, '');
   let ref = '', title = '', pending: string[] = [], size = 0;
   function flush() {
@@ -61,17 +62,36 @@ function readUnits(src: ExtractedSourceItem) {
     size = 0;
   }
   const rows = text.split('\n');
+  let columns: string[] = [];
   for (let row = 0; row < rows.length; row++) {
     const raw = rows[row];
     const line = raw.trim();
-    if (!line || /^\|[\s|:-]+\|$/.test(line)) continue;
+    if (!line) { columns = []; continue; }
     const page = line.match(/^---\s*(Sayfa|Slayt)\s+(\d+)\s*---$/i);
     if (page) {
       flush();
+      columns = [];
       ref = page[1] + ' ' + page[2];
       title = '';
       continue;
     }
+    if (/^\|.*\|$/.test(line) && /^\|(?:\s*:?-{2,}:?\s*\|){2,}$/.test(rows[row + 1]?.trim() || '')) {
+      columns = splitTableRow(line);
+      if (!title && !pending.length) title = 'Tablo · ' + columns.join(' / ').slice(0, 72);
+      row++;
+      continue;
+    }
+    if (columns.length && /^\|.*\|$/.test(line)) {
+      const cells = splitTableRow(line);
+      // Bind each value to the column before sampling, including zero and missing cells.
+      const fact = cells.length === columns.length
+        ? cells.map((v, i) => columns[i] + ': ' + (v || '—')).join(' · ') : line;
+      if (size > 1800 && pending.length > 1) flush();
+      pending.push(fact);
+      size += fact.length;
+      continue;
+    }
+    columns = [];
     const wrapped = ref.startsWith('Sayfa') && /^\p{Ll}/u.test(rows[row + 1]?.trim() || '');
     if (isHeading(line) || (!wrapped && ref && !pending.length && !title && line.length < 66 &&
         !/[.!?]$/.test(line) && !isMath(line) && /^[\p{Lu}]/u.test(line))) {
@@ -81,13 +101,13 @@ function readUnits(src: ExtractedSourceItem) {
     }
     // PDF text layers break sentences at the right margin, even after one word.
     let paragraph = line;
-    while (ref.startsWith('Sayfa') && !/[.!?:]$/.test(paragraph) && row + 1 < rows.length) {
+    while (ref.startsWith('Sayfa') && !isMath(paragraph) && !/[.!?:]$/.test(paragraph) && row + 1 < rows.length) {
       const next = rows[row + 1].trim();
-      if (!next || /^(---|[•▪|#]|-\s)/.test(next) || isHeading(next) || !/^\p{Ll}/u.test(next)) break;
+      if (!next || /^(---|[•▪|#]|-\s)/.test(next) || isHeading(next) || isMath(next.split(/[.!?]\s/, 1)[0]) || !/^\p{Ll}/u.test(next)) break;
       paragraph = (paragraph.endsWith('-') ? paragraph.slice(0, -1) : paragraph + ' ') + next;
       row++;
     }
-    for (const fact of guideSentences(paragraph.replace(/^\||\|$/g, '').replace(/\s*\|\s*/g, ' · '))) {
+    for (const fact of guideSentences(paragraph)) {
       if (size > 1800 && pending.length > 1) flush();
       pending.push(fact);
       size += fact.length;
@@ -255,7 +275,7 @@ export function composeSection(topic: Topic, depth: SummaryDepth, aiText = '') {
     heading: topic.title, pageRange: topic.ref,
     takeaways: (depth === 'comprehensive' || depth === 'textbook') && selected.length > 3
       ? details.filter(s => selected.includes(s)).slice(0, 3).map(s => factRole(s) + ' · ' + s) : [],
-    content: selected.map((s, i) => (i && (isMath(s) || i % 3 === 0) ? '\n\n' : i ? ' ' : '') + s).join(''),
+    content: selected.map((s, i) => (i && (isMath(s) || isMath(selected[i - 1]) || s.includes(' · ') || i % 3 === 0) ? '\n\n' : i ? ' ' : '') + s).join(''),
   };
   const preferred = accepted.find(line => selected.includes(line));
   return { section, highlight: preferred || selected[0], usedModel: !!preferred };
@@ -265,7 +285,7 @@ export function composeSection(topic: Topic, depth: SummaryDepth, aiText = '') {
 export function firstSourceTable(sources: ExtractedSourceItem[]) {
   for (const source of sources) {
     const rows = source.text.split('\n').map(s => s.trim());
-    const cells = (line: string) => line.slice(1, -1).split('|').map(c => c.trim());
+    const cells = splitTableRow;
     for (let i = 1; i < rows.length; i++) {
       if (!/^\|[\s|:-]+\|$/.test(rows[i]) || !/^\|.*\|$/.test(rows[i - 1])) continue;
       const columns = cells(rows[i - 1]);
@@ -286,16 +306,33 @@ export function firstSourceTable(sources: ExtractedSourceItem[]) {
 export function practiceQuestions(topics: Topic[], selected: GuideFormat[], requested?: number): GuideQuestion[] {
   if (!selected.length) return [];
   const bank = topics.flatMap(topic => topic.evidence.flatMap((text, index) => {
-    const equation = text.match(/^([\p{L}][\p{L}\d_()'₀-₉]{0,14})\s*=\s*([^=!?;]{1,82}?)\.?$/u);
+    // A suspect transcription can be reviewed, but must not become an answer key.
+    if (reviewHint(text)) return [];
+    const ref = topic.evidenceRefs?.[index] || topic.ref;
+    const equation = text.match(/^([\p{L}][\p{L}\d_()'₀-₉²³]{0,16}|P\([^()=]{1,25}\))\s*=\s*([^=!?;]{1,82}?)\.?$/u);
+    const fields = text.split(' · ').map(cell => cell.split(': '));
+    const data = fields.length > 1 && fields.length <= 10 && fields.every(pair => pair.length === 2 && pair[0] && pair[1]);
+    const targets = !data || fields[0][1] === '—' ? [] : fields.slice(1).flatMap(([column, value], i) =>
+      /^[%−+-]?\s*\d+(?:[.,]\d+)*%?$/.test(value) ? [{
+        key: fields[0].join(': '), column, value,
+        group: JSON.stringify([topic.id, ref, fields.map(f => f[0]), i]),
+      }] : []);
+    if (targets.length) return targets.map(cell => ({ text, topic, ref, equation: null, cell }));
     if (isMath(text) ? !equation : text.length < 24 || text.length > 245) return [];
-    return [{ text, topic, equation, ref: topic.evidenceRefs?.[index] || topic.ref }];
+    return [{ text, topic, ref, equation, cell: undefined }];
   }));
   if (!bank.length) return [];
   const questions: GuideQuestion[] = [];
+  const byColumn = new Map<string, NonNullable<typeof bank[number]['cell']>[]>();
+  for (const { cell } of bank) {
+    if (!cell) continue;
+    if (!byColumn.has(cell.group)) byColumn.set(cell.group, []);
+    byColumn.get(cell.group)!.push(cell);
+  }
   // Prefer a course term over a connector or an introductory adverb.
   const termsOf = (text: string) => (text.match(/\p{L}{5,}/gu) || []).filter(w =>
     !/^(?:olarak|ancak|bunun|olduğu|sonucu|sadece|örneğin|örnek|dolayı|nedeniyle|böylece|çünkü|büyük|önemli|özellikle|üzerinde|sonra|önce|arasında|fakat|diğer|genellikle|durumda|bulunur|kabul|denir|mesela|olursa|edilir|kadar|zaman|ifade|göre|ortaya|çıkar|yapılan|şekilde|tarafından)$/iu.test(w));
-  const terms = distinct(bank.filter(b => !b.equation).flatMap(b => termsOf(b.text).map(lower)));
+  const terms = distinct(bank.filter(b => !b.equation && !b.cell).flatMap(b => termsOf(b.text).map(lower)));
   const formulas = bank.flatMap(b => b.equation ? [b.equation] : []);
   const choices = distinct(selected) as GuideFormat[];
   const count = requested ?? Math.min(8, Math.max(choices.length, Math.min(topics.length, choices.length * 2)));
@@ -304,7 +341,7 @@ export function practiceQuestions(topics: Topic[], selected: GuideFormat[], requ
   const candidates = [...pool, ...bank.filter(b => !pool.includes(b))];
   for (let i = 0; i < candidates.length * choices.length && questions.length < count; i++) {
     const format = choices[(i % candidates.length + Math.floor(i / candidates.length)) % choices.length];
-    const { text, topic, ref, equation } = candidates[i % candidates.length];
+    const { text, topic, ref, equation, cell } = candidates[i % candidates.length];
     const topicTerms = words(topic.title);
     const tokens = termsOf(text);
     const word = tokens.find(w => topicTerms.includes(lower(w))) || tokens[0];
@@ -315,7 +352,17 @@ export function practiceQuestions(topics: Topic[], selected: GuideFormat[], requ
       asked.add(signature(q.prompt));
       questions.push(q);
     };
-    if (equation) {
+    if (cell) {
+      // A value can only be compared with the same column on the same source page.
+      const peers = byColumn.get(cell.group)!;
+      if (format === 'boolean' || peers.some(p => p.key === cell.key && p.value !== cell.value)) continue;
+      const options = distinct(peers.map(p => p.value).filter(v => v !== cell.value)).slice(0, 3);
+      if (format === 'test' && options.length < 2) continue;
+      const prompt = 'Tabloda “' + cell.key + '” satırında “' + cell.column + '” ' +
+        (format === 'gap' ? 'değeri _____' : 'değeri kaçtır?');
+      add({ ...base, prompt, answer: cell.value, options: format === 'test'
+        ? [cell.value, ...options].sort((a, b) => a.localeCompare(b, 'tr')) : undefined });
+    } else if (equation) {
       const [, variable, expression] = equation;
       if (format === 'written') {
         add({ ...base, prompt: '“' + heading + '” bölümünde ' + variable + ' hangi bağıntıyla hesaplanır? Formülü yaz.', answer: text });

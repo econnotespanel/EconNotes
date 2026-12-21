@@ -1,3 +1,5 @@
+import { attachOriginal } from './studyReview';
+import { INDEX_ONLY, studyBody } from './studyText';
 import { assertReadableNote, checkReadingCancelled } from './sourceReadability';
 import { extractFile, readStudyImage, type ExtractedImagePage } from '@/lib/extractFile';
 import {
@@ -685,6 +687,8 @@ export async function readStudyFiles(
       if (guided && (!item.text.trim() || /\[(?:Taranmış PDF|Görsel Ders Notu:|Ses Kaydı:)/iu.test(item.text))) {
         throw new Error('Metin okunamadı. Daha net bir kopya yükle veya metni yapıştır.');
       }
+      if (studyBody(item.text).onlyIndex) throw new Error(INDEX_ONLY);
+      attachOriginal(item, file);
       items.push(item);
     } catch (err) {
       checkReadingCancelled(signal);

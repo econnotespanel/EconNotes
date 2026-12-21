@@ -1,3 +1,4 @@
+import { studyBody } from '@/lib/studyText';
 import { useDeferredValue, useMemo, useState } from 'react';
 import { ArrowUpRight } from 'lucide-react';
 import { foldTurkishToAscii } from '@/lib/courseDetector';
@@ -12,14 +13,18 @@ export function NotePreview({ source, topics, choose }: {
   const [open, setOpen] = useState(false);
   const [filter, setFilter] = useState('');
   const query = useDeferredValue(foldTurkishToAscii(filter.trim()));
-  const pages = useMemo(() => readPages(source), [source]);
-  const total = source.totalPagesInFile || pages.length;
+  const allPages = useMemo(() => readPages(source), [source]);
+  const pages = useMemo(() => allPages.flatMap(page => {
+    const { text } = studyBody(page.text);
+    return text ? [{ ...page, text }] : [];
+  }), [allPages]);
+  const total = source.totalPagesInFile || allPages.length;
   const label = pages[0]?.kind === 'Slayt' ? 'slayt' : 'sayfa';
   const recovered = useMemo(() => {
     const numbers = new Set(source.recoveredPages);
     return pages.filter(p => numbers.has(p.number)).length;
   }, [source, pages]);
-  const info = [pages.length ? pages.length + '/' + total + ' ' + label : '',
+  const info = [allPages.length ? allPages.length + '/' + total + ' ' + label : '',
     source.wordCount.toLocaleString('tr-TR') + ' kelime',
     recovered ? recovered + ' ' + label + ' görselden okundu' : source.isScannedOcr ? 'Görselden okundu' : '']
     .filter(Boolean).join(' · ');
@@ -56,7 +61,7 @@ export function NotePreview({ source, topics, choose }: {
       {choices.length ? <>
         <p className="px-3.5 pb-1.5 text-xs leading-relaxed text-muted-foreground">
           Bir bölüm seçerek isteğini düzenleyebilirsin.
-          {pages.length >= 4 && (' Örneğin “2–4. ' + label + 'ları özetle”.')}
+          {pages.length >= 4 && (' Örneğin “' + pages[0].number + '. ' + (label === 'sayfa' ? 'sayfayı' : 'slaytı') + ' özetle”.')}
         </p>
         <div className="max-h-44 overflow-auto overscroll-contain px-1.5 pb-1.5">
           {choices.map(({ label, excerpt, prompt }, i) => (

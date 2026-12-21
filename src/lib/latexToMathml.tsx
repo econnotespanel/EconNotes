@@ -1,3 +1,4 @@
+import { splitTableRow } from './academicTextSanitizer';
 import React from 'react';
 
 /**
@@ -1077,6 +1078,8 @@ export function protectInlineMathForMarkdown(markdown: string): {
   protectedText: string;
   mathExpressions: string[];
 } {
+  // Do not let Markdown turn a leading negative operand into an unordered list.
+  markdown = markdown?.replace(/^-(?=[ \t]+(?:\d|[a-zA-Zα-ωΑ-Ω]\s*[=<>≤≥+*/−-]))/gm, '\\-');
   if (!markdown || (!markdown.includes('$') && !markdown.includes('\\('))) {
     return { protectedText: markdown, mathExpressions: [] };
   }
@@ -1114,7 +1117,7 @@ export function segmentAcademicMarkdown(raw: string): MarkdownSegment[] {
   // Step 1: Extract fenced code blocks & display math blocks first
   const coarseSegments: Array<MarkdownSegment> = [];
   const blockPattern =
-    /```([a-zA-Z0-9_+-]*)\n([\s\S]*?)```|\$\$([\s\S]*?)\$\$|\\\[([\s\S]*?)\\\]|(\\begin\{(align\*?|aligned|equation\*?|gather\*?|pmatrix|bmatrix|vmatrix|cases)\}[\s\S]*?\\end\{\5\})/g;
+    /```([a-zA-Z0-9_+-]*)\n([\s\S]*?)```|\$\$([\s\S]*?)\$\$|\\\[([\s\S]*?)\\\]|(\\begin\{(align\*?|aligned|equation\*?|gather\*?|pmatrix|bmatrix|vmatrix|cases)\}[\s\S]*?\\end\{\6\})/g;
 
   let lastIndex = 0;
   let match: RegExpExecArray | null;
@@ -1163,40 +1166,6 @@ export function segmentAcademicMarkdown(raw: string): MarkdownSegment[] {
   return finalSegments.filter(
     (s) => s.type !== 'markdown' || s.content.trim().length > 0,
   );
-}
-
-function splitTableRow(line: string): string[] {
-  const trimmed = line.trim().replace(/^\|/, '').replace(/\|$/, '');
-  const cells: string[] = [];
-  let current = '';
-  let inMath = false;
-
-  for (let i = 0; i < trimmed.length; i++) {
-    const ch = trimmed[i];
-    if (ch === '\\' && i + 1 < trimmed.length) {
-      if (trimmed[i + 1] === '|') {
-        current += '|';
-        i++;
-        continue;
-      }
-      current += ch + trimmed[i + 1];
-      i++;
-      continue;
-    }
-    if (ch === '$') {
-      inMath = !inMath;
-      current += ch;
-      continue;
-    }
-    if (ch === '|' && !inMath) {
-      cells.push(current.trim());
-      current = '';
-      continue;
-    }
-    current += ch;
-  }
-  cells.push(current.trim());
-  return cells;
 }
 
 function isSeparatorLine(line: string, expectedCols: number): Array<'left' | 'center' | 'right'> | null {

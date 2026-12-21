@@ -1,3 +1,4 @@
+import { studyBody, INDEX_ONLY } from '@/lib/studyText';
 import { scopeStudySources, searchStudySources } from '@/lib/studyReading';
 import type { StudyRequest } from '@/types/study';
 import { withStudyRequest } from '@/lib/studyRequest';
@@ -515,11 +516,13 @@ export default function Study() {
       try {
         // Strictly independent per-source course (NEVER inherit from notebook or prior sources!)
         const analyzed = enrichSourceWithCourseDetection(src);
+        const { text } = studyBody(analyzed.text);
+        if (!text) return;
         await indexDocumentInVectorStore({
           docId: `direct-${analyzed.id}`,
           title: analyzed.name,
           course: analyzed.course || null,
-          text: analyzed.text,
+          text,
           computeEmbeddings: engine.embedderStatus === 'ready',
         });
         refreshIndexedDocsCount();
@@ -536,6 +539,7 @@ export default function Study() {
 
       for (const item of items) {
         assertReadableNote(item.text || '');
+        if (studyBody(item.text || '').onlyIndex) throw new Error(INDEX_ONLY);
         if (entry !== 'advanced' && (item.audio || !item.text?.trim() ||
           /\[(?:Taranmış PDF|Görsel Ders Notu:|Ses Kaydı:)/iu.test(item.text))) {
           throw new Error('Metin okunamadı. Daha net bir dosya yükle, metni yapıştır veya Tüm araçlar bölümünü kullan.');
@@ -608,6 +612,21 @@ export default function Study() {
     },
     [indexSourceSilent, updateActiveNotebook, entry, activeNotebook?.messages.length],
   );
+
+  const handleReviseSource = (old: ExtractedSourceItem, revised: ExtractedSourceItem) => {
+    if (chatBusy || isGenerating || !activeNotebook?.sources.some(s => s.id === old.id && s.text === old.text)) {
+      throw new Error('Not değişti veya işleniyor. Kontrol ekranını yeniden aç.');
+    }
+    historyStart.current = activeNotebook.messages.length;
+    updateActiveNotebook(nb => ({
+      ...nb,
+      sources: nb.sources.map(s => s.id === old.id ? revised : s),
+      checkedSourceIds: nb.checkedSourceIds.map(id => id === old.id ? revised.id : id),
+    }));
+    void removeDocumentIndex('direct-' + old.id).catch(() => {});
+    void indexSourceSilent(revised);
+    toast.success('Düzeltmeler deftere işlendi. Yeni çalışmalar güncel metni kullanacak.');
+  };
 
   const handleUpdateSourceCourse = useCallback(
     (sourceId: string, newCourse: string) => {
@@ -822,11 +841,16 @@ export default function Study() {
       for (const source of checkedSources) assertReadableNote(source.text || '');
       const reading = checkedSources.length ? scopeStudySources(checkedSources, params.text) : checkedSources;
       const scoped = reading !== checkedSources;
+      // Skip stale semantic hits for legacy notes with a contents page. Keep the
+      // cleaned page matches, chat history and other selected documents available.
+      const bodies = reading.map(s => studyBody(s.text));
+      if (bodies.length && bodies.every(body => body.onlyIndex)) throw new Error(INDEX_ONLY);
+      const searchable = scoped ? [] : checkedSources.filter((_, i) => !bodies[i].omitted.length);
       // Ensure active sources are indexed in IndexedDB with their OWN independent course
       if (!scoped) {
         const existingDocs = await getIndexedDocuments().catch(() => []);
         const existingDocIds = new Set(existingDocs.map((d) => d.docId));
-        for (const src of checkedSources) {
+        for (const src of searchable) {
           if (!existingDocIds.has(`direct-${src.id}`) && src.text?.trim()) {
             await indexSourceSilent(src);
           }
@@ -839,7 +863,7 @@ export default function Study() {
       }
 
       const activeDocIds = [
-        ...checkedSources.map((s) => `direct-${s.id}`),
+        ...searchable.map((s) => `direct-${s.id}`),
         ...checkedMaterials.map((m) => m.id),
       ];
 
@@ -1033,6 +1057,11 @@ export default function Study() {
         toast.error(error instanceof Error ? error.message : 'Sayfa seçimi geçersiz.');
         return;
       }
+    }
+
+    if (allSelectedSources.every(s => studyBody(s.text || '').onlyIndex)) {
+      toast.error(INDEX_ONLY);
+      return;
     }
 
     // Build shared Canonical Source Analysis over the exact checked sources
@@ -1859,6 +1888,7 @@ export default function Study() {
                   onToggleAllSources={handleToggleAllNotebookSources}
                   onToggleMaterialSource={handleToggleMaterialSource}
                   onUpdateSourceCourse={handleUpdateSourceCourse}
+                  onReviseSource={handleReviseSource}
                   pendingCourseConfirmType={pendingCourseConfirmType}
                   onCancelPendingCourseConfirm={() => setPendingCourseConfirmType(null)}
                   onConfirmCoursesAndContinue={handleConfirmCoursesAndContinue}

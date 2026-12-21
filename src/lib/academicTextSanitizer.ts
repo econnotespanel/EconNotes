@@ -148,13 +148,47 @@ export function stripTechnicalMarkup(raw: string, options?: { singleLine?: boole
     .trim();
 }
 
+export function splitTableRow(line: string): string[] {
+  const trimmed = line.trim().replace(/^\|/, '').replace(/\|$/, '');
+  const cells: string[] = [];
+  let current = '';
+  let inMath = false;
+
+  for (let i = 0; i < trimmed.length; i++) {
+    const ch = trimmed[i];
+    if (ch === '\\' && i + 1 < trimmed.length) {
+      if (trimmed[i + 1] === '|') {
+        current += '|';
+        i++;
+        continue;
+      }
+      current += ch + trimmed[i + 1];
+      i++;
+      continue;
+    }
+    if (ch === '$') {
+      inMath = !inMath;
+      current += ch;
+      continue;
+    }
+    if (ch === '|' && !inMath) {
+      cells.push(current.trim());
+      current = '';
+      continue;
+    }
+    current += ch;
+  }
+  cells.push(current.trim());
+  return cells;
+}
+
 /**
  * Cleans a single Markdown table cell so XML tags, raw HTML, newlines, and unescaped pipes
  * never corrupt table layout or leak markup into UI or PDF.
  */
 export function sanitizeMarkdownTableCell(raw: string): string {
   const clean = stripTechnicalMarkup(raw, { singleLine: true })
-    .replace(/\|/g, '/')
+    .replace(/(?<!\\)\|/g, '\\|')
     .replace(/\s+/g, ' ')
     .trim();
   return clean;
@@ -176,19 +210,15 @@ export function sanitizeMarkdownContent(raw: string): string {
 
   while (i < lines.length) {
     const trimmed = lines[i].trim();
-    if (trimmed.startsWith('|') && i + 1 < lines.length && lines[i + 1].trim().startsWith('|')) {
+    // A pair of consecutive absolute values, e.g. |X| < 1, is not a table.
+    if (/^\|.*\|$/.test(trimmed) && i + 1 < lines.length && /^\|(?:\s*:?-{2,}:?\s*\|){2,}$/.test(lines[i + 1].trim())) {
       const tableLines: string[] = [];
-      while (i < lines.length && lines[i].trim().startsWith('|')) {
+      while (i < lines.length && /^\|.*\|$/.test(lines[i].trim())) {
         tableLines.push(lines[i].trim());
         i++;
       }
 
-      const splitRow = (rowLine: string): string[] =>
-        rowLine
-          .replace(/^\|/, '')
-          .replace(/\|$/, '')
-          .split('|')
-          .map((cell) => sanitizeMarkdownTableCell(cell));
+      const splitRow = (line: string) => splitTableRow(line).map(sanitizeMarkdownTableCell);
 
       const isSeparatorLine = (rowLine: string): boolean => {
         const cells = rowLine

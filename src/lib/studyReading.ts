@@ -1,3 +1,4 @@
+import { INDEX_ONLY, studyBody } from './studyText';
 import type { ExtractedSourceItem } from '@/types/study';
 import type { SearchHit } from './neural/vectorIndex';
 
@@ -42,18 +43,27 @@ export function scopeStudySources(sources: ExtractedSourceItem[], instruction: s
   const { selection, slidesOnly } = pageSelection(instruction);
   if (!selection.size) return sources;
   const found = new Set<number>();
+  const navigation = new Set<number>();
   const selected = sources.flatMap(src => {
     const pages = readPages(src).filter(p => selection.has(p.number) && (!slidesOnly || p.kind === 'Slayt'));
-    if (!pages.length) return [];
-    const text = pages.map(p => {
+    const excluded = new Set((src.indexPages || []).filter(n => selection.has(n)));
+    const usable = pages.filter(p => {
+      if (!studyBody(p.text).onlyIndex) return true;
+      excluded.add(p.number);
+      return false;
+    });
+    for (const number of excluded) navigation.add(number);
+    if (!usable.length) return [];
+    const text = usable.map(p => {
       found.add(p.number);
       return '--- ' + p.kind + ' ' + p.number + ' ---\n' + p.text;
     }).join('\n\n');
-    return [{ ...src, text, images: undefined, audio: undefined, charCount: text.length,
-      wordCount: pages.reduce((n,p) => n + p.text.split(/\s+/).length, 0), pagesOrSlides: pages.length,
+    return [{ ...src, text, indexPages: [...excluded], images: undefined, audio: undefined, charCount: text.length,
+      wordCount: usable.reduce((n,p) => n + p.text.split(/\s+/).length, 0), pagesOrSlides: usable.length,
       totalPagesInFile: undefined, unreadablePages: undefined, extractionWarnings: undefined }];
   });
-  const missing = [...selection].filter(n => !found.has(n));
+  if (!found.size && navigation.size) throw new Error(INDEX_ONLY);
+  const missing = [...selection].filter(n => !found.has(n) && !navigation.has(n));
   if (missing.length) {
     throw new Error('Seçili notlarda okunabilen ' + (slidesOnly ? 'slayt' : 'sayfa') + ' bulunamadı (' +
       missing.slice(0, 10).join(', ') + (missing.length > 10 ? '…' : '') +
@@ -64,7 +74,8 @@ export function scopeStudySources(sources: ExtractedSourceItem[], instruction: s
 
 const stop = new Set('nedir nasil neden icin hangi bunu anlat acikla ornek soru sadece benim bana gore notum notta notlar ders notu sayfa slayt olarak arasinda misin ver daha konuyu hakkinda kisaca'.split(' '));
 function tokens(s: string) {
-  return fold(s).match(/[a-z0-9]+/g) || [];
+  // Numeric terms are indivisible: -0,75, 0,75 and 0,750 are distinct source values.
+  return fold(s).replace(/−/g, '-').match(/-?\d+(?:[.,]\d+)+|[a-z0-9]+/g) || [];
 }
 
 function passages(text: string) {
@@ -88,14 +99,16 @@ function passages(text: string) {
 export function searchStudySources(sources: ExtractedSourceItem[], question: string, limit = 12): SearchHit[] {
   const keys = [...new Set(tokens(question).filter(k => k.length >= 3 && !stop.has(k)))].slice(0, 24);
   const rows = sources.flatMap(src => {
-    const pages = readPages(src);
+    const { text: body } = studyBody(src.text);
+    if (!body) return [];
+    const pages = readPages({ ...src, text: body });
     const sections = pages.length ? pages.map(p => ({ title: p.kind + ' ' + p.number, text: p.text }))
-      : [{ title: '', text: clean(src.text) }];
+      : [{ title: '', text: clean(body) }];
     let index = 0;
     return sections.flatMap(section => passages(section.text).map(text => {
       const words = tokens(text);
       const terms = new Set(words);
-      const matched = keys.map(k => terms.has(k) ? 1 : k.length >= 5 &&
+      const matched = keys.map(k => terms.has(k) ? (/\d[.,]\d/.test(k) ? 2 : 1) : k.length >= 5 && !/\d/.test(k) &&
         words.some(t => t.startsWith(k) || (t.length >= 5 && k.startsWith(t))) ? 0.65 : 0);
       return { src, text, index: index++, title: section.title, matched, score: 0 };
     }));

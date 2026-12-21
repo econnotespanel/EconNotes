@@ -1,3 +1,6 @@
+import { formatPdfItemsToText } from './studyPdf';
+import { officeMath } from './studyOfficeMath';
+import { restoreTurkish, isMathLine } from './studyText';
 import { checkReadingCancelled, garbledText, RETRY_NOTE } from './sourceReadability';
 import * as pdfjsLib from 'pdfjs-dist';
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.js?url';
@@ -107,6 +110,11 @@ function collectDrawingParagraphTextFromNode(pNode: Element): string {
     const el = node as Element;
     const local = xmlLocalName(el);
     if (IGNORED_OOXML_NODES.has(local)) return;
+    if (local === 'omath') {
+      const formula = officeMath(el).trim();
+      if (formula) buf += '$' + formula + '$';
+      return;
+    }
     if (local === 't') {
       buf += el.textContent || '';
       return;
@@ -292,6 +300,11 @@ function collectWordParagraphInfoFromNode(pNode: Element): {
       return;
     }
     if (IGNORED_OOXML_NODES.has(local)) return;
+    if (local === 'omath') {
+      const formula = officeMath(el).trim();
+      if (formula) buf += '$' + formula + '$';
+      return;
+    }
     if (local === 't') {
       buf += el.textContent || '';
       return;
@@ -346,55 +359,6 @@ async function readFileAsArrayBuffer(file: File): Promise<ArrayBuffer> {
   });
 }
 
-interface PdfTextItemLike {
-  str?: string;
-  hasEOL?: boolean;
-  transform?: number[];
-  width?: number;
-}
-
-function formatPdfItemsToText(items: PdfTextItemLike[]): string {
-  const lines: string[] = [];
-  let currentLine = '';
-  let lastY: number | null = null;
-  let rightEdge: number | undefined;
-
-  for (const it of items) {
-    if (!it || typeof it !== 'object' || !('str' in it)) continue;
-    const str = String(it.str || '');
-    const y = Array.isArray(it.transform) ? Number(it.transform[5]) : null;
-
-    if (lastY !== null && y !== null && Math.abs(y - lastY) > 4) {
-      if (currentLine.trim()) lines.push(currentLine.trim());
-      currentLine = str;
-    } else {
-      // PDF fonts can split a single Turkish word across multiple glyph runs.
-      const x = it.transform?.[4];
-      const gap = x !== undefined && rightEdge !== undefined ? x - rightEdge : Infinity;
-      const tolerance = Math.min(1.8, Math.max(0.3, Math.abs(it.transform?.[0] || 0) * 0.12));
-      const needsSpace =
-        Math.abs(gap) > tolerance &&
-        currentLine.length > 0 &&
-        str.length > 0 &&
-        !currentLine.endsWith(' ') &&
-        !str.startsWith(' ') &&
-        !currentLine.endsWith('-');
-      currentLine += (needsSpace ? ' ' : '') + str;
-    }
-
-    if (it.hasEOL && currentLine.trim()) {
-      lines.push(currentLine.trim());
-      currentLine = '';
-    }
-    rightEdge = !it.hasEOL && it.transform && it.width && it.width > 0 && it.transform[0] > 0
-      ? it.transform[4] + it.width : undefined;
-    if (y !== null) lastY = y;
-  }
-
-  if (currentLine.trim()) lines.push(currentLine.trim());
-  return lines.join('\n');
-}
-
 async function renderPage(pdf: pdfjsLib.PDFDocumentProxy, num: number): Promise<ExtractedImagePage | undefined> {
   if (typeof document === 'undefined') return;
   const canvas = document.createElement('canvas');
@@ -417,8 +381,27 @@ async function renderPage(pdf: pdfjsLib.PDFDocumentProxy, num: number): Promise<
   }
 }
 
+// Reread the requested page locally only while the student is comparing it.
+export async function previewStudyPage(file: File, pageNumber: number, signal: AbortSignal) {
+  const data = await readFileAsArrayBuffer(file);
+  checkReadingCancelled(signal);
+  const task = pdfjsLib.getDocument({ data, isEvalSupported: false, disableFontFace: true });
+  const abort = () => { void task.destroy().catch(() => {}); };
+  signal.addEventListener('abort', abort, { once: true });
+  try {
+    const pdf = await task.promise;
+    checkReadingCancelled(signal);
+    const page = await renderPage(pdf, pageNumber);
+    return page && 'data:' + page.mimeType + ';base64,' + page.data;
+  } finally {
+    signal.removeEventListener('abort', abort);
+    if (!signal.aborted) await task.destroy();
+  }
+}
+
 function isFormula(text: string) {
-  return /^\s*[\p{L}][\p{L}\d_()'₀-₉ ]{0,14}\s*=\s*[\p{L}\d(√∑−+-][\p{L}\d()\s√∑.,^₀-₉_+*/×÷−-]+\.?\s*$/u.test(text);
+  return text.split('\n').some(line => isMathLine(line) && /[\p{L}\d)]/u.test(line)
+    && /[=<>≤≥≈≠∑√∫×÷+*/^²³]/.test(line) && line.trim().length >= 3);
 }
 
 export async function readStudyImage(image: ExtractedImagePage, signal?: AbortSignal): Promise<string> {
@@ -433,7 +416,7 @@ export async function readStudyImage(image: ExtractedImagePage, signal?: AbortSi
       }], undefined, signal),
       new Promise<string>((_, reject) => { timer = setTimeout(() => reject(new Error('Görsel okuma zaman aşımı.')), 40_000); }),
     ]);
-    const clean = stripTechnicalMarkup(text).trim();
+    const clean = restoreTurkish(stripTechnicalMarkup(text)).trim();
     return !garbledText(clean) && ((clean.length >= 15 && /\p{L}{3}/u.test(clean)) || isFormula(clean)) ? clean : '';
   } finally {
     clearTimeout(timer);
@@ -521,7 +504,7 @@ export async function extractFile(
     }
     const warnings = rawText.length > 900_000 ? ['Metnin ilk 900.000 karakteri işlendi. Devamını ayrı yükleyebilirsin.'] : undefined;
     rawText = rawText.slice(0, 900_000);
-    const text = stripTechnicalMarkup(rawText);
+    const text = restoreTurkish(stripTechnicalMarkup(rawText));
     if (!text.trim()) throw new Error('Dosya boş.');
     onProgress?.(95, 'Metin dosyası hazır.');
     return { kind: 'text', text, warnings };
@@ -552,7 +535,7 @@ export async function extractFile(
             try {
               const page = await pdf.getPage(pageNum);
               const content = await page.getTextContent();
-              const pageText = stripTechnicalMarkup(formatPdfItemsToText((content.items || []) as PdfTextItemLike[]));
+              const pageText = stripTechnicalMarkup(formatPdfItemsToText(content.items.filter(i => 'str' in i)));
               const nonWs = pageText.replace(/\s+/g, '').length;
               if (garbledText(pageText)) {
                 suspect.add(pageNum);
