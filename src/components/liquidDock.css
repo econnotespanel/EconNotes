@@ -1,0 +1,229 @@
+/* The inset belongs outside the glass, never inside the touch targets. */
+.econ-app-shell[data-navigation="dock"] {
+  --dock-gap: max(12px, env(safe-area-inset-bottom, 0px));
+  --dock-height: 62px;
+  --dock-clearance: calc(var(--dock-gap) + var(--dock-height) + 12px);
+}
+.econ-dock-anchor {
+  --ink: #141517;
+  --accent: #0064d5;
+  --symbol: #0076f4;
+  --fog: rgb(249 250 252 / .68);
+  --filter: blur(7px) saturate(160%) brightness(1.12);
+  --lens: rgb(255 255 255 / .66);
+  --lens-filter: blur(10px) saturate(145%) brightness(1.12);
+  --solid: #f3f3f6;
+  --edge: rgb(255 255 255 / .96);
+  --seam: rgb(29 40 55 / .11);
+  --shade: rgb(25 30 44 / .17);
+  --gleam: rgb(255 255 255 / .44);
+  position: fixed;
+  left: max(5vw, env(safe-area-inset-left, 0px));
+  right: max(5vw, env(safe-area-inset-right, 0px));
+  bottom: var(--dock-gap);
+  z-index: 55;
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  font-family: -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  transition: opacity .18s ease, translate .22s ease, visibility 0s;
+}
+.dark .econ-dock-anchor {
+  --ink: #fff;
+  --accent: #36aaff;
+  --symbol: #22acff;
+  --fog: rgb(53 53 55 / .58);
+  --filter: blur(3.75px) saturate(140%) brightness(.74);
+  --lens: rgb(4 4 6 / .56);
+  --lens-filter: blur(9px) saturate(140%) brightness(.68);
+  --solid: #2c2c2e;
+  --edge: rgb(255 255 255 / .32);
+  --seam: rgb(255 255 255 / .075);
+  --shade: rgb(0 0 0 / .36);
+  --gleam: rgb(255 255 255 / .15);
+}
+html[data-seasonal-theme="november10"] .econ-dock-anchor {
+  --accent: var(--ink);
+  --symbol: var(--ink);
+}
+.econ-dock-anchor[aria-hidden="true"] {
+  opacity: 0;
+  visibility: hidden;
+  translate: 0 12px;
+  transition-delay: 0s, 0s, .2s;
+}
+.econ-dock-anchor[aria-hidden="true"] .econ-liquid-dock { pointer-events: none; }
+
+.econ-liquid-dock {
+  position: relative;
+  margin-inline: auto;
+  pointer-events: auto;
+  height: var(--dock-height);
+  padding: 4px;
+  max-width: 468px;
+  border-radius: 999px;
+  box-shadow: 0 8px 28px -7px var(--shade), 0 2px 6px -2px var(--shade);
+}
+/* Separate sibling surfaces let WebKit sample the actual scrolling content
+   for both the thin base glass and the thicker movable lens. */
+.econ-liquid-dock::before,
+.econ-liquid-dock::after,
+.econ-dock-lens::before,
+.econ-dock-track::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+}
+.econ-liquid-dock::before {
+  background:
+    linear-gradient(176deg, var(--gleam) -60%, transparent 57%),
+    linear-gradient(0deg, rgb(255 255 255 / .05), transparent 42%),
+    var(--fog);
+  -webkit-backdrop-filter: var(--filter);
+  backdrop-filter: var(--filter);
+  box-shadow: inset 0 0 0 1px var(--seam), inset 0 1px 4px var(--seam);
+}
+/* A hairline is bright at opposing corners and nearly disappears at the sides. */
+.econ-liquid-dock::after {
+  padding: .75px;
+  background: linear-gradient(153deg, transparent 1%, var(--edge) 15%, transparent 42%, var(--seam) 68%, var(--edge) 90%, transparent);
+  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  mask-composite: exclude;
+}
+.econ-dock-track {
+  position: relative;
+  height: 100%;
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  border-radius: inherit;
+  touch-action: pan-y pinch-zoom;
+}
+.econ-dock-track::after {
+  inset: -4px;
+  background: radial-gradient(ellipse 88px 56px at var(--light, 50%) 0, var(--gleam), transparent);
+  opacity: 0;
+  transition: opacity .2s;
+}
+.econ-dock-track[data-pressed]::after { opacity: 1; }
+.econ-dock-lens {
+  position: absolute;
+  pointer-events: none;
+  inset: 0 auto 0 0;
+  width: 20%;
+  border-radius: inherit;
+  transform: translate3d(var(--drag, var(--selected)), 0, 0);
+  transition: transform .36s cubic-bezier(.2,.83,.23,1.12);
+}
+.econ-dock-lens::before {
+  background:
+    radial-gradient(ellipse at 70% -35%, var(--gleam), transparent 66%),
+    var(--lens);
+  -webkit-backdrop-filter: var(--lens-filter);
+  backdrop-filter: var(--lens-filter);
+  box-shadow: inset 0 1px 1px var(--seam), 0 1px 3px rgb(0 0 0 / .035);
+  transition: transform .32s cubic-bezier(.18,.9,.27,1.36), box-shadow .22s;
+}
+.econ-dock-track[data-pressed] .econ-dock-lens::before {
+  transform: scale(1.045, 1.08);
+  box-shadow: inset 0 1px 1.5px var(--edge), inset 0 -1px 2px var(--seam), 0 4px 14px -3px var(--shade);
+}
+.econ-dock-track[data-dragging] .econ-dock-lens { transition: none; }
+.econ-dock-track[data-dragging] .econ-dock-lens::before { transform: scale(1.14, 1.06); }
+.econ-dock-tab {
+  position: relative;
+  display: flex;
+  min-width: 0;
+  min-height: 44px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  border-radius: inherit;
+  color: var(--ink);
+  font: inherit;
+  padding: 0;
+  touch-action: pan-y pinch-zoom;
+  -webkit-tap-highlight-color: transparent;
+  transition: color .14s, transform .22s cubic-bezier(.2,.82,.26,1.25);
+}
+.econ-dock-tab:focus-visible { outline: 2px solid var(--symbol); outline-offset: -2px; }
+.econ-dock-tab[data-highlight="true"] { color: var(--accent); }
+.econ-dock-tab[data-highlight="true"] .econ-dock-symbol { color: var(--symbol); }
+.econ-dock-tab:active { transform: scale(.94); }
+.econ-dock-track[data-dragging] .econ-dock-tab { transform: none; }
+.econ-dock-track[data-dragging] .econ-dock-tab[data-highlight="true"] { transform: scale(1.06); }
+.econ-dock-symbol { position: relative; width: 28px; height: 28px; }
+.econ-dock-symbol svg { display: block; width: 100%; height: 100%; }
+.econ-dock-label {
+  display: block;
+  max-width: 100%;
+  white-space: nowrap;
+  font-size: clamp(10px, 2.86vw, 11.5px);
+  line-height: 1.18;
+  letter-spacing: -.015em;
+  font-weight: 540;
+}
+.econ-dock-tab[data-highlight="true"] .econ-dock-label { font-weight: 600; }
+.econ-dock-badge {
+  position: absolute;
+  top: -3px;
+  left: 68%;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 99px;
+  color: white;
+  background: #ed313a;
+  box-shadow: 0 0 0 1.5px var(--solid);
+  font: 700 10px/16px -apple-system, system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+@media (max-width: 355px) {
+  .econ-dock-anchor { left: max(8px, env(safe-area-inset-left, 0px)); right: max(8px, env(safe-area-inset-right, 0px)); }
+  .econ-dock-symbol { width: 26px; height: 26px; }
+}
+@media (min-width: 768px) {
+  [data-navigation="dock"].econ-app-shell { --dock-height: 68px; --dock-gap: max(18px, env(safe-area-inset-bottom, 0px)); }
+  .econ-liquid-dock { max-width: 510px; }
+  .econ-dock-tab { gap: 3px; }
+  .econ-dock-label { font-size: 12px; }
+  [data-navigation="dock"] .econ-glass-menu {
+    width: min(360px, 80vw);
+    top: var(--winter-rail, 0px);
+    height: calc(100dvh - var(--winter-rail, 0px));
+  }
+  [data-navigation="dock"] .econ-glass-menu[data-open="false"] { visibility: hidden; }
+  [data-navigation="dock"] [data-activity-stack] { bottom: var(--dock-clearance); }
+}
+@media (max-height: 500px) {
+  [data-navigation="dock"].econ-app-shell { --dock-height: 54px; --dock-gap: max(6px, env(safe-area-inset-bottom, 0px)); }
+  .econ-dock-tab { gap: 1px; }
+  .econ-dock-symbol { width: 24px; height: 24px; }
+  .econ-dock-label { font-size: 10.5px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .econ-dock-anchor, .econ-dock-track::after, .econ-dock-lens, .econ-dock-lens::before, .econ-dock-tab {
+    transition: none;
+  }
+  .econ-dock-track .econ-dock-lens::before, .econ-dock-track .econ-dock-tab { transform: none !important; }
+}
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .econ-liquid-dock::before { background: var(--solid); }
+  .econ-liquid-dock::after { display: none; }
+}
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  .econ-liquid-dock::before { background: var(--solid); }
+  .econ-liquid-dock::before, .econ-dock-lens::before {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+  .econ-dock-track::after { display: none; }
+}
+@media (forced-colors: active) {
+  .econ-dock-tab[aria-current] { outline: 2px solid Highlight; }
+}

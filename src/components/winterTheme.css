@@ -158,15 +158,6 @@ html[data-seasonal-theme="newYear"] .econ-menu-foot {
   background: linear-gradient(180deg, transparent, hsl(var(--card) / .82));
 }
 html[data-seasonal-theme="newYear"] .econ-winter-garland-menu { display: none; }
-html[data-seasonal-theme="newYear"] .econ-liquid-dock {
-  border-color: var(--winter-frost);
-  background-color: hsl(var(--card) / .92);
-  background-image: var(--winter-panel-bg);
-  box-shadow: 0 8px 30px rgb(17 69 141 / .18), inset 0 1px 0 rgb(244 251 255 / .32);
-}
-html[data-seasonal-theme="newYear"] .econ-liquid-active-pill {
-  background: linear-gradient(120deg, #1555bf, #2876de 68%, #3d9fdc);
-}
 html[data-seasonal-theme="newYear"] :is([data-tour="dashboard-hero"],[data-tour="dashboard-trivia"],.econ-winter-feature,.econ-winter-wheel-hero) {
   background: var(--winter-navy-bg) !important;
   isolation: isolate;
@@ -251,7 +242,7 @@ html[data-seasonal-theme="newYear"] :is(.econ-winter-snow-hero,.econ-winter-snow
   99% { transform: translate3d(-6px, 80px, 0); opacity: 0; }
 }
 @media (min-width: 768px) {
-  html[data-seasonal-theme="newYear"] .econ-glass-menu {
+  html[data-seasonal-theme="newYear"] [data-navigation="rail"] .econ-glass-menu {
     top: calc(.625rem + var(--winter-rail));
     height: calc(100dvh - 1.25rem - var(--winter-rail));
   }

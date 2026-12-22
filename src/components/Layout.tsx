@@ -1,3 +1,4 @@
+import { useDockNavigation } from '@/hooks/useDockNavigation';
 import Header from '@/components/Header';
 import Sidebar from '@/components/Sidebar';
 import MobileBottomNav from '@/components/MobileBottomNav';
@@ -20,6 +21,7 @@ const Layout = ({
   studioMode?: boolean;
   focusMode?: boolean;
 }) => {
+  const dock = useDockNavigation();
   const { config } = useSiteConfig();
   const { pathname } = useLocation();
   const seasonalTheme = getSeasonalTheme(config.theme.seasonalMode || 'default');
@@ -45,7 +47,7 @@ const Layout = ({
   }
 
   return (
-    <div className="econ-app-shell min-h-[100dvh] bg-background relative overflow-x-clip selection:bg-primary/20">
+    <div data-navigation={dock ? 'dock' : 'rail'} className="econ-app-shell min-h-[100dvh] bg-background relative overflow-x-clip selection:bg-primary/20">
       {/* Subtle Light/Dark Ambient Canvas Backdrop */}
       <div className="econ-app-ambient pointer-events-none fixed inset-0 z-0 overflow-hidden" aria-hidden="true">
         <div
@@ -73,22 +75,23 @@ const Layout = ({
       {pathname !== '/' && <MondayWheelPopup />}
 
       {/* Full-Height Left Navigation Sidebar (Desktop) & Slide-Over Drawer (Mobile) */}
-      <Sidebar />
+      <Sidebar dock={dock} />
 
       {/* Right Main Column: Header + Content + Footer */}
-      <div className="econ-app-column relative z-10 flex min-h-[100dvh] flex-col md:pl-[17.25rem]">
-        <Header />
+      <div className={cn('econ-app-column relative z-10 flex min-h-[100dvh] flex-col', !dock && 'md:pl-[17.25rem]')}>
+        <Header dock={dock} />
 
         <main
           className={cn(
             'relative z-10 flex-1 min-w-0 opacity-100 visible',
             studioMode
-              ? 'py-2 pb-[calc(env(safe-area-inset-bottom,0px)+5.5rem)] md:py-2.5 md:pb-2.5'
+              ? 'py-2 md:py-2.5'
               : wide
               ? 'py-4 pb-6 md:py-5'
               : 'py-4 pb-6 md:py-6',
           )}
           style={{
+            paddingBottom: studioMode && dock ? 'var(--dock-clearance)' : undefined,
             paddingLeft: 'env(safe-area-inset-left, 0px)',
             paddingRight: 'env(safe-area-inset-right, 0px)',
           }}
@@ -108,13 +111,14 @@ const Layout = ({
         </main>
 
         {!studioMode && (
-          <footer className="econ-app-footer relative z-10 flex items-center justify-center border-t border-slate-200/70 dark:border-slate-800/80 bg-card/40 px-6 py-4 pb-[calc(env(safe-area-inset-bottom,0px)+6.75rem)] text-center text-xs text-muted-foreground md:pb-5">
+          <footer className="econ-app-footer relative z-10 flex items-center justify-center border-t border-slate-200/70 dark:border-slate-800/80 bg-card/40 px-6 py-4 text-center text-xs text-muted-foreground md:pb-5"
+            style={{ paddingBottom: dock ? 'var(--dock-clearance)' : undefined }}>
             <span>EconNotes, Düzce Üniversitesi öğrencileri tarafından geliştirilmiştir.</span>
           </footer>
         )}
       </div>
 
-      <MobileBottomNav />
+      {dock && <MobileBottomNav />}
     </div>
   );
 };

@@ -1,3 +1,4 @@
+import { useDockNavigation } from '@/hooks/useDockNavigation';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import {
@@ -141,7 +142,7 @@ export const GuidedPlatformTour = () => {
   const [targetRect, setTargetRect] = useState<TargetRect | null>(null);
   const [cardMeasuredHeight, setCardMeasuredHeight] = useState(310);
 
-  const isMobile = viewport.width < 768;
+  const isMobile = useDockNavigation();
 
   const measureCurrentTarget = useCallback(
     (shouldScroll = false) => {
@@ -154,7 +155,7 @@ export const GuidedPlatformTour = () => {
       const vw = window.innerWidth;
       const vh = window.innerHeight;
       setViewport({ width: vw, height: vh });
-      const mobileNow = vw < 768;
+      const mobileNow = isMobile;
 
       const el = findVisibleTargetElement(activeStep, mobileNow);
       if (!el) {
@@ -213,7 +214,7 @@ export const GuidedPlatformTour = () => {
         bottom: Math.min(vh - 4, rect.bottom),
       });
     },
-    [activeStep, isTourOpen, phase],
+    [activeStep, isMobile, isTourOpen, phase],
   );
 
   // Sync mobile slide-over drawer strictly for steps that showcase drawer items (e.g., Step 6)

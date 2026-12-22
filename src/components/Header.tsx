@@ -56,7 +56,7 @@ import {
 import { displayDeviceNotification, playChime } from '@/lib/showNotification';
 import { requestOneSignalPermission, syncOneSignalSubscription } from '@/lib/onesignal';
 
-const Header = () => {
+const Header = ({ dock }: { dock: boolean }) => {
   const { user, profile, signOut, isAdmin } = useAuth();
   const { canResumeTour, startTour, resumeTour } = useOnboarding();
   const { theme, toggleTheme } = useTheme();
@@ -111,7 +111,7 @@ const Header = () => {
       .not('content', 'like', `${SUPPORT_MESSAGE_PREFIX}%`);
 
     if (unreadMsgs) {
-      const uniqueSenders = new Set(unreadMsgs.map((m: any) => m.sender_id));
+      const uniqueSenders = new Set(unreadMsgs.map((m) => m.sender_id));
       setUnreadMessages(uniqueSenders.size);
     }
 
@@ -120,7 +120,7 @@ const Header = () => {
       .from('announcement_views')
       .select('announcement_id')
       .eq('user_id', user.id);
-    const viewedIds = new Set((views || []).map((v: any) => v.announcement_id));
+    const viewedIds = new Set((views || []).map((v) => v.announcement_id));
     setUnreadAnnouncements((announcements || []).filter((a) => !viewedIds.has(a.id)).length);
   }, [user]);
 
@@ -276,7 +276,7 @@ const Header = () => {
           <button
             type="button"
             onClick={() => navigate('/')}
-            className="flex min-w-0 shrink-0 items-center gap-1.5 rounded-xl py-1 focus:outline-none md:hidden"
+            className={cn('flex min-w-0 shrink-0 items-center gap-1.5 rounded-xl py-1 focus:outline-none', !dock && 'md:hidden')}
           >
             <EconLogo className="h-[19px] max-w-[96px] w-auto sm:h-6 sm:max-w-none" />
             {isNovember10 && (

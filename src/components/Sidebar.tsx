@@ -52,7 +52,7 @@ type LinkItem = {
   tagLabel?: string;
 };
 
-const Sidebar = () => {
+const Sidebar = ({ dock }: { dock: boolean }) => {
   const { isAdmin, user } = useAuth();
   const { isPageEnabled, config } = useSiteConfig();
   const seasonalTheme = getSeasonalTheme(config.theme.seasonalMode || 'default');
@@ -84,7 +84,7 @@ const Sidebar = () => {
         .like('content', `${SUPPORT_MESSAGE_PREFIX}%`),
     ]);
     if (unreadMsgs) {
-      const uniqueSenders = new Set(unreadMsgs.map((m: any) => m.sender_id));
+      const uniqueSenders = new Set(unreadMsgs.map((m) => m.sender_id));
       setUnreadMessages(uniqueSenders.size);
     }
     if (unreadSupportRows) {
@@ -102,7 +102,7 @@ const Sidebar = () => {
       .from('announcement_views')
       .select('announcement_id')
       .eq('user_id', user.id);
-    const viewedIds = new Set((views || []).map((v: any) => v.announcement_id));
+    const viewedIds = new Set((views || []).map((v) => v.announcement_id));
     setUnreadAnnouncements((announcements || []).filter((a) => !viewedIds.has(a.id)).length);
   }, [user]);
 
@@ -159,10 +159,7 @@ const Sidebar = () => {
 
   useEffect(() => {
     if (!open) return;
-    const wide = window.matchMedia('(min-width: 768px)');
-    if (wide.matches) { setOpen(false); return; }
-    const closeOnWide = () => { if (wide.matches) setOpen(false); };
-    wide.addEventListener('change', closeOnWide);
+    if (!dock) { setOpen(false); return; }
     const prev = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     const onKey = (e: KeyboardEvent) => {
@@ -187,14 +184,10 @@ const Sidebar = () => {
     }, 120);
     return () => {
       document.body.style.overflow = prev;
-      wide.removeEventListener('change', closeOnWide);
-      if (!wide.matches && document.documentElement.dataset.econnotesTourActive !== 'true') {
-        document.querySelector<HTMLButtonElement>('[data-tour="mobile-nav-menu"]')?.focus({ preventScroll: true });
-      }
       window.removeEventListener('keydown', onKey);
       clearTimeout(t);
     };
-  }, [open]);
+  }, [open, dock]);
 
   const primary: LinkItem[] = [
     { label: 'Ana Sayfa', icon: Home, path: '/', tourId: 'sidebar-nav-home' },
@@ -361,8 +354,8 @@ const Sidebar = () => {
         aria-hidden="true"
         onClick={() => setOpen(false)}
         className={cn(
-          'fixed inset-0 z-[65] bg-slate-950/10 md:hidden transition-opacity duration-200 motion-reduce:transition-none',
-          open ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none',
+          'fixed inset-0 z-[65] bg-slate-950/20 transition-opacity duration-200 motion-reduce:transition-none',
+          dock && open ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none',
         )}
       />
 
@@ -370,13 +363,14 @@ const Sidebar = () => {
         id="mobile-sidebar"
         ref={menuRef}
         data-open={open}
+        aria-hidden={dock && !open}
         role="navigation"
         aria-label="Ana menü"
         className={cn(
-          'econ-glass-menu fixed inset-y-0 left-0 z-[70] md:z-40 flex h-[100dvh] w-[286px] max-w-[85vw] flex-col overflow-hidden rounded-r-[28px] border-r border-slate-200/85 dark:border-slate-800/90 bg-white dark:bg-[#091224] text-foreground',
-          'shadow-[12px_0_40px_rgba(2,8,24,0.35)] md:inset-y-2.5 md:left-2.5 md:h-[calc(100dvh-1.25rem)] md:w-[16rem] md:max-w-none md:rounded-[24px] md:border md:shadow-[0_10px_30px_-10px_rgba(15,23,42,0.08)] dark:md:shadow-[0_12px_36px_-10px_rgba(0,6,20,0.55)]',
-          'transition-transform duration-300 md:translate-x-0',
-          open ? 'translate-x-0 pointer-events-auto' : '-translate-x-full pointer-events-none md:pointer-events-auto',
+          'econ-glass-menu fixed inset-y-0 left-0 z-[70] flex h-[100dvh] w-[286px] max-w-[85vw] flex-col overflow-hidden rounded-r-[28px] border-r border-slate-200/85 dark:border-slate-800/90 bg-white dark:bg-[#091224] text-foreground',
+          'shadow-[12px_0_40px_rgba(2,8,24,0.35)] transition-transform duration-300 motion-reduce:transition-none',
+          !dock && 'md:z-40 md:inset-y-2.5 md:left-2.5 md:h-[calc(100dvh-1.25rem)] md:w-[16rem] md:max-w-none md:rounded-[24px] md:border md:shadow-[0_10px_30px_-10px_rgba(15,23,42,0.08)] dark:md:shadow-[0_12px_36px_-10px_rgba(0,6,20,0.55)]',
+          open || !dock ? 'translate-x-0 pointer-events-auto' : '-translate-x-full pointer-events-none',
         )}
         style={{
           paddingTop: 'calc(env(safe-area-inset-top, 0px) + var(--ios-pwa-top-buffer, 0px))',
@@ -412,8 +406,9 @@ const Sidebar = () => {
           <button
             type="button"
             aria-label="Menüyü kapat"
+            hidden={!dock}
             onClick={() => setOpen(false)}
-            className="absolute right-3.5 top-1/2 -translate-y-1/2 flex h-8 w-8 items-center justify-center rounded-full text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white md:hidden"
+            className={cn('absolute right-3.5 top-1/2 -translate-y-1/2 size-11 items-center justify-center rounded-full text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white', dock ? 'flex' : 'hidden')}
           >
             <X className="h-4 w-4" />
           </button>
