@@ -21,7 +21,7 @@ function getPushKey() {
 }
 
 // Short-lived deployment check. No messages, recipient data, auth headers or response bodies are logged.
-if (Date.now() < Date.parse("2026-12-22T11:09:00Z")) {
+if (Date.now() < Date.parse("2026-12-22T15:59:00Z")) {
   const accessKey = getPushKey();
   if (accessKey) {
     const scope = Deno.env.get("ONESIGNAL_PUSH_API_KEY") ? "dedicated" : "original";
