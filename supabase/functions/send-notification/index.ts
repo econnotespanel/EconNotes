@@ -45,7 +45,7 @@ const dispatchToOneSignal = async (
   cleanContent: string,
   targetUrl: string,
 ) => {
-  const response = await fetch('https://api.onesignal.com/notifications', {
+  const response = await fetch('https://api.onesignal.com/notifications?c=push', {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -66,13 +66,14 @@ const dispatchToOneSignal = async (
   });
 
   const data = await response.json().catch(() => ({}));
-  const hasErrors = Boolean(
-    !response.ok ||
-      (Array.isArray(data?.errors) && data.errors.length > 0) ||
-      (data?.errors && typeof data.errors === 'object' && Object.keys(data.errors).length > 0),
-  );
-
-  return { ok: response.ok && !hasErrors, status: response.status, hasSegmentError: /segment/i.test(JSON.stringify(data?.errors || '')) };
+  // OneSignal can return HTTP 200 with an empty id if no message was created.
+  const accepted = response.ok && typeof data?.id === 'string' && !!data.id.trim();
+  const errors = JSON.stringify(data?.errors || '');
+  const reason = response.status === 401 || response.status === 403 ? 'provider_auth'
+    : /not subscribed|no subscribed|no recipients/i.test(errors) || (response.ok && data?.id === '')
+    ? 'no_subscribers' : 'provider_error';
+  return { ok: accepted, status: response.status, reason: accepted ? undefined : reason,
+    hasSegmentError: !accepted && /segment/i.test(errors) };
 };
 
 Deno.serve(async (req) => {
@@ -125,7 +126,7 @@ Deno.serve(async (req) => {
       result = await dispatchToOneSignal(restApiKey, ['Subscribed Users'], title, cleanContent, targetUrl);
     }
 
-    return jsonResponse(req, { success: result.ok, status: result.status });
+    return jsonResponse(req, { success: result.ok, status: result.status, reason: result.reason });
   } catch (error) {
     if (error instanceof RequestError) return jsonResponse(req, { error: error.message }, error.status);
     console.error('send-notification request failed');

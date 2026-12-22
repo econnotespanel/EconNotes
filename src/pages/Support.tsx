@@ -43,12 +43,7 @@ import {
 } from '@/components/ui/alert-dialog';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { markAdminNoticeIdsSeen, verifyMessageAdmins } from '@/lib/adminMessages';
-import {
-  getNotificationCursorKey,
-  isDeviceNotificationEnabled,
-  setDeviceNotificationEnabled,
-} from '@/lib/deviceNotifications';
-import { requestOneSignalPermission } from '@/lib/onesignal';
+import { useDevicePush } from '@/hooks/useDevicePush';
 import {
   buildSupportTickets,
   encodeSupportMessage,
@@ -194,32 +189,7 @@ const Support = () => {
 
   const [reply, setReply] = useState('');
   const [submitting, setSubmitting] = useState(false);
-  const [notificationsEnabled, setNotificationsEnabled] = useState(
-    typeof window !== 'undefined' &&
-      Boolean(
-        user &&
-          isDeviceNotificationEnabled(user.id) &&
-          'Notification' in window &&
-          Notification.permission === 'granted',
-      ),
-  );
-
-  useEffect(() => {
-    const syncNotificationPreference = () => {
-      setNotificationsEnabled(
-        Boolean(
-          user &&
-            isDeviceNotificationEnabled(user.id) &&
-            'Notification' in window &&
-            Notification.permission === 'granted',
-        ),
-      );
-    };
-    syncNotificationPreference();
-    window.addEventListener('econnotes-device-notification-preference', syncNotificationPreference);
-    return () =>
-      window.removeEventListener('econnotes-device-notification-preference', syncNotificationPreference);
-  }, [user]);
+  const push = useDevicePush(user?.id);
 
   const loadDirectoryUsers = useCallback(async () => {
     if (!user || !isAdmin) return [];
@@ -485,29 +455,6 @@ const Support = () => {
     : 0;
   const currentStage = selectedTicket?.status === 'closed' ? 3 : selectedStage;
 
-  const enableNotifications = async () => {
-    if (!('Notification' in window)) {
-      toast.error('Bu tarayıcı cihaz bildirimlerini desteklemiyor.');
-      return;
-    }
-    try {
-      const granted = await requestOneSignalPermission(user?.id);
-      setNotificationsEnabled(granted);
-      if (granted && user) {
-        const now = new Date(Date.now() - 30_000).toISOString();
-        setDeviceNotificationEnabled(user.id, true);
-        localStorage.setItem(getNotificationCursorKey(user.id, 'notes'), now);
-        localStorage.setItem(getNotificationCursorKey(user.id, 'announcements'), now);
-        toast.success('Yeni not, duyuru ve destek bildirimleri açıldı.');
-      } else {
-        toast.error('Bildirim izni verilmedi. Tarayıcı ayarlarından izin verebilirsiniz.');
-      }
-    } catch (error) {
-      console.error('Support notification permission request failed:', error);
-      toast.error('Cihaz bildirimi izni istenemedi. Tarayıcı ayarlarını kontrol edin.');
-    }
-  };
-
   const insertSupportMessage = async (receiverId: string, payload: SupportMessagePayload) => {
     if (!user) return false;
     const { error } = await supabase.from('messages').insert({
@@ -675,15 +622,15 @@ const Support = () => {
           icon={LifeBuoy}
           actions={
             <>
-              {isAdmin && 'Notification' in window && (
+              {isAdmin && (
                 <Button
                   variant="outline"
-                  onClick={() => void enableNotifications()}
-                  disabled={notificationsEnabled}
+                  onClick={push.enable}
+                  disabled={push.active || push.busy}
                   className="w-full gap-2 rounded-full border-white/25 bg-white/10 text-white hover:bg-white/20 hover:text-white sm:w-auto"
                 >
                   <Smartphone className="h-4 w-4" />
-                  {notificationsEnabled ? 'Bildirimler açık' : 'Bildirimleri aç'}
+                  {push.active ? 'Bildirimler açık' : push.busy ? 'Kontrol ediliyor…' : 'Bildirimleri aç'}
                 </Button>
               )}
               {isAdmin ? (

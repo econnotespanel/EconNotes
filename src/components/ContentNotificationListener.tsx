@@ -8,7 +8,7 @@ import {
   isLocalAnnouncementCreated,
   notifyAnnouncementsUpdated,
 } from '@/lib/deviceNotifications';
-import { syncOneSignalSubscription } from '@/lib/onesignal';
+import { watchDevicePush } from '@/lib/onesignal';
 import { toast } from 'sonner';
 import { displayDeviceNotification, playChime } from '@/lib/showNotification';
 
@@ -56,19 +56,17 @@ const stripHtml = (raw: unknown): string => {
 const ContentNotificationListener = () => {
   const { user } = useAuth();
   const polling = useRef(false);
+  const userId = user?.id;
 
   useEffect(() => {
-    if (!user || typeof window === 'undefined') return;
+    if (!userId || typeof window === 'undefined') return;
 
     loadPersistedHandledKeys();
 
-    // Ensure OneSignal subscription is cleanly synced whenever browser permission is already granted
-    if ('Notification' in window && Notification.permission === 'granted') {
-      void syncOneSignalSubscription(user.id, isDeviceNotificationEnabled(user.id));
-    }
+    const stopWatchingPush = watchDevicePush(userId);
 
     const advanceCursor = (type: 'notes' | 'announcements', isoTimestamp?: string | null) => {
-      const key = getNotificationCursorKey(user.id, type);
+      const key = getNotificationCursorKey(userId, type);
       const next = isoTimestamp || new Date().toISOString();
       const prev = localStorage.getItem(key);
       if (!prev || next > prev) {
@@ -113,7 +111,7 @@ const ContentNotificationListener = () => {
       }
 
       // For notes, do not notify the author of their own note approval
-      if (cursorType === 'notes' && noteAuthorId && noteAuthorId === user.id) {
+      if (cursorType === 'notes' && noteAuthorId && noteAuthorId === userId) {
         rememberHandledKey(dedupKey);
         return;
       }
@@ -151,7 +149,7 @@ const ContentNotificationListener = () => {
       });
 
       // 5. Dispatch to device OS notification center (Windows, Mac, Android Chrome, iOS PWA)
-      if ('Notification' in window && Notification.permission === 'granted' && isDeviceNotificationEnabled(user.id)) {
+      if ('Notification' in window && Notification.permission === 'granted' && isDeviceNotificationEnabled(userId)) {
         await displayDeviceNotification(title, {
           body,
           tag: dedupKey,
@@ -185,7 +183,7 @@ const ContentNotificationListener = () => {
 
     // 1. Rely strictly on RLS-verified Postgres INSERT events (never trust unauthenticated Realtime Broadcasts!)
     const channel = supabase
-      .channel(`announcements-verified-${user.id}`)
+      .channel(`announcements-verified-${userId}`)
       .on(
         'postgres_changes',
         { event: 'INSERT', schema: 'public', table: 'announcements' },
@@ -207,8 +205,8 @@ const ContentNotificationListener = () => {
       if (polling.current) return;
       polling.current = true;
       try {
-        const noteCursorKey = getNotificationCursorKey(user.id, 'notes');
-        const announcementCursorKey = getNotificationCursorKey(user.id, 'announcements');
+        const noteCursorKey = getNotificationCursorKey(userId, 'notes');
+        const announcementCursorKey = getNotificationCursorKey(userId, 'announcements');
 
         let noteCursor = localStorage.getItem(noteCursorKey);
         let announcementCursor = localStorage.getItem(announcementCursorKey);
@@ -293,13 +291,14 @@ const ContentNotificationListener = () => {
     document.addEventListener('visibilitychange', onVisibilityChange);
 
     return () => {
+      stopWatchingPush();
       window.clearInterval(interval);
       window.removeEventListener('econnotes-device-notification-preference', onRefresh);
       window.removeEventListener('focus', onRefresh);
       document.removeEventListener('visibilitychange', onVisibilityChange);
       void supabase.removeChannel(channel);
     };
-  }, [user?.id]);
+  }, [userId]);
 
   return null;
 };

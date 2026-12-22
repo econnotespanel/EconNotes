@@ -47,14 +47,8 @@ import { supabase } from '@/integrations/supabase/client';
 import { usePoints } from '@/hooks/usePoints';
 import { getSeasonalTheme, useSiteConfig } from '@/contexts/SiteConfigContext';
 import { SUPPORT_MESSAGE_PREFIX } from '@/lib/support';
-import {
-  ANNOUNCEMENTS_UPDATED_EVENT,
-  getNotificationCursorKey,
-  isDeviceNotificationEnabled,
-  setDeviceNotificationEnabled,
-} from '@/lib/deviceNotifications';
-import { displayDeviceNotification, playChime } from '@/lib/showNotification';
-import { requestOneSignalPermission, syncOneSignalSubscription } from '@/lib/onesignal';
+import { ANNOUNCEMENTS_UPDATED_EVENT } from '@/lib/deviceNotifications';
+import { testLocalNotification, useDevicePush } from '@/hooks/useDevicePush';
 
 const Header = ({ dock }: { dock: boolean }) => {
   const { user, profile, signOut, isAdmin } = useAuth();
@@ -79,7 +73,7 @@ const Header = ({ dock }: { dock: boolean }) => {
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [unreadMessages, setUnreadMessages] = useState(0);
   const [unreadAnnouncements, setUnreadAnnouncements] = useState(0);
-  const [deviceNotificationsEnabled, setDeviceNotificationsEnabled] = useState(false);
+  const push = useDevicePush(user?.id);
   const { points } = usePoints(3);
 
   // Global Cmd+K / Ctrl+K shortcut to focus search bar
@@ -135,23 +129,6 @@ const Header = ({ dock }: { dock: boolean }) => {
   }, [fetchUnread]);
 
   useEffect(() => {
-    const syncNotificationPreference = () => {
-      setDeviceNotificationsEnabled(
-        Boolean(
-          user &&
-            isDeviceNotificationEnabled(user.id) &&
-            'Notification' in window &&
-            Notification.permission === 'granted',
-        ),
-      );
-    };
-    syncNotificationPreference();
-    window.addEventListener('econnotes-device-notification-preference', syncNotificationPreference);
-    return () =>
-      window.removeEventListener('econnotes-device-notification-preference', syncNotificationPreference);
-  }, [user]);
-
-  useEffect(() => {
     if (!user) return;
     const channel = supabase
       .channel('header-messages')
@@ -183,78 +160,6 @@ const Header = ({ dock }: { dock: boolean }) => {
     await signOut();
     toast.success('Çıkış başarılı!');
     navigate('/login');
-  };
-
-  const sendTestNotification = async () => {
-    playChime();
-    toast('EconNotes Test Bildirimi', {
-      description: 'Cihaz bildirimleriniz başarıyla aktif! Yeni duyurular bu cihaza anında düşecektir.',
-      duration: 8000,
-    });
-
-    if (typeof window === 'undefined' || !('Notification' in window)) return;
-    if (Notification.permission !== 'granted') return;
-
-    await displayDeviceNotification('EconNotes Test Bildirimi', {
-      body: 'Cihaz bildirimleriniz başarıyla aktif! Yeni duyurular bu cihaza anında düşecektir.',
-      data: { url: '/announcements' },
-      tag: `econnotes-test-${Date.now()}`,
-    });
-  };
-
-  const handleBellClick = async () => {
-    if (!user) return;
-
-    if (typeof window === 'undefined' || !('Notification' in window)) {
-      const isIOS =
-        typeof navigator !== 'undefined' &&
-        (/iPad|iPhone|iPod/.test(navigator.userAgent) ||
-          (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1));
-      if (isIOS) {
-        toast.info(
-          'iPhone Bildirim Kurulumu: Safari Paylaş > "Ana Ekrana Ekle" dedikten sonra uygulamayı ana ekrandan açın. Bildirimler cihazınıza anında düşecektir.',
-          { duration: 9000 },
-        );
-      } else {
-        toast.error('Bu cihaz veya tarayıcı bildirimleri desteklemiyor.');
-      }
-      return;
-    }
-
-    if (deviceNotificationsEnabled) {
-      setDeviceNotificationEnabled(user.id, false);
-      setDeviceNotificationsEnabled(false);
-      void syncOneSignalSubscription(user.id, false);
-      toast.success('Cihaz bildirimleri kapatıldı.');
-      return;
-    }
-
-    if (Notification.permission === 'denied') {
-      toast.error(
-        'Bildirim izni cihazınızda/tarayıcınızda engelli. Açmak için adres çubuğundaki kilit/ayar simgesinden Bildirimler seçeneğini "İzin Ver" yapın.',
-        { duration: 9000 },
-      );
-      return;
-    }
-
-    try {
-      const granted = await requestOneSignalPermission(user.id);
-
-      if (granted) {
-        const now = new Date(Date.now() - 30_000).toISOString();
-        setDeviceNotificationEnabled(user.id, true);
-        localStorage.setItem(getNotificationCursorKey(user.id, 'notes'), now);
-        localStorage.setItem(getNotificationCursorKey(user.id, 'announcements'), now);
-        setDeviceNotificationsEnabled(true);
-        toast.success('Bildirim izni verildi! Cihaz bildirimleri açıldı.');
-        await sendTestNotification();
-      } else {
-        toast.error('Bildirim izni onaylanmadı.');
-      }
-    } catch (e) {
-      console.error('Notification permission request error:', e);
-      toast.error('Bildirim izni alınamadı.');
-    }
   };
 
   const totalUnread = unreadAnnouncements + unreadMessages;
@@ -364,7 +269,7 @@ const Header = ({ dock }: { dock: boolean }) => {
                   title="Bildirimler"
                   className="relative flex h-8 w-8 sm:h-10 sm:w-10 shrink-0 items-center justify-center rounded-full text-slate-600 transition-colors hover:bg-slate-200/70 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white"
                 >
-                  {deviceNotificationsEnabled ? (
+                  {push.active ? (
                     <BellRing className="h-[18px] w-[18px] sm:h-[19px] sm:w-[19px] text-primary" strokeWidth={1.85} />
                   ) : (
                     <Bell className="h-[18px] w-[18px] sm:h-[19px] sm:w-[19px]" strokeWidth={1.85} />
@@ -430,28 +335,29 @@ const Header = ({ dock }: { dock: boolean }) => {
                   </button>
 
                   {user && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        void handleBellClick();
-                      }}
-                      className="flex h-10 w-full items-center justify-between rounded-full px-3 text-left text-xs font-medium text-foreground transition-colors hover:bg-slate-100/85 dark:hover:bg-slate-800/70"
-                    >
-                      <span className="flex items-center gap-2.5">
-                        <BellRing className="h-4 w-4 shrink-0 text-primary" />
-                        <span>Cihaz Bildirimleri</span>
-                      </span>
-                      <span
-                        className={cn(
-                          'rounded-full px-2 py-0.5 text-[10px] font-bold',
-                          deviceNotificationsEnabled
-                            ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
-                            : 'bg-slate-200/80 text-slate-600 dark:bg-slate-800 dark:text-slate-400',
-                        )}
-                      >
-                        {deviceNotificationsEnabled ? 'Açık' : 'Kapalı'}
-                      </span>
-                    </button>
+                    <div className="mt-1 border-t border-border/60 pt-1">
+                      <button type="button" disabled={push.busy}
+                        onClick={push.active || push.status === 'disableFailed' ? push.disable : push.enable}
+                        className="flex min-h-11 w-full items-center justify-between gap-1 rounded-xl px-2.5 text-left text-xs font-medium hover:bg-muted">
+                        <span className="flex items-center gap-2">
+                          <BellRing className="size-4 shrink-0 text-primary" />
+                          Cihaz Bildirimleri
+                        </span>
+                        <span className={cn('rounded-full px-2 py-1 text-[11px] font-semibold',
+                          push.active ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400' : 'bg-muted text-muted-foreground')}>
+                          {push.label}
+                        </span>
+                      </button>
+                      <p role="status" className="px-2.5 pb-1 text-xs leading-relaxed text-muted-foreground">{push.detail}</p>
+                      {push.canTest && (
+                        <div className="flex items-center justify-between px-2.5">
+                          <button type="button" onClick={testLocalNotification} className="min-h-11 text-xs font-semibold text-primary">
+                            Bu cihazda test et
+                          </button>
+                          {!push.active && <button type="button" onClick={push.disable} className="min-h-11 text-xs text-muted-foreground">Kapat</button>}
+                        </div>
+                      )}
+                    </div>
                   )}
                 </div>
               </PopoverContent>

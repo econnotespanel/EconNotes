@@ -271,6 +271,15 @@ const MobileBottomNav = () => {
                 }}>
                 <span className="econ-dock-symbol" aria-hidden="true">
                   <svg viewBox="0 0 24 24" fill="currentColor" fillRule="evenodd">
+                    {i === 0 && (
+                      <defs>
+                        <linearGradient id="econ-dock-blue" x1="0" y1="1" x2="1" y2="0">
+                          <stop stopColor="#0093ff" />
+                          <stop offset=".6" stopColor="#1ab1ff" />
+                          <stop offset="1" stopColor="#50caff" />
+                        </linearGradient>
+                      </defs>
+                    )}
                     <path d={glyphs[item.id]} />
                   </svg>
                   {badge > 0 && <span className="econ-dock-badge">{badge > 99 ? '99+' : badge}</span>}

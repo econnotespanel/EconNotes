@@ -3,7 +3,8 @@ import PageHeader from '@/components/PageHeader';
 import SignedImage from '@/components/SignedImage';
 import { openSignedNote } from '@/lib/storageUrl';
 import { useAuth } from '@/contexts/AuthContext';
-import { useEffect, useState, useRef } from 'react';
+import { useCallback, useEffect, useState, useRef } from 'react';
+import type { Tables, TablesInsert } from '@/integrations/supabase/types';
 import { supabase } from '@/integrations/supabase/client';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -26,31 +27,32 @@ const EMOJIS = ['👍','👎','❤️','🔥','💯','🎓','📚','✅','❌','
 
 const Announcements = () => {
   const { user, profile, isAdmin } = useAuth();
-  const [announcements, setAnnouncements] = useState<any[]>([]);
+  const [announcements, setAnnouncements] = useState<Tables<'announcements'>[]>([]);
   const [loading, setLoading] = useState(true);
   const [dialogOpen, setDialogOpen] = useState(false);
-  const [editingItem, setEditingItem] = useState<any>(null);
+  const [editingItem, setEditingItem] = useState<Tables<'announcements'> | null>(null);
   const [sortOrder, setSortOrder] = useState<'desc' | 'asc'>('desc');
   const [searchTerm, setSearchTerm] = useState('');
   const [confirmUpload, setConfirmUpload] = useState(false);
   const [form, setForm] = useState({ title: '', content: '' });
   const [viewCounts, setViewCounts] = useState<Record<string, number>>({});
-  const [comments, setComments] = useState<Record<string, any[]>>({});
+  const [comments, setComments] = useState<Record<string, Tables<'comments'>[]>>({});
   const [newComment, setNewComment] = useState<Record<string, string>>({});
   const [showComments, setShowComments] = useState<Record<string, boolean>>({});
   const [attachmentFile, setAttachmentFile] = useState<File | null>(null);
   const [uploadingFile, setUploadingFile] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  const fetchData = async () => {
+  const userId = user?.id;
+  const fetchData = useCallback(async () => {
     const { data } = await supabase.from('announcements').select('*').order('created_at', { ascending: sortOrder === 'asc' });
     setAnnouncements(data || []);
     setLoading(false);
 
-    if (user && data && data.length > 0) {
+    if (userId && data && data.length > 0) {
       // Single bulk upsert instead of N+1 sequential queries
       await supabase.from('announcement_views').upsert(
-        data.map((a) => ({ announcement_id: a.id, user_id: user.id })),
+        data.map((a) => ({ announcement_id: a.id, user_id: userId })),
         { onConflict: 'announcement_id,user_id', ignoreDuplicates: true },
       );
       notifyAnnouncementsUpdated();
@@ -59,22 +61,22 @@ const Announcements = () => {
     if (data) {
       const { data: views } = await supabase.from('announcement_views').select('announcement_id');
       const counts: Record<string, number> = {};
-      (views || []).forEach((v: any) => { counts[v.announcement_id] = (counts[v.announcement_id] || 0) + 1; });
+      (views || []).forEach((v) => { counts[v.announcement_id] = (counts[v.announcement_id] || 0) + 1; });
       setViewCounts(counts);
     }
 
     if (data) {
       const { data: allComments } = await supabase.from('comments').select('*').eq('entity_type', 'announcement').order('created_at', { ascending: true });
-      const grouped: Record<string, any[]> = {};
-      (allComments || []).forEach((c: any) => {
+      const grouped: Record<string, Tables<'comments'>[]> = {};
+      (allComments || []).forEach((c) => {
         if (!grouped[c.entity_id]) grouped[c.entity_id] = [];
         grouped[c.entity_id].push(c);
       });
       setComments(grouped);
     }
-  };
+  }, [sortOrder, userId]);
 
-  useEffect(() => { fetchData(); }, [sortOrder]);
+  useEffect(() => { void fetchData(); }, [fetchData]);
 
   const handleSubmit = async () => {
     if (!form.title || !form.content) { toast.error('Lütfen tüm alanları doldurun.'); return; }
@@ -102,7 +104,7 @@ const Announcements = () => {
       setUploadingFile(false);
     }
 
-    const data: any = {
+    const data: TablesInsert<'announcements'> = {
       title: form.title, content: form.content,
       user_id: user!.id, author_name: profile?.full_name || '',
       attachment_url: attachmentUrl, attachment_name: attachmentName, attachment_type: attachmentType,
@@ -139,12 +141,9 @@ const Announcements = () => {
       // 2. OneSignal Cloud Push: Delivers directly to iPhone lock screens & Android devices even when website is closed
       void sendOneSignalNotification(data.title, data.content).then((res) => {
         if (res.success) {
-          const suffix = typeof res.recipients === 'number' && res.recipients > 0
-            ? ` (${res.recipients} cihaz)`
-            : '';
-          toast.success(`Cihaz bildirimi gönderildi${suffix}.`);
+          toast.success('Bildirim servisi duyuruyu sıraya aldı.');
         } else {
-          toast.warning('Anlık duyuru iletildi; arka plan push bildirimi gönderilemedi: ' + res.reason);
+          toast.warning('Duyuru kaydedildi. ' + res.reason);
         }
       });
     }
@@ -160,14 +159,14 @@ const Announcements = () => {
     fetchData();
   };
 
-  const handleEdit = (item: any) => {
+  const handleEdit = (item: Tables<'announcements'>) => {
     setEditingItem(item);
     setForm({ title: item.title, content: item.content });
     setAttachmentFile(null);
     setDialogOpen(true);
   };
 
-  const shareAnnouncement = (a: any, platform: string) => {
+  const shareAnnouncement = (a: Tables<'announcements'>, platform: string) => {
     const text = `📢 ${a.title}: ${a.content}`;
     const encoded = encodeURIComponent(text);
     const urls: Record<string, string> = {
@@ -387,7 +386,7 @@ const Announcements = () => {
                     {(comments[a.id] || []).filter(c => c.content.length <= 2).length > 0 && (
                       <div className="flex flex-wrap gap-1 mb-2">
                         {Object.entries(
-                          (comments[a.id] || []).filter(c => c.content.length <= 2).reduce((acc: Record<string, number>, c: any) => {
+                          (comments[a.id] || []).filter(c => c.content.length <= 2).reduce((acc: Record<string, number>, c) => {
                             acc[c.content] = (acc[c.content] || 0) + 1;
                             return acc;
                           }, {})

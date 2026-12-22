@@ -71,7 +71,7 @@ const getActiveServiceWorkerRegistration = async (): Promise<ServiceWorkerRegist
 
     // Last resort: register the worker on demand
     const fresh = await navigator.serviceWorker.register('/OneSignalSDKWorker.js', { scope: '/' });
-    if (fresh && typeof fresh.showNotification === 'function') {
+    if (fresh.active && typeof fresh.showNotification === 'function') {
       return fresh;
     }
   } catch (err) {
@@ -151,19 +151,7 @@ export const displayDeviceNotification = async (
       }
     }
 
-    // 3. Last-ditch fallback: Service Worker postMessage
-    if (navigator.serviceWorker.controller) {
-      try {
-        navigator.serviceWorker.controller.postMessage({
-          type: 'SHOW_NOTIFICATION',
-          title,
-          options: baseOptions,
-        });
-        return true;
-      } catch (pmErr) {
-        console.warn('Service Worker postMessage error:', pmErr);
-      }
-    }
+    // postMessage alone cannot confirm that the OS accepted a notification.
   }
 
   return false;

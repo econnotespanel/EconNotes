@@ -3,6 +3,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { supabase } from '@/integrations/supabase/client';
 import { verifyMessageAdmins } from '@/lib/adminMessages';
 import { parseSupportMessage } from '@/lib/support';
+import { displayDeviceNotification } from '@/lib/showNotification';
 import { isDeviceNotificationEnabled } from '@/lib/deviceNotifications';
 
 const SupportNotificationListener = () => {
@@ -53,34 +54,7 @@ const SupportNotificationListener = () => {
           const tag = `support-${payload.ticketId}`;
           const path = '/support';
 
-          if ('serviceWorker' in navigator && navigator.serviceWorker?.ready) {
-            navigator.serviceWorker.ready
-              .then((reg) => {
-                const options: NotificationOptions & { vibrate: number[]; renotify: boolean } = {
-                  body,
-                  tag,
-                  icon: '/icons/icon-192x192.png',
-                  badge: '/icons/icon-192x192.png',
-                  vibrate: [150, 60, 150],
-                  data: { url: path, econnotesLocal: true },
-                  renotify: true,
-                };
-                return reg.showNotification(title, options);
-              })
-              .catch(() => {});
-            return;
-          }
-
-          const notification = new Notification(title, {
-            body,
-            tag,
-            icon: '/icons/icon-192x192.png',
-          });
-          notification.onclick = () => {
-            window.focus();
-            window.location.assign(path);
-            notification.close();
-          };
+          await displayDeviceNotification(title, { body, tag, data: { url: path } });
         },
       )
       .subscribe((status) => {
