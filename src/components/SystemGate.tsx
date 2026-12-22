@@ -4,9 +4,10 @@ import { useAuth } from '@/contexts/AuthContext';
 import { useSystemStatus } from '@/hooks/useSystemStatus';
 import MaintenanceScreen from '@/components/MaintenanceScreen';
 import FatalErrorScreen from '@/components/FatalErrorScreen';
+import UpdateAnnouncementScreen from '@/components/UpdateAnnouncementScreen';
 
 /**
- * Paths that must always remain accessible so administrators can sign in and manage the system.
+ * Routes kept open by the standard closure modes for administrator recovery.
  */
 const ADMIN_ACCESSIBLE_PATHS = [
   '/login',
@@ -19,7 +20,8 @@ const ADMIN_ACCESSIBLE_PATHS = [
  * Global SystemGate for EconNotes platform.
  * When the system is closed/in maintenance:
  * - Administrators retain full, unrestricted access across all routes in standard maintenance.
- * - Login and admin authentication routes stay open so administrators can sign in.
+ * - The 26.12 announcement mode leaves only the authenticated admin settings route open.
+ * - Login and admin authentication routes stay open in standard maintenance.
  * - Visitors and students are shielded with the official Maintenance / Closure Screen.
  * - If closureMode is 'fatal_error', public routes display the crimson 500 FatalErrorScreen.
  */
@@ -34,6 +36,12 @@ const SystemGate = ({ children }: { children: React.ReactNode }) => {
     closureImageUrl,
     closureMode,
   } = useSystemStatus();
+
+  if (systemOpen === false && closureMode === 'announcement') {
+    if (authLoading) return null;
+    if (isAdmin && pathname === '/admin') return <>{children}</>;
+    return <UpdateAnnouncementScreen />;
+  }
 
   // 1. Administrative routes always accessible
   if (ADMIN_ACCESSIBLE_PATHS.some((path) => pathname === path || pathname.startsWith(`${path}/`))) {

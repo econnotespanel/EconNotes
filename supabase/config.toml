@@ -7,6 +7,11 @@ enable_signup = true
 enable_signup = true
 enable_confirmations = true
 
+# Apply this hook configuration to the linked Supabase project with `supabase config push`.
+[auth.hook.custom_access_token]
+enabled = true
+uri = "pg-functions://postgres/public/econnotes_maintenance_access_token_hook"
+
 # Explicit per-function JWT config: functions validate sessions via auth.getUser(token)
 # in _shared/request-security.ts (allowing clean CORS preflight handling while enforcing
 # server-side session revocation & ban checks on every POST request).

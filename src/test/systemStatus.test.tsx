@@ -125,4 +125,55 @@ describe('SystemGate & Maintenance Recognition', () => {
     expect(screen.getByText('500')).toBeInTheDocument();
     expect(screen.getByText('Sunucu Arızası')).toBeInTheDocument();
   });
+
+  it('blocks all student routes, including login, with the 26.12 announcement', () => {
+    mockUseAuth.mockReturnValue({ isAdmin: false, loading: false });
+    mockUseSystemStatus.mockReturnValue({
+      systemOpen: false,
+      closureMode: 'announcement',
+    });
+
+    render(
+      <MemoryRouter initialEntries={['/login']}>
+        <SystemGate>
+          <div>Giriş Yap Sayfası</div>
+        </SystemGate>
+      </MemoryRouter>
+    );
+
+    expect(screen.queryByText('Giriş Yap Sayfası')).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: '26.12' })).toBeInTheDocument();
+    expect(screen.getByText('ECONNOTES’TA BÜYÜK GÜNCELLEME')).toBeInTheDocument();
+    expect(screen.getByText('ÇOK YAKINDA')).toBeInTheDocument();
+    expect(screen.queryByRole('link')).not.toBeInTheDocument();
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+  });
+
+  it('keeps only the admin settings route open during the announcement', () => {
+    mockUseAuth.mockReturnValue({ isAdmin: true, loading: false });
+    mockUseSystemStatus.mockReturnValue({
+      systemOpen: false,
+      closureMode: 'announcement',
+    });
+
+    const { unmount } = render(
+      <MemoryRouter initialEntries={['/admin']}>
+        <SystemGate>
+          <div>Yönetim Ayarları</div>
+        </SystemGate>
+      </MemoryRouter>
+    );
+    expect(screen.getByText('Yönetim Ayarları')).toBeInTheDocument();
+    unmount();
+
+    render(
+      <MemoryRouter initialEntries={['/study']}>
+        <SystemGate>
+          <div>Çalışma Stüdyosu</div>
+        </SystemGate>
+      </MemoryRouter>
+    );
+    expect(screen.queryByText('Çalışma Stüdyosu')).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: '26.12' })).toBeInTheDocument();
+  });
 });

@@ -31,6 +31,7 @@ import SiteDesignPanel from '@/components/admin/SiteDesignPanel';
 import AdminNotePreviewDialog from '@/components/admin/AdminNotePreviewDialog';
 import FatalErrorScreen from '@/components/FatalErrorScreen';
 import MaintenanceScreen from '@/components/MaintenanceScreen';
+import UpdateAnnouncementScreen from '@/components/UpdateAnnouncementScreen';
 import { downloadLectureSummaryPdf } from '@/lib/liveLectureReport';
 import { parseLoginLogDevice } from '@/lib/deviceInfo';
 import { buildLoginAnalytics, formatRelativeLoginTime, type AuthAdminUserMeta } from '@/lib/adminLoginAnalytics';
@@ -994,7 +995,7 @@ const AdminPanel = () => {
                     <SelectItem value="maintenance">🌴 GTA 6 Güncelleme / Bakım Teması</SelectItem>
                     <SelectItem value="gta6">🎮 GTA VI Özel Güncelleme Ekranı</SelectItem>
                     <SelectItem value="summer">☀️ Yaz Tatili</SelectItem>
-                    <SelectItem value="announcement">📣 Duyuru (GTA 6 Teması)</SelectItem>
+                    <SelectItem value="announcement">🟦 26.12 Güncelleme Duyurusu</SelectItem>
                     <SelectItem value="fatal_error">🔴 Sunucu Hatası (Fatal Error)</SelectItem>
                   </SelectContent>
                 </Select>
@@ -1037,7 +1038,7 @@ const AdminPanel = () => {
                   onClick={() => setShowGtaPreview(true)}
                 >
                   <Sparkles className="h-3.5 w-3.5 shrink-0" />
-                  <span>GTA 6 Ekranını Önizle</span>
+                  <span>{closureMode === 'announcement' ? 'Duyuru Ekranını Önizle' : 'GTA 6 Ekranını Önizle'}</span>
                 </Button>
               )}
               {closureMode === 'fatal_error' && (
@@ -2572,7 +2573,7 @@ const AdminPanel = () => {
             <div className="flex items-center gap-2 px-2">
               <span className="h-2.5 w-2.5 rounded-full bg-amber-400 animate-ping" />
               <span className="text-xs font-mono text-amber-200 font-bold uppercase tracking-wider">
-                GTA 6 GÜNCELLEME ÖNİZLEME
+                {closureMode === 'announcement' ? '26.12 DUYURU ÖNİZLEME' : 'GTA 6 GÜNCELLEME ÖNİZLEME'}
               </span>
             </div>
             <Button
@@ -2595,13 +2596,17 @@ const AdminPanel = () => {
               ← Yönetim Paneline Dön
             </Button>
           </div>
-          <MaintenanceScreen
-            closedUntil={closedUntilInput ? new Date(closedUntilInput).toISOString() : null}
-            title={closureTitle || 'EconNotes Güncelleniyor'}
-            message={closureMessage || null}
-            imageUrl={closureImageUrl || null}
-            mode={closureMode || 'gta6'}
-          />
+          {closureMode === 'announcement' ? (
+            <UpdateAnnouncementScreen />
+          ) : (
+            <MaintenanceScreen
+              closedUntil={closedUntilInput ? new Date(closedUntilInput).toISOString() : null}
+              title={closureTitle || 'EconNotes Güncelleniyor'}
+              message={closureMessage || null}
+              imageUrl={closureImageUrl || null}
+              mode={closureMode || 'gta6'}
+            />
+          )}
         </div>
       )}
       <AdminNotePreviewDialog

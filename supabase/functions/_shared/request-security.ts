@@ -90,6 +90,7 @@ export const jsonResponse = (req: Request, body: unknown, status = 200): Respons
 /**
  * Always verifies session validity against Supabase Auth (`auth.getUser(token)`) so
  * revoked, signed-out, or banned JWTs are rejected immediately instead of being trusted locally.
+ * Also fails closed for every Edge Function while the public system status is closed.
  */
 export const getAuthenticatedUser = async (req: Request) => {
   const token = req.headers.get('authorization')?.match(/^Bearer\s+(\S+)$/i)?.[1];
@@ -100,11 +101,25 @@ export const getAuthenticatedUser = async (req: Request) => {
   if (!supabaseUrl || !anonKey) throw new Error('Supabase auth environment is not configured.');
 
   const supabase = createClient(supabaseUrl, anonKey, {
+    global: { headers: { Authorization: `Bearer ${token}` } },
     auth: { persistSession: false, autoRefreshToken: false },
   });
 
   const { data, error } = await supabase.auth.getUser(token);
   if (error || !data?.user?.id) return null;
+
+  const { data: status, error: statusError } = await supabase
+    .from('public_system_status')
+    .select('is_system_open')
+    .limit(1)
+    .maybeSingle();
+  if (statusError) {
+    throw new RequestError('Sistem durumu doğrulanamadı.', 503);
+  }
+  if (status && !status.is_system_open) {
+    throw new RequestError('EconNotes güncelleniyor. Lütfen daha sonra tekrar deneyin.', 503);
+  }
+
   return data.user;
 };
 
