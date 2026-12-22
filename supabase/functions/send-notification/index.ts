@@ -20,39 +20,6 @@ function getPushKey() {
     .replace(/^(?:Key|Basic)\s+/i, "");
 }
 
-// Short-lived deployment check. No messages, recipient data, auth headers or response bodies are logged.
-if (Date.now() < Date.parse("2026-12-22T15:59:00Z")) {
-  const accessKey = getPushKey();
-  if (accessKey) {
-    const scope = Deno.env.get("ONESIGNAL_PUSH_API_KEY") ? "dedicated" : "original";
-    try {
-      const check = await fetch(
-        "https://api.onesignal.com/apps/" + encodeURIComponent(ONESIGNAL_APP_ID) + "/segments?limit=50",
-        {
-          method: "GET",
-          redirect: "error",
-          headers: { Authorization: "Key " + accessKey },
-          signal: AbortSignal.timeout(5000),
-        },
-      );
-      const result = await check.json().catch(() => null);
-      const group = (name: string) => result?.segments?.some((s: { name?: string }) => s.name === name) === true;
-      console.info(
-        "Push access " +
-          scope +
-          " HTTP " +
-          check.status +
-          " subscribed=" +
-          group("Subscribed Users") +
-          " total=" +
-          group("Total Subscriptions"),
-      );
-    } catch {
-      console.warn("Push access check unavailable");
-    }
-  }
-}
-
 interface NotificationPayload {
   title?: unknown;
   content?: unknown;
@@ -89,6 +56,7 @@ const dispatchToOneSignal = async (
 ) => {
   const response = await fetch("https://api.onesignal.com/notifications?c=push", {
     method: "POST",
+    redirect: "error",
     headers: {
       "Content-Type": "application/json",
       Authorization: `Key ${restApiKey}`,
@@ -121,7 +89,7 @@ const dispatchToOneSignal = async (
     ok: accepted,
     status: response.status,
     reason: accepted ? undefined : reason,
-    hasSegmentError: !accepted && /segment/i.test(errors),
+    hasSegmentError: !accepted && response.status === 400 && reason === "provider_error" && /segment/i.test(errors),
   };
 };
 
@@ -186,6 +154,7 @@ Deno.serve(async (req) => {
       result = await dispatchToOneSignal(restApiKey, ["Subscribed Users"], title, cleanContent, targetUrl);
     }
 
+    if (!result.ok) console.warn("OneSignal push rejected", result.status, result.reason);
     return jsonResponse(req, { success: result.ok, status: result.status, reason: result.reason });
   } catch (error) {
     if (error instanceof RequestError) return jsonResponse(req, { error: error.message }, error.status);
