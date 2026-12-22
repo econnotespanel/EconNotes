@@ -1,4 +1,4 @@
-import { createClient } from 'npm:@supabase/supabase-js@2';
+import { createClient } from "npm:@supabase/supabase-js@2";
 import {
   enforceRateLimit,
   getAuthenticatedUser,
@@ -7,9 +7,9 @@ import {
   preflightResponse,
   readJsonBody,
   RequestError,
-} from '../_shared/request-security.ts';
+} from "../_shared/request-security.ts";
 
-const ONESIGNAL_APP_ID = Deno.env.get('ONESIGNAL_APP_ID') || 'ce5179d9-cf07-4115-b29a-a7d73713818d';
+const ONESIGNAL_APP_ID = Deno.env.get("ONESIGNAL_APP_ID") || "ce5179d9-cf07-4115-b29a-a7d73713818d";
 
 interface NotificationPayload {
   title?: unknown;
@@ -18,24 +18,24 @@ interface NotificationPayload {
 }
 
 function sanitizeNotificationUrl(rawUrl: unknown): string {
-  const fallback = 'https://econnotes.online/announcements';
-  if (typeof rawUrl !== 'string' || !rawUrl.trim()) return fallback;
+  const fallback = "https://econnotes.online/announcements";
+  if (typeof rawUrl !== "string" || !rawUrl.trim()) return fallback;
   const trimmed = rawUrl.trim();
-  if (trimmed.startsWith('/') && !trimmed.startsWith('//')) {
+  if (trimmed.startsWith("/") && !trimmed.startsWith("//")) {
     return `https://econnotes.online${trimmed}`;
   }
   try {
     const parsed = new URL(trimmed);
     if (
-      parsed.protocol === 'https:' &&
-      (parsed.hostname === 'econnotes.online' || parsed.hostname === 'www.econnotes.online')
+      parsed.protocol === "https:" &&
+      (parsed.hostname === "econnotes.online" || parsed.hostname === "www.econnotes.online")
     ) {
       return parsed.toString();
     }
   } catch {
     // invalid URL -> fall back safely
   }
-  throw new RequestError('Bildirim bağlantısı yalnızca econnotes.online adresine yönlenebilir.', 400);
+  throw new RequestError("Bildirim bağlantısı yalnızca econnotes.online adresine yönlenebilir.", 400);
 }
 
 const dispatchToOneSignal = async (
@@ -45,91 +45,112 @@ const dispatchToOneSignal = async (
   cleanContent: string,
   targetUrl: string,
 ) => {
-  const response = await fetch('https://api.onesignal.com/notifications?c=push', {
-    method: 'POST',
+  const response = await fetch("https://api.onesignal.com/notifications?c=push", {
+    method: "POST",
     headers: {
-      'Content-Type': 'application/json',
+      "Content-Type": "application/json",
       Authorization: `Key ${restApiKey}`,
     },
     body: JSON.stringify({
       app_id: ONESIGNAL_APP_ID,
-      target_channel: 'push',
+      target_channel: "push",
       included_segments: segments,
       headings: { tr: title, en: title },
       contents: { tr: cleanContent, en: cleanContent },
       url: targetUrl,
-      chrome_web_icon: 'https://econnotes.online/icons/icon-192x192.png',
-      chrome_web_badge: 'https://econnotes.online/icons/icon-192x192.png',
-      firefox_icon: 'https://econnotes.online/icons/icon-192x192.png',
+      chrome_web_icon: "https://econnotes.online/icons/icon-192x192.png",
+      chrome_web_badge: "https://econnotes.online/icons/icon-192x192.png",
+      firefox_icon: "https://econnotes.online/icons/icon-192x192.png",
     }),
     signal: AbortSignal.timeout(15_000),
   });
 
   const data = await response.json().catch(() => ({}));
   // OneSignal can return HTTP 200 with an empty id if no message was created.
-  const accepted = response.ok && typeof data?.id === 'string' && !!data.id.trim();
-  const errors = JSON.stringify(data?.errors || '');
-  const reason = response.status === 401 || response.status === 403 ? 'provider_auth'
-    : /not subscribed|no subscribed|no recipients/i.test(errors) || (response.ok && data?.id === '')
-    ? 'no_subscribers' : 'provider_error';
-  return { ok: accepted, status: response.status, reason: accepted ? undefined : reason,
-    hasSegmentError: !accepted && /segment/i.test(errors) };
+  const accepted = response.ok && typeof data?.id === "string" && !!data.id.trim();
+  const errors = JSON.stringify(data?.errors || "");
+  const reason =
+    response.status === 401 || response.status === 403
+      ? "provider_auth"
+      : /not subscribed|no subscribed|no recipients/i.test(errors) || (response.ok && data?.id === "")
+        ? "no_subscribers"
+        : "provider_error";
+  return {
+    ok: accepted,
+    status: response.status,
+    reason: accepted ? undefined : reason,
+    hasSegmentError: !accepted && /segment/i.test(errors),
+  };
 };
 
 Deno.serve(async (req) => {
-  if (req.method === 'OPTIONS') return preflightResponse(req);
-  if (!isTrustedOrigin(req.headers.get('origin'))) {
-    return jsonResponse(req, { error: 'Bu kaynaktan isteğe izin verilmiyor.' }, 403);
+  if (req.method === "OPTIONS") return preflightResponse(req);
+  if (!isTrustedOrigin(req.headers.get("origin"))) {
+    return jsonResponse(req, { error: "Bu kaynaktan isteğe izin verilmiyor." }, 403);
   }
-  if (req.method !== 'POST') return jsonResponse(req, { error: 'Yalnızca POST desteklenir.' }, 405);
+  if (req.method !== "POST") return jsonResponse(req, { error: "Yalnızca POST desteklenir." }, 405);
 
   try {
     const user = await getAuthenticatedUser(req);
-    if (!user?.id) return jsonResponse(req, { error: 'Giriş yapmalısınız.' }, 401);
+    if (!user?.id) return jsonResponse(req, { error: "Giriş yapmalısınız." }, 401);
 
-    const supabaseUrl = Deno.env.get('SUPABASE_URL');
-    const serviceRoleKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
+    const supabaseUrl = Deno.env.get("SUPABASE_URL");
+    const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
     if (!supabaseUrl || !serviceRoleKey) {
-      throw new Error('Supabase admin environment is not configured.');
+      throw new Error("Supabase admin environment is not configured.");
     }
 
     const adminClient = createClient(supabaseUrl, serviceRoleKey, {
       auth: { persistSession: false, autoRefreshToken: false },
     });
 
-    const { data: isAdmin, error: roleError } = await adminClient.rpc('is_admin', { _user_id: user.id });
+    const { data: isAdmin, error: roleError } = await adminClient.rpc("is_admin", { _user_id: user.id });
     if (roleError || !isAdmin) {
-      return jsonResponse(req, { error: 'Bu işlem için yönetici yetkisi gerekir.' }, 403);
+      return jsonResponse(req, { error: "Bu işlem için yönetici yetkisi gerekir." }, 403);
     }
 
     await enforceRateLimit(adminClient, `send_notification:${user.id}`, 10, 600);
 
     const body = await readJsonBody<NotificationPayload>(req, 100_000);
-    const title = typeof body.title === 'string' ? body.title.replace(/<[^>]*>/g, '').trim().slice(0, 120) : '';
+    const title =
+      typeof body.title === "string"
+        ? body.title
+            .replace(/<[^>]*>/g, "")
+            .trim()
+            .slice(0, 120)
+        : "";
     const cleanContent =
-      typeof body.content === 'string' ? body.content.replace(/<[^>]*>/g, '').trim().slice(0, 180) : '';
+      typeof body.content === "string"
+        ? body.content
+            .replace(/<[^>]*>/g, "")
+            .trim()
+            .slice(0, 180)
+        : "";
 
     if (!title || !cleanContent) {
-      throw new RequestError('Başlık ve içerik zorunludur.', 400);
+      throw new RequestError("Başlık ve içerik zorunludur.", 400);
     }
 
     const targetUrl = sanitizeNotificationUrl(body.url);
 
-    const restApiKey = Deno.env.get('ONESIGNAL_REST_API_KEY')?.trim();
+    const restApiKey = Deno.env
+      .get("ONESIGNAL_REST_API_KEY")
+      ?.trim()
+      .replace(/^(?:Key|Basic)\s+/i, "");
     if (!restApiKey) {
-      console.warn('Push service credentials not configured on server.');
-      return jsonResponse(req, { success: false, reason: 'push_not_configured' }, 200);
+      console.warn("Push service credentials not configured on server.");
+      return jsonResponse(req, { success: false, reason: "push_not_configured" }, 200);
     }
 
-    let result = await dispatchToOneSignal(restApiKey, ['Total Subscriptions'], title, cleanContent, targetUrl);
+    let result = await dispatchToOneSignal(restApiKey, ["Total Subscriptions"], title, cleanContent, targetUrl);
     if (!result.ok && result.hasSegmentError) {
-      result = await dispatchToOneSignal(restApiKey, ['Subscribed Users'], title, cleanContent, targetUrl);
+      result = await dispatchToOneSignal(restApiKey, ["Subscribed Users"], title, cleanContent, targetUrl);
     }
 
     return jsonResponse(req, { success: result.ok, status: result.status, reason: result.reason });
   } catch (error) {
     if (error instanceof RequestError) return jsonResponse(req, { error: error.message }, error.status);
-    console.error('send-notification request failed');
-    return jsonResponse(req, { error: 'Bildirim gönderilemedi.' }, 500);
+    console.error("send-notification request failed");
+    return jsonResponse(req, { error: "Bildirim gönderilemedi." }, 500);
   }
 });
