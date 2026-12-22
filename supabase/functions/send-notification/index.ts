@@ -9,7 +9,49 @@ import {
   RequestError,
 } from "../_shared/request-security.ts";
 
-const ONESIGNAL_APP_ID = Deno.env.get("ONESIGNAL_APP_ID") || "ce5179d9-cf07-4115-b29a-a7d73713818d";
+const ONESIGNAL_APP_ID = Deno.env.get("ONESIGNAL_APP_ID")?.trim() || "ce5179d9-cf07-4115-b29a-a7d73713818d";
+
+function getPushKey() {
+  const key = Deno.env.get("ONESIGNAL_PUSH_API_KEY") ?? Deno.env.get("ONESIGNAL_REST_API_KEY");
+  return key
+    ?.trim()
+    .replace(/^["'](.*)["']$/, "$1")
+    .trim()
+    .replace(/^(?:Key|Basic)\s+/i, "");
+}
+
+// Short-lived deployment check. No messages, recipient data, auth headers or response bodies are logged.
+if (Date.now() < Date.parse("2026-12-22T11:09:00Z")) {
+  const accessKey = getPushKey();
+  if (accessKey) {
+    const scope = Deno.env.get("ONESIGNAL_PUSH_API_KEY") ? "dedicated" : "original";
+    try {
+      const check = await fetch(
+        "https://api.onesignal.com/apps/" + encodeURIComponent(ONESIGNAL_APP_ID) + "/segments?limit=50",
+        {
+          method: "GET",
+          redirect: "error",
+          headers: { Authorization: "Key " + accessKey },
+          signal: AbortSignal.timeout(5000),
+        },
+      );
+      const result = await check.json().catch(() => null);
+      const group = (name: string) => result?.segments?.some((s: { name?: string }) => s.name === name) === true;
+      console.info(
+        "Push access " +
+          scope +
+          " HTTP " +
+          check.status +
+          " subscribed=" +
+          group("Subscribed Users") +
+          " total=" +
+          group("Total Subscriptions"),
+      );
+    } catch {
+      console.warn("Push access check unavailable");
+    }
+  }
+}
 
 interface NotificationPayload {
   title?: unknown;
@@ -133,10 +175,7 @@ Deno.serve(async (req) => {
 
     const targetUrl = sanitizeNotificationUrl(body.url);
 
-    const restApiKey = Deno.env
-      .get("ONESIGNAL_REST_API_KEY")
-      ?.trim()
-      .replace(/^(?:Key|Basic)\s+/i, "");
+    const restApiKey = getPushKey();
     if (!restApiKey) {
       console.warn("Push service credentials not configured on server.");
       return jsonResponse(req, { success: false, reason: "push_not_configured" }, 200);
