@@ -125,4 +125,48 @@ describe('SystemGate & Maintenance Recognition', () => {
     expect(screen.getByText('500')).toBeInTheDocument();
     expect(screen.getByText('Sunucu Arızası')).toBeInTheDocument();
   });
+
+  it.each(['/', '/study', '/notes', '/register', '/messages'])('shows the 26.12 release on %s and restores the requested page on reopening', (path) => {
+    mockUseAuth.mockReturnValue({ isAdmin: false, loading: false });
+    const closed = { systemOpen: false, closureMode: 'announcement', closureTitle: '26.12 · Büyük güncelleme', closureMessage: 'Kısa bir ara.' };
+    mockUseSystemStatus.mockReturnValue(closed);
+    const renderPage = () => (
+      <MemoryRouter initialEntries={[path]}>
+        <SystemGate><div>Asıl sayfa</div></SystemGate>
+      </MemoryRouter>
+    );
+    const { rerender } = render(renderPage());
+    expect(screen.queryByText('Asıl sayfa')).not.toBeInTheDocument();
+    expect(screen.getByAltText('26.12')).toBeInTheDocument();
+    expect(screen.getByAltText('EconNotes')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /Büyük güncelleme çok yakında/ })).toBeInTheDocument();
+    expect(screen.getByText('Kısa bir ara.')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Yönetici girişi' })).toHaveAttribute('href', '/login');
+    mockUseSystemStatus.mockReturnValue({ ...closed, systemOpen: true });
+    rerender(renderPage());
+    expect(screen.getByText('Asıl sayfa')).toBeInTheDocument();
+    expect(screen.queryByAltText('26.12')).not.toBeInTheDocument();
+  });
+
+  it.each(['/login', '/admin', '/forgot-password', '/reset-password'])('preserves the authentication route %s', (path) => {
+    mockUseAuth.mockReturnValue({ isAdmin: false, loading: false });
+    mockUseSystemStatus.mockReturnValue({ systemOpen: false, closureMode: 'announcement', closureTitle: '26.12' });
+    render(<MemoryRouter initialEntries={[path]}><SystemGate>Giriş ekranı</SystemGate></MemoryRouter>);
+    expect(screen.getByText('Giriş ekranı')).toBeInTheDocument();
+  });
+
+  it('keeps the page available to administrators during 26.12', () => {
+    mockUseAuth.mockReturnValue({ isAdmin: true, loading: false });
+    mockUseSystemStatus.mockReturnValue({ systemOpen: false, closureMode: 'announcement', closureTitle: '26.12' });
+    render(<MemoryRouter initialEntries={['/study']}><SystemGate>Dersler</SystemGate></MemoryRouter>);
+    expect(screen.getByText('Dersler')).toBeInTheDocument();
+  });
+
+  it('waits for the initial read without exposing the page', () => {
+    mockUseAuth.mockReturnValue({ isAdmin: false, loading: false });
+    mockUseSystemStatus.mockReturnValue({ systemOpen: null, backendReachable: true });
+    render(<MemoryRouter><SystemGate>Asıl sayfa</SystemGate></MemoryRouter>);
+    expect(screen.queryByText('Asıl sayfa')).not.toBeInTheDocument();
+    expect(screen.getByRole('status')).toBeInTheDocument();
+  });
 });

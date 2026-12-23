@@ -994,7 +994,7 @@ const AdminPanel = () => {
                     <SelectItem value="maintenance">🌴 GTA 6 Güncelleme / Bakım Teması</SelectItem>
                     <SelectItem value="gta6">🎮 GTA VI Özel Güncelleme Ekranı</SelectItem>
                     <SelectItem value="summer">☀️ Yaz Tatili</SelectItem>
-                    <SelectItem value="announcement">📣 Duyuru (GTA 6 Teması)</SelectItem>
+                    <SelectItem value="announcement">Duyuru (26.12 destekli)</SelectItem>
                     <SelectItem value="fatal_error">🔴 Sunucu Hatası (Fatal Error)</SelectItem>
                   </SelectContent>
                 </Select>
@@ -1037,7 +1037,7 @@ const AdminPanel = () => {
                   onClick={() => setShowGtaPreview(true)}
                 >
                   <Sparkles className="h-3.5 w-3.5 shrink-0" />
-                  <span>GTA 6 Ekranını Önizle</span>
+                  <span>Güncelleme ekranını önizle</span>
                 </Button>
               )}
               {closureMode === 'fatal_error' && (
@@ -2572,7 +2572,7 @@ const AdminPanel = () => {
             <div className="flex items-center gap-2 px-2">
               <span className="h-2.5 w-2.5 rounded-full bg-amber-400 animate-ping" />
               <span className="text-xs font-mono text-amber-200 font-bold uppercase tracking-wider">
-                GTA 6 GÜNCELLEME ÖNİZLEME
+                GÜNCELLEME ÖNİZLEMESİ
               </span>
             </div>
             <Button

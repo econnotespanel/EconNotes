@@ -33,11 +33,27 @@ const SystemGate = ({ children }: { children: React.ReactNode }) => {
     closureMessage,
     closureImageUrl,
     closureMode,
-  } = useSystemStatus();
+    backendReachable,
+    retryNow,
+  } = useSystemStatus(true);
 
   // 1. Administrative routes always accessible
   if (ADMIN_ACCESSIBLE_PATHS.some((path) => pathname === path || pathname.startsWith(`${path}/`))) {
     return <>{children}</>;
+  }
+
+  // Never mount the requested page while we are still checking maintenance status.
+  if (systemOpen === null && !isAdmin) {
+    return (
+      <div className="min-h-[100dvh] grid place-content-center gap-4 text-center px-6" role="status">
+        {backendReachable ? 'EconNotes yükleniyor…' : (
+          <>
+            <p>Şu anda sistem durumu alınamıyor.</p>
+            <button className="font-semibold text-primary" type="button" onClick={retryNow}>Tekrar dene</button>
+          </>
+        )}
+      </div>
+    );
   }
 
   // 2. When system is closed/in maintenance (wait for authLoading so admins don't get flashed MaintenanceScreen):

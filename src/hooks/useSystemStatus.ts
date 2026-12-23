@@ -13,11 +13,11 @@ export interface SystemStatus {
   retryNow: () => void;
 }
 
-export const useSystemStatus = (): SystemStatus => {
+export const useSystemStatus = (waitForFirstRead = false): SystemStatus => {
   const [backendReachable, setBackendReachable] = useState(true);
   const [retryTick, setRetryTick] = useState(0);
   const [state, setState] = useState<Omit<SystemStatus, 'backendReachable' | 'retryNow'>>({
-    systemOpen: true,
+    systemOpen: waitForFirstRead ? null : true,
     closedUntil: null,
     closureTitle: null,
     closureMessage: null,
@@ -60,7 +60,10 @@ export const useSystemStatus = (): SystemStatus => {
         } else if (primaryRes.error) {
           // 2. Yedek olarak system_settings tablosunu kontrol et
           const fallbackReq = (supabase as any).from('system_settings').select('*').limit(1).maybeSingle();
-          const fallbackRes = await fallbackReq;
+          const fallbackRes = await Promise.race([
+            fallbackReq,
+            new Promise<{ data: null }>((resolve) => window.setTimeout(() => resolve({ data: null }), 5000)),
+          ]);
           if (fallbackRes.data) rawData = fallbackRes.data;
         }
 

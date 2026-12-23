@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="11 0 1200 404" width="1200" height="404">
+  <title>26.12</title>
+  <defs>
+    <linearGradient id="ice" x1="0" y1="0" x2=".24" y2="1">
+      <stop stop-color="#ceeaff"/><stop offset=".09" stop-color="#81dbff"/>
+      <stop offset=".34" stop-color="#2a9cff"/><stop offset=".6" stop-color="#1752f3"/>
+      <stop offset=".88" stop-color="#1739d1"/><stop offset="1" stop-color="#4584ff"/>
+    </linearGradient>
+    <linearGradient id="edge" x2=".16" y2="1">
+      <stop stop-color="#328df6"/><stop offset=".26" stop-color="#cefbff"/>
+      <stop offset=".58" stop-color="#2062fb"/><stop offset="1" stop-color="#0c27a2"/>
+    </linearGradient>
+    <linearGradient id="light" x1=".05" y1="0" x2=".8" y2="1">
+      <stop stop-color="#fff" stop-opacity=".3"/><stop offset=".28" stop-color="#fff" stop-opacity="0"/>
+      <stop offset=".65" stop-color="#9cfaff" stop-opacity=".84"/><stop offset="1" stop-color="#90bcff" stop-opacity=".18"/>
+    </linearGradient>
+    <linearGradient id="line" x2="1" y2="0">
+      <stop stop-color="#56aaff" stop-opacity="0"/><stop offset=".14" stop-color="#1486fd"/>
+      <stop offset=".76" stop-color="#08c8ff"/><stop offset="1" stop-color="#4478ff" stop-opacity="0"/>
+    </linearGradient>
+    <radialGradient id="lens" cx=".35" cy=".15" r=".85">
+      <stop stop-color="#59e6ff"/><stop offset=".55" stop-color="#157bff"/><stop offset=".91" stop-color="#183cdc"/><stop offset="1" stop-color="#478cff"/>
+    </radialGradient>
+    <path id="two" d="M171 148C171 87 215 50 278 50C341 50 381 85 381 139C381 181 352 210 315 240L251 290H384V343H171V298L279 207C309 182 323 163 323 141C323 116 305 101 277 101C248 101 229 119 229 148Z"/>
+    <path id="six" fill-rule="evenodd" d="M469 170C487 153 511 146 538 146C593 146 636 187 636 244C636 306 588 349 522 349C451 349 406 299 406 211C406 109 452 50 530 50C584 50 622 79 631 125H571C565 108 550 99 529 99C495 99 475 126 469 170ZM468 248C468 279 490 300 522 300C554 300 577 278 577 247C577 216 555 194 523 194C491 194 468 217 468 248Z"/>
+    <path id="one" d="M710 110L797 55H846V343H786V122L710 167Z" transform="translate(-30)"/>
+    <g id="numbers" stroke-linejoin="round">
+      <use xlink:href="#two"/><use xlink:href="#six"/><use xlink:href="#one"/><use xlink:href="#two" x="677"/>
+    </g>
+    <mask id="face"><use xlink:href="#numbers" fill="white"/></mask>
+    <path id="trend" d="M0 313C139 314 173 216 307 230S475 277 590 180S774 190 892 140S1025 48 1200 48"/>
+    <linearGradient id="glint">
+      <stop stop-color="white" stop-opacity="0"/><stop offset=".56" stop-color="white" stop-opacity=".38"/><stop offset=".61" stop-color="white" stop-opacity=".1"/><stop offset="1" stop-color="white" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+  <use xlink:href="#trend" stroke="url(#line)" stroke-width="2" fill="none"/>
+  <g stroke="#2a93ff" fill="#f5fcff" stroke-width="2.5">
+    <circle cx="118" cy="283" r="6"/><circle cx="1096" cy="57" r="6"/>
+  </g>
+  <use xlink:href="#numbers" transform="translate(0 5)" fill="#1d4ace" stroke="#2340c5" stroke-width="2"/>
+  <use xlink:href="#numbers" fill="url(#ice)" stroke="url(#edge)" stroke-width="4"/>
+  <g mask="url(#face)">
+    <path d="M105 267Q311 89 602 155T1082 57V0H105Z" fill="url(#light)"/>
+    <path d="M104 306Q349 175 593 253T1100 165V393H104Z" fill="url(#light)" opacity=".35"/>
+    <use xlink:href="#trend" stroke="#8decff" opacity=".45" stroke-width="12" fill="none"/>
+    <use xlink:href="#trend" stroke="white" stroke-width="2.5" fill="none"/>
+    <use xlink:href="#numbers" fill="none" stroke="#fff" opacity=".65" stroke-width="4"/>
+    <path class="glint" fill="url(#glint)" d="M-150 0H60L-120 390H-330Z"/>
+  </g>
+  <g transform="translate(701 312)">
+    <circle r="36" fill="url(#lens)" stroke="#187dff" stroke-width="1"/>
+    <circle r="32" fill="none" stroke="white" stroke-opacity=".48"/>
+    <path d="M23 -24L-18 -5L-6 4L-23 25L18 4L6 -5Z" fill="white"/>
+  </g>
+  <style>
+    @media (prefers-reduced-motion:no-preference) {
+      .glint { animation: sweep 3.4s .4s ease-in-out 1 both; }
+      @keyframes sweep { to { transform:translateX(1550px) } }
+    }
+  </style>
+</svg>

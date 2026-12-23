@@ -1,0 +1,132 @@
+/* Keep this view independent of seasonal decorations, navigation and the active theme. */
+.en-release {
+  position: fixed;
+  inset: 0;
+  z-index: 10010;
+  overflow: auto;
+  overscroll-behavior: contain;
+  color-scheme: light;
+  color: #0b1c41;
+  background:
+    radial-gradient(ellipse at 100% 32%, #deefffbf, transparent 46%),
+    radial-gradient(ellipse at 0% 58%, #e4f5ffbd, transparent 45%),
+    linear-gradient(#fff 12%, #f7fbff 60%, #fff);
+  font-family: Inter, system-ui, sans-serif;
+  text-align: center;
+}
+.en-release__layout {
+  min-height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  gap: clamp(1.5rem, 4vh, 4rem);
+  padding: max(env(safe-area-inset-top), clamp(1.75rem, 6vh, 6rem)) 0
+           max(env(safe-area-inset-bottom), clamp(1rem, 3.5vh, 3rem));
+}
+/* The original square wordmark includes white margins. Show its lettering at the
+   original aspect ratio and blend the white into the backdrop. */
+.en-release__brand {
+  width: clamp(154px, 16vw, 215px);
+  aspect-ratio: 1090 / 230;
+  position: relative;
+  overflow: hidden;
+  mix-blend-mode: multiply;
+}
+.en-release__brand img {
+  position: absolute;
+  width: 183.486%;
+  max-width: none;
+  height: auto;
+  left: -31.28%;
+  top: -372.6%;
+}
+.en-release__content {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding-bottom: min(4vh, 48px);
+}
+.en-release__art {
+  position: relative;
+  width: min(94vw, 104vh, 965px);
+  isolation: isolate;
+}
+.en-release__art::before {
+  content: '';
+  position: absolute;
+  inset: -16% 0 -5%;
+  z-index: -1;
+  background: radial-gradient(circle, #267ef343 1px, transparent 1.15px) center / 18px 18px;
+  mask-image: radial-gradient(ellipse, black, transparent 71%);
+}
+.en-release__art::after {
+  content: '';
+  position: absolute;
+  bottom: 3%;
+  left: 10%;
+  width: 80%;
+  height: 10%;
+  z-index: -1;
+  background: radial-gradient(ellipse, #428aff33, transparent 70%);
+  filter: blur(6px);
+}
+.en-release__art img { width: 100%; height: auto; display: block; }
+.en-release h1 {
+  margin: clamp(1rem, 3.3vh, 2.75rem) 1rem 0;
+  font-size: clamp(1.8rem, 3.45vw, 3.6rem);
+  line-height: 1.1;
+  font-weight: 700;
+  letter-spacing: -.055em;
+  text-wrap: balance;
+}
+.en-release h1 span { color: #225ce5; white-space: nowrap; }
+.en-release p {
+  margin: 1.1rem 1.5rem 0;
+  max-width: 32rem;
+  color: #465c7b;
+  font-size: clamp(.93rem, 1.2vw, 1.05rem);
+  line-height: 1.65;
+  text-wrap: pretty;
+  overflow-wrap: anywhere;
+}
+.en-release button, .en-release__login {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: .55rem;
+  border-radius: 999px;
+  min-height: 44px;
+  font-weight: 550;
+  line-height: 1.4;
+  padding: .75rem 1.3rem;
+  transition: box-shadow .2s, color .2s;
+}
+.en-release button {
+  margin-top: clamp(1.4rem, 3.8vh, 2.4rem);
+  background: linear-gradient(110deg, #1749d2, #0667db);
+  box-shadow: 0 6px 22px #2159d52b, inset 0 1px #ffffff36;
+  color: white;
+  font-size: .9rem;
+}
+.en-release button:hover { box-shadow: 0 7px 24px #1759df51; }
+.en-release__login { color: #546982; font-size: .82rem; }
+.en-release__login:hover { color: #1855dd; }
+.en-release :is(a, button):focus-visible { outline: 3px solid #144bbf; outline-offset: 4px; }
+@media (max-width: 640px) {
+  .en-release__art { width: min(100%, 105vh); }
+  .en-release h1 { font-size: clamp(1.65rem, 8.3vw, 2.65rem); }
+  .en-release h1 span { display: block; }
+  .en-release p { max-width: 24rem; }
+}
+@media (max-height: 550px) {
+  .en-release__layout { padding-top: max(env(safe-area-inset-top), 18px); gap: 12px; }
+  .en-release__art { width: min(72vh, 95vw); }
+  .en-release__content { padding-bottom: 0; }
+  .en-release h1 { margin-top: .4rem; font-size: 1.6rem; }
+  .en-release p, .en-release button { margin-top: .8rem; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .en-release button, .en-release__login { transition: none; }
+}

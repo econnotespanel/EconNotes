@@ -17,6 +17,7 @@ import {
   GraduationCap,
   Sparkles,
 } from 'lucide-react';
+import ReleaseAnnouncement from './ReleaseAnnouncement';
 import EconLogo from '@/components/EconLogo';
 import FatalErrorScreen from '@/components/FatalErrorScreen';
 import econNotesEMark from '@/assets/econnotes-e-mark.png';
@@ -35,7 +36,14 @@ interface MaintenanceScreenProps {
   mode?: string | null;
 }
 
-export const MaintenanceScreen: React.FC<MaintenanceScreenProps> = ({
+export const MaintenanceScreen: React.FC<MaintenanceScreenProps> = (props) => {
+  if (props.mode === 'announcement' && /^26\.12(?:\s|$)/.test(props.title?.trim() || '')) {
+    return <ReleaseAnnouncement message={props.message} />;
+  }
+  return <StandardMaintenanceScreen {...props} />;
+};
+
+const StandardMaintenanceScreen: React.FC<MaintenanceScreenProps> = ({
   closedUntil,
   title,
   message,
