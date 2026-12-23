@@ -1,3 +1,4 @@
+import { noteLink } from '@/lib/studyDay';
 import { CourseFolder, DocumentCover } from '@/components/notes/CourseFolder';
 import Layout from '@/components/Layout';
 import PageHeader from '@/components/PageHeader';
@@ -1618,6 +1619,12 @@ const Notes = () => {
                                     <Download className="h-3 w-3 mr-1" />
                                   )} İndir
                                 </Button>
+                                {note.status === 'approved' && (
+                                  <Button size="sm" variant="outline" className="border-primary/30 text-primary"
+                                    onClick={() => navigate(noteLink(note.id))}>
+                                    <Sparkles className="mr-1.5 size-3.5" />Bu nottan 3 soru
+                                  </Button>
+                                )}
                                 {isPreviewable(note.file_type, note.file_url, note.file_name) && (
                                   <Button
                                     size="sm"
@@ -1798,6 +1805,14 @@ const Notes = () => {
                   </DialogClose>
                 </div>
               </DialogHeader>
+              {previewNote?.status === 'approved' && (
+                <button type="button" onClick={() => {
+                  if (previewUrl.startsWith('blob:')) URL.revokeObjectURL(previewUrl);
+                  navigate(noteLink(previewNote.id));
+                }} className="flex min-h-11 shrink-0 items-center justify-center gap-2 bg-blue-700 px-3 text-sm font-semibold text-white hover:bg-blue-800">
+                  <Sparkles className="size-4" />Bu nottan 3 soru
+                </button>
+              )}
               <div
                 onContextMenu={(e) => e.preventDefault()}
                 className="econnotes-ss-protected relative min-h-0 flex-1 w-full overflow-hidden bg-slate-900 p-1.5 sm:p-3 select-none [-webkit-touch-callout:none]"

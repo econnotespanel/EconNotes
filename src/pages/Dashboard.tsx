@@ -1,3 +1,4 @@
+import TodayPanel from '@/components/study/TodayPanel';
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
@@ -826,6 +827,8 @@ const Dashboard = () => {
             </div>
           </div>
         </section>
+
+        {user && !loading && <TodayPanel key={user.id} user={user.id} notes={recentNotes} views={noteViews} />}
 
         {/* 2. FOUR KPI STAT CARDS — ZERO TRUNCATION ON 360px+ MOBILE SCREENS */}
         <section

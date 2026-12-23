@@ -1,3 +1,5 @@
+import { Link } from 'react-router-dom';
+import { tabLink } from '@/lib/studyDay';
 import { useMemo, useState } from 'react';
 import {
   CalendarClock,
@@ -148,6 +150,12 @@ export function NeuralPlannerView({
 
   return (
     <div className="space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border bg-card p-4">
+        <div><h2 className="font-semibold">Çalışma günlüğüm</h2>
+          <p className="text-sm text-muted-foreground">Ders notlarından sınav planı hazırla, yanlışlarını çöz ve gelişimini izle.</p>
+        </div>
+        <Button asChild variant="outline"><Link to={tabLink('plan')}>Sınav Modu</Link></Button>
+      </div>
       {/* Top Planner Settings */}
       <div className="neural-card p-5">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-2">

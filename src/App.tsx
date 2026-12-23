@@ -47,6 +47,7 @@ const LiveClass = lazy(() => import("./pages/LiveClass"));
 const Install = lazy(() => import("./pages/Install"));
 const NotFound = lazy(() => import("./pages/NotFound"));
 const ResetPassword = lazy(() => import("./pages/ResetPassword"));
+const StudyDay = lazy(() => import("./pages/StudyDay"));
 const Study = lazy(() => import("./pages/Study"));
 const Kpss = lazy(() => import("./pages/Kpss"));
 const Welcome = lazy(() => import("./pages/Welcome"));
@@ -156,6 +157,7 @@ const App = () => {
                         <Route path="/admin" element={<AdminRoute><AdminPanel /></AdminRoute>} />
                         <Route path="/about" element={<PageGuard path="/about"><About /></PageGuard>} />
                         <Route path="/assistant" element={<ProtectedRoute><PageGuard path="/assistant"><AcademicAssistant /></PageGuard></ProtectedRoute>} />
+                        <Route path="/study/gunluk" element={<ProtectedRoute><PageGuard path="/study"><StudyDay /></PageGuard></ProtectedRoute>} />
                         <Route path="/study" element={<ProtectedRoute><PageGuard path="/study"><Study /></PageGuard></ProtectedRoute>} />
                         <Route path="/kpss" element={<ProtectedRoute><PageGuard path="/kpss"><Kpss /></PageGuard></ProtectedRoute>} />
                         <Route path="/welcome" element={<Welcome />} />

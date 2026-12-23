@@ -1,3 +1,5 @@
+import { saveGrade } from '@/lib/dailyRecall';
+import { courseFor } from '@/lib/studyDay';
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowRight, BookOpen, Check, CircleCheck, CircleHelp, Clock3, Play,
@@ -27,7 +29,7 @@ export function StudyRehearsal({ material, summary, viewer }: {
   const storage = useMemo(() => sessionKey(viewer || material.user_id || 'guest', material.id, cards),
     [viewer, material.id, material.user_id, cards]);
   if (!cards.length) return null;
-  return <Rehearsal key={storage} storage={storage} cards={cards} material={material} summary={summary} />;
+  return <Rehearsal viewer={viewer || material.user_id} key={storage} storage={storage} cards={cards} material={material} summary={summary} />;
 }
 
 function SourcePassage({ card, showClip }: { card: RecallCard; showClip?: () => void }) {
@@ -54,7 +56,8 @@ function SourcePassage({ card, showClip }: { card: RecallCard; showClip?: () => 
   );
 }
 
-function Rehearsal({ storage, cards, material, summary: source }: {
+function Rehearsal({ storage, cards, material, summary: source, viewer }: {
+  viewer?: string;
   storage: string; cards: RecallCard[]; material: StudyMaterial; summary: SummaryContent;
 }) {
   const [session, setSession] = useState(() => loadSession(storage, cards));
@@ -116,6 +119,12 @@ function Rehearsal({ storage, cards, material, summary: source }: {
     setFeedback({ id, grade, again });
     setComparing(false);
     update(submitGrade(session, grade, Date.now()));
+    if (viewer && grade !== 'pass' && (!material.user_id || material.user_id === viewer)) {
+      const persisted = saveGrade(viewer, {
+        kind:'material', id:material.id, title:material.title, course:courseFor(material),
+      },cards[id],id+1,grade);
+      if (!persisted) setSaved(false);
+    }
   }
 
   function advance() {
