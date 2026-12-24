@@ -192,7 +192,8 @@ describe('Deep study', () => {
     render(<ExternalStudy busy={false} onImport={add} />);
     fireEvent.click(screen.getByText('Dış kaynaktan kişisel not oluştur'));
     fireEvent.change(screen.getByLabelText('Ders konusu'), { target: { value: 'Enflasyon' } });
-    fireEvent.click(screen.getByText('Ara'));
+    expect(screen.queryByLabelText('Kaynak seç')).toBeNull();
+    expect(document.body.textContent).not.toMatch(/OpenStax|Vikipedi|Wikipedia/i);
     fireEvent.click(await screen.findByText('İncele ve seç'));
     await act(async () => {
       fireEvent.click(screen.getByText('Kişisel notumu oluştur'));
@@ -220,11 +221,23 @@ describe('Deep study', () => {
     vi.stubGlobal('fetch', send);
     render(<ExternalStudy busy={false} onImport={add} />);
     fireEvent.click(screen.getByText('Dış kaynaktan kişisel not oluştur'));
-    fireEvent.change(screen.getByLabelText('Kaynak seç'), { target: { value: 'tr' } });
     fireEvent.change(screen.getByLabelText('Ders konusu'), { target: { value: 'faiz & para' } });
     expect(send).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByText('Ara'));
+    fireEvent.click(screen.getByText('İnternette ara'));
     fireEvent.click(await screen.findByText('İncele ve seç'));
+    expect(document.body.textContent).not.toMatch(/OpenStax|Vikipedi|Wikipedia/i);
+    expect(send).toHaveBeenCalledTimes(1);
+    const details = screen.getByText('Kaynak bilgisi');
+    expect(details.closest('details')).not.toHaveAttribute('open');
+    fireEvent.click(details);
+    expect(screen.getByRole('link', { name: 'Özgün metni aç' })).toHaveAttribute(
+      'href',
+      'https://tr.wikipedia.org/?curid=4',
+    );
+    expect(screen.getByRole('link', { name: 'Katkıda bulunanlar' })).toHaveAttribute(
+      'href',
+      expect.stringContaining('action=history'),
+    );
     expect(new URL(send.mock.calls[0][0]).searchParams.get('gsrsearch')).toEqual('faiz & para');
     expect(send.mock.calls[0][1]).toMatchObject({ credentials: 'omit', referrerPolicy: 'no-referrer' });
     expect(add).not.toHaveBeenCalled();
@@ -234,6 +247,53 @@ describe('Deep study', () => {
     const item = add.mock.calls[0][0][0];
     expect(item.text).toContain('https://tr.wikipedia.org/?curid=4');
     expect(item.text).toContain('CC BY-SA');
+    expect(item.text).toContain('action=history');
+    expect(item.text).not.toMatch(/Vikipedi katkıda|Wikipedia katkıda/);
+  });
+  it('tries English automatically only when no usable Turkish results match', async () => {
+    const send = vi
+      .fn()
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ query: { pages: [] } }) })
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ query: { pages: [{ pageid: 8, title: 'Scarcity', extract: text.repeat(5) }] } }),
+      });
+    vi.stubGlobal('fetch', send);
+    render(<ExternalStudy busy={false} onImport={vi.fn()} />);
+    fireEvent.click(screen.getByText('Dış kaynaktan kişisel not oluştur'));
+    fireEvent.change(screen.getByLabelText('Ders konusu'), { target: { value: 'scarcity' } });
+    fireEvent.click(screen.getByText('İnternette ara'));
+    expect(await screen.findByText('Scarcity')).toBeVisible();
+    expect(send.mock.calls.map(([url]) => new URL(url).hostname)).toEqual([
+      'tr.wikipedia.org',
+      'en.wikipedia.org',
+    ]);
+    expect(document.body.textContent).not.toMatch(/OpenStax|Vikipedi|Wikipedia/i);
+    fireEvent.click(screen.getByText('İncele ve seç'));
+    fireEvent.click(screen.getByText('← Sonuçlara dön'));
+    expect(screen.getByText('İncele ve seç')).toBeVisible();
+  });
+  it('keeps local results and drops stale web results when the topic changes', async () => {
+    let release: (result: unknown) => void;
+    const send = vi.fn(
+      () =>
+        new Promise((resolve) => {
+          release = resolve;
+        }),
+    );
+    vi.stubGlobal('fetch', send);
+    render(<ExternalStudy busy={false} onImport={vi.fn()} />);
+    fireEvent.click(screen.getByText('Dış kaynaktan kişisel not oluştur'));
+    const input = screen.getByLabelText('Ders konusu');
+    fireEvent.change(input, { target: { value: 'kıtlık' } });
+    fireEvent.click(screen.getByText('İnternette ara'));
+    fireEvent.change(input, { target: { value: 'regresyon' } });
+    await act(async () => {
+      release({ ok: true, json: async () => ({ query: { pages: [] } }) });
+    });
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(screen.getByText('Doğrusal regresyon ve artıklar')).toBeVisible();
+    expect(screen.queryByText(/yeterli açıklama|tamamlanamadı|uygun sonuç bulunamadı/i)).toBeNull();
   });
   it('does not fabricate notes on an empty search or a failed connection', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false }));

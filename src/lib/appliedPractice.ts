@@ -156,7 +156,7 @@ const usable = (line: string) =>
   !uncertainLine(line) &&
   !garbledText(line) &&
   !line.includes('://') &&
-  !/^(?:Örnek olay ·|Çözüm ·|Kendi cümlelerinle açıkla ·|Kendini sına ·|Bağlantı kur ·|EconNotes tarafından|Ana savın geçerli|Notu kapat\.|Ana fikri ilk kez|Vikipedi katkıda|Wikipedia katkıda)/.test(
+  !/^(?:Örnek olay ·|Çözüm ·|Kendi cümlelerinle açıkla ·|Kendini sına ·|Bağlantı kur ·|EconNotes tarafından|Kaynakça ·|Ana savın geçerli|Notu kapat\.|Ana fikri ilk kez|Vikipedi katkıda|Wikipedia katkıda)/.test(
     line,
   );
 function arrange(answer: string, wrong: string[], key: string) {

@@ -5,10 +5,10 @@ export type Reading = {
   title: string;
   url: string;
   body: string;
-  publisher: 'OpenStax' | 'Vikipedi' | 'Wikipedia';
+  origin: 'local' | 'tr' | 'en';
 };
 export type Goal = 'Kavrama' | 'Sınav' | 'İleri analiz';
-export type Catalog = 'books' | 'tr' | 'en';
+type Language = 'tr' | 'en';
 const root = 'https://openstax.org/books/principles-economics-3e/pages/';
 const books: [string, string, string, string][] = [
   [
@@ -53,20 +53,19 @@ export function findBooks(query: string): Reading[] {
   return books.flatMap(([title, tags, path, body]) => {
     const words = normalize(title + ' ' + tags).split(/\s+/);
     return keys.every((k) => words.some((w) => w.startsWith(k.slice(0, 7))))
-      ? [{ title, url: path.startsWith('https:') ? path : root + path, body, publisher: 'OpenStax' as const }]
+      ? [{ title, url: path.startsWith('https:') ? path : root + path, body, origin: 'local' as const }]
       : [];
   });
 }
 
 export async function searchReadings(
   query: string,
-  catalog: Catalog,
+  language: Language,
   signal: AbortSignal,
 ): Promise<Reading[]> {
   const term = query.trim().replace(/\s+/g, ' ').slice(0, 96);
   if (term.length < 3) return [];
-  if (catalog === 'books') return findBooks(term);
-  const host = catalog === 'en' ? 'https://en.wikipedia.org' : 'https://tr.wikipedia.org';
+  const host = language === 'en' ? 'https://en.wikipedia.org' : 'https://tr.wikipedia.org';
   const params = new URLSearchParams({
     action: 'query',
     format: 'json',
@@ -113,10 +112,18 @@ export async function searchReadings(
       title: p.title.slice(0, 150),
       url: host + '/?curid=' + p.pageid,
       body,
-      publisher: catalog === 'en' ? 'Wikipedia' : 'Vikipedi',
+      origin: language,
     });
   }
   return results;
+}
+
+export const licenseLink = 'https://creativecommons.org/licenses/by-sa/4.0/';
+export function contributorsLink(source: Reading) {
+  const url = new URL(source.url);
+  url.pathname = '/w/index.php';
+  url.searchParams.set('action', 'history');
+  return url.href;
 }
 
 export function personalReading(source: Reading, goal: Goal): ExtractedSourceItem {
@@ -147,7 +154,7 @@ export function personalReading(source: Reading, goal: Goal): ExtractedSourceIte
       'Tahmin doğrusu ŷ = 10 + 2X iken X = 4 ve gözlenen Y = 15 için artık kaçtır?',
       'Tahmin 18 olduğu için artık 15 − 18 = −3 çıkar ve gözlem doğrunun altında kalır.',
     ],
-  ].find(([page]) => source.publisher === 'OpenStax' && source.url.endsWith('/' + page));
+  ].find(([page]) => source.origin === 'local' && source.url.endsWith('/' + page));
   const prompt =
     goal === 'İleri analiz'
       ? 'Ana savın geçerli olduğu koşulları belirle. Bir koşul değiştiğinde sonucun nasıl farklılaşacağını bir karşı örnekle tartış.'
@@ -156,10 +163,14 @@ export function personalReading(source: Reading, goal: Goal): ExtractedSourceIte
         : 'Ana fikri ilk kez duyan birine kendi sözlerinle anlat. Günlük hayattan bir örnekle anlamını sınayabilirsin.';
   const study = worked && goal !== 'Kavrama' ? ['Örnek olay · ' + worked[1], 'Çözüm · ' + worked[2]] : [];
   const attribution =
-    source.publisher === 'OpenStax'
-      ? 'EconNotes tarafından hazırlanan Türkçe çalışma notu. İleri okuma için OpenStax'
-      : source.publisher +
-        ' katkıda bulunanlar · Giriş bölümünden düzenlenmiş alıntı · CC BY-SA 4.0 https://creativecommons.org/licenses/by-sa/4.0/';
+    source.origin === 'local'
+      ? 'Kaynakça · İleri okuma'
+      : 'Kaynakça · ' +
+        source.title +
+        ' · Katkıda bulunanlar ve sürüm geçmişi\n' +
+        contributorsLink(source) +
+        '\nGiriş bölümünden düzenlenmiş alıntı · CC BY-SA 4.0 ' +
+        licenseLink;
   // Turn a longer reading into a retrieval task without inventing extra facts.
   const passages = source.body
     .split(/(?<=[.!?])\s+/u)
