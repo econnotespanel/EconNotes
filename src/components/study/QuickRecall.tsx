@@ -1,3 +1,4 @@
+import { StepHints } from '@/components/study/StepHints';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowRight, BookOpen, Loader2 } from 'lucide-react';
@@ -52,6 +53,7 @@ function Question({
       >
         {q.prompt}
       </h2>
+      {!revealed && <StepHints key={q.prompt} hints={q.hints} />}
       {options?.length ? (
         <fieldset disabled={revealed} className="grid min-w-0 gap-2.5">
           <legend className="sr-only">Cevabını seç</legend>
@@ -117,6 +119,7 @@ function Question({
           </p>
           <p className="break-words">
             <strong>Yanıt</strong> · {q.answer}
+            {q.solution && <span className="mt-2 block leading-6">{q.solution}</span>}
           </p>
           <div className="flex items-center gap-2 text-xs font-bold text-muted-foreground">
             <BookOpen className="size-4 shrink-0" /> {q.ref || 'Notta geçen ifade'}

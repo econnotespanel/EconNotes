@@ -17,6 +17,9 @@ export interface StudyRequest {
   pace: VideoScenarioPlan['speechPace'];
 }
 export interface GuideQuestion {
+  hints?: string[];
+  solution?: string;
+  application?: boolean;
   format: GuideFormat;
   ref: string;
   sectionRef?: string;
@@ -270,6 +273,7 @@ export interface SummaryContent {
 }
 
 export interface QuizQuestion {
+  hints?: string[];
   id?: string;
   type: 'multiple_choice' | 'short_answer';
   question: string;

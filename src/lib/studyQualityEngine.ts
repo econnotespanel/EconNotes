@@ -1,3 +1,4 @@
+import { requiresReasoning } from './appliedPractice';
 /**
  * EconNotes Study Quality, Semantic Deduplication, History & Alignment Engine
  *
@@ -1275,6 +1276,11 @@ export function validateQuizBatch(
       bloomLevel: typeof rec.bloomLevel === 'string' ? rec.bloomLevel : undefined,
     });
 
+    if (params.requestedDifficulty === 'hard' && !requiresReasoning(rawQuestion, explanation || sampleAnswer)) {
+      rejected.push({question:rawQuestion.slice(0,140),reasons:['insufficient_reasoning']});
+      continue;
+    }
+
     // CHECK 7: Source Section & Page Provenance Attribution
     const located = locateSourceReference(anchors, `${rawQuestion} ${answerText} ${explanation}`);
     const sourceSection = String(rec.sourceSection || '').trim() || located.sourceSection || String(rec.topic || '').trim() || undefined;
@@ -1292,6 +1298,10 @@ export function validateQuizBatch(
         isShort && Array.isArray(rec.rubric)
           ? rec.rubric.map(String).filter(Boolean).slice(0, 5)
           : undefined,
+      hints: Array.isArray(rec.hints) ? rec.hints.filter((v): v is string =>
+        typeof v === 'string' && v.length >= 12 && v.length < 260 &&
+        !v.toLocaleLowerCase('tr').includes(answerText.toLocaleLowerCase('tr')) &&
+        !/doğru (cevap|şık|yanıt)/iu.test(v)).slice(0,2) : undefined,
       explanation: explanation || sampleAnswer || '',
       distractorExplanations: isShort ? undefined : cleanedDistractorExplanations,
       topic,

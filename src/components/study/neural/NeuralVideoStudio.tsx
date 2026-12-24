@@ -1,3 +1,5 @@
+import { CoachDrawer } from './NeuralCoachPanel';
+import { questionFocus, type Focus, type Prompt } from '@/lib/studyCoachFocus';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
@@ -101,7 +103,6 @@ export interface NeuralVideoStudioProps {
   reviewClip?: boolean;
   onClose?: () => void;
   onReport?: () => void;
-  onOpenCoach?: () => void;
 }
 
 type StudioLayoutMode = 'standard' | 'whiteboard' | 'focus';
@@ -161,7 +162,6 @@ const VideoPlayer: React.FC<NeuralVideoStudioProps & { studio: StudioContent }> 
   reviewClip,
   onClose,
   onReport,
-  onOpenCoach,
 }) => {
   const { scenes, totalDurationSec, keyFacts, examQuestions, matchingPairs } = studio;
 
@@ -234,6 +234,7 @@ const VideoPlayer: React.FC<NeuralVideoStudioProps & { studio: StudioContent }> 
   const [drawerTab, setDrawerTab] = useState<DrawerTab>('chapters');
   const [chapterPopoverOpen, setChapterPopoverOpen] = useState(false);
   const [speedMenuOpen, setSpeedMenuOpen] = useState(false);
+  const [coach,setCoach]=useState<{focus:Focus;prompt?:Prompt} | null>(null);
   const [activeOverlay, setActiveOverlay] = useState<ActiveOverlay>(null);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [isRecordingWebm, setIsRecordingWebm] = useState(false);
@@ -294,6 +295,13 @@ const VideoPlayer: React.FC<NeuralVideoStudioProps & { studio: StudioContent }> 
   }, [running, cursorKey, seekVersion, reviewClip]);
 
   const activeScene = scenes[activeSceneIndex] || scenes[0];
+  const openCoach=(text?:string,focus?:Focus)=>{
+    setIsPlaying(false);
+    setCoach({
+      focus:focus||{title:activeScene.title,text:activeScene.narration||activeScene.sentences.join(' ')},
+      prompt:text?{id:Date.now(),text,mode:focus?.explanation?'step_by_step':'socratic'}:undefined,
+    });
+  };
   const activeSentence = positionFromElapsed(activeScene, elapsedSceneTime).sentenceIndex;
 
   const deviceOnly = offline || a11y.lowDataMode;
@@ -1624,22 +1632,11 @@ const VideoPlayer: React.FC<NeuralVideoStudioProps & { studio: StudioContent }> 
               )}
             </div>
 
-            {onOpenCoach && (
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                onClick={() => {
-                  setIsPlaying(false);
-                  onOpenCoach();
-                }}
-                className="hidden lg:inline-flex h-8 gap-1 border-cyan-400/30 bg-cyan-500/10 px-2.5 text-xs text-cyan-200 hover:bg-cyan-500/20"
-              >
-                <Send className="h-3 w-3" />
-                AI Koç
-              </Button>
-            )}
-
+            <Button type="button" size="sm" variant="outline" aria-label="AI Koç"
+              onClick={()=>openCoach()}
+              className="h-9 gap-1 border-blue-400/40 bg-blue-500/15 px-2 text-xs text-blue-100 hover:bg-blue-600/40">
+              <Send className="size-4"/><span className="hidden sm:inline">AI Koç</span>
+            </Button>
             <Button
               type="button"
               size="sm"
@@ -1654,6 +1651,7 @@ const VideoPlayer: React.FC<NeuralVideoStudioProps & { studio: StudioContent }> 
         </div>
       </footer>
 
+      {coach && <CoachDrawer material={{...material, material_type:'video', content:{}}} focus={coach.focus} injectedPrompt={coach.prompt} onClose={()=>setCoach(null)}/>}
       {/* Modallar */}
       {activeOverlay === 'wrapup' && (
         <LessonWrapUp
@@ -1662,6 +1660,8 @@ const VideoPlayer: React.FC<NeuralVideoStudioProps & { studio: StudioContent }> 
           scenes={scenes}
           matchingPairs={matchingPairs}
           examQuestions={examQuestions}
+          onCoach={(q,answered,choice)=>openCoach( answered ? 'Çözümdeki adımları ve en olası hatayı açıkla.' : 'Bu soru için bir başlangıç ipucu ver.',
+            questionFocus({...q,type:'multiple_choice',topic:scenes[q.sceneIndex]?.title},answered,choice))}
           keyFacts={keyFacts}
           onClose={() => setActiveOverlay(null)}
           onReplayLesson={() => {
@@ -1694,14 +1694,7 @@ const VideoPlayer: React.FC<NeuralVideoStudioProps & { studio: StudioContent }> 
         <InteractiveEconomicsLab
           courseTitle={material.course || studio.title}
           onClose={() => setActiveOverlay(null)}
-          onAskCoach={
-            onOpenCoach
-              ? () => {
-                  setActiveOverlay(null);
-                  onOpenCoach();
-                }
-              : undefined
-          }
+          onAskCoach={text=>{setActiveOverlay(null);openCoach(text);}}
         />
       )}
 

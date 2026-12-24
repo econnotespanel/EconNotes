@@ -26,7 +26,7 @@ export function lessonFromGuide(summary: SummaryContent, plan: VideoScenarioPlan
     if (!q.options?.length) return [];
     const correctIndex = q.options.findIndex(o => o.toLocaleLowerCase('tr-TR') === q.answer.toLocaleLowerCase('tr-TR'));
     if (correctIndex < 0) return [];
-    return [{ question: q.prompt, correctIndex, options: q.options, explanation: q.answer + ' · ' + q.ref,
+    return [{ question: q.prompt, correctIndex, options: q.options, hints: q.hints, explanation: (q.solution || q.answer) + ' · ' + q.ref,
       sceneIndex: Math.max(0, scenes.findIndex(s => s.ref === (q.sectionRef || q.ref))) }];
   });
   return {

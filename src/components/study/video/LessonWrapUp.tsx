@@ -1,3 +1,4 @@
+import { StepHints } from '@/components/study/StepHints';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   CheckCircle2,
@@ -29,6 +30,7 @@ interface LessonWrapUpProps {
   onReplayLesson: () => void;
   onJumpToScene: (sceneIndex: number) => void;
   onDownloadNotes: () => void;
+  onCoach?: (question:ExamQuestion,answered:boolean,choice?:number)=>void;
   onPrintNotes?: () => void;
 }
 
@@ -56,7 +58,7 @@ export const LessonWrapUp: React.FC<LessonWrapUpProps> = ({
   onReplayLesson,
   onJumpToScene,
   onDownloadNotes,
-  onPrintNotes,
+  onPrintNotes,onCoach,
 }) => {
   const [activeTab, setActiveTab] = useState<WrapTab>(
     matchingPairs.length >= 2 ? 'matching' : examQuestions.length > 0 ? 'questions' : 'summary',
@@ -643,8 +645,12 @@ export const LessonWrapUp: React.FC<LessonWrapUpProps> = ({
                 <h3 className="whitespace-normal break-words text-sm sm:text-base font-bold leading-relaxed text-white">
                   {currentQ.question}
                 </h3>
-
-                <div className="space-y-2.5">
+                {answers[qIndex] === undefined && <div className="dark text-white"><StepHints key={qIndex} hints={currentQ.hints} /></div>}
+                {onCoach && <button type="button" className="my-2 min-h-10 rounded-xl border border-blue-400/40 bg-blue-500/10 px-4 text-sm font-semibold text-blue-100"
+                  onClick={()=>onCoach(currentQ,answers[qIndex]!==undefined,answers[qIndex])}>
+                  {answers[qIndex] === undefined ? 'AI Koç’tan ipucu al' : 'AI Koç ile çözümü incele'}
+                </button>}
+                <div className="grid gap-2">
                   {currentQ.options.map((opt, optIdx) => {
                     const chosen = answers[qIndex];
                     const revealed = chosen !== undefined;

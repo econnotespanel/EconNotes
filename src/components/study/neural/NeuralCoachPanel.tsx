@@ -1,290 +1,299 @@
-import { useEffect, useState } from 'react';
-import {
-  Bot,
-  Loader2,
-  NotebookPen,
-  Send,
-  Sparkles,
-  Square,
-} from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { ArrowUp, Bot, Loader2, NotebookPen, Square, X } from 'lucide-react';
 import AcademicMarkdown from '@/components/AcademicMarkdown';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { ScrollArea } from '@/components/ui/scroll-area';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Textarea } from '@/components/ui/textarea';
-import { neuralEngine } from '@/lib/neural/neuralEngine';
-import { routedAskCoach } from '@/lib/neural/engineRouter';
-import { cn } from '@/lib/utils';
-import type { CoachMode, StudyMaterial } from '@/types/study';
-import { useNeuralEngine } from './useNeuralEngine';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import {
+  askFocusedCoach,
+  type CoachTurn,
+  type Focus,
+  type Prompt,
+  type CoachMaterial,
+} from '@/lib/studyCoachFocus';
+import type { CoachMode } from '@/types/study';
 
-interface ChatMessage {
-  role: 'user' | 'assistant';
-  content: string;
-  meta?: string;
+interface Props {
+  material: CoachMaterial;
+  injectedPrompt?: Prompt | null;
+  focus?: Focus;
 }
-
-interface NeuralCoachPanelProps {
-  material: StudyMaterial;
-  injectedPrompt?: { id: number; text: string; mode?: CoachMode } | null;
-}
-
-const MODES: Array<{ id: CoachMode; label: string }> = [
-  { id: 'step_by_step', label: 'Adım Adım Çöz' },
-  { id: 'reinforce', label: 'Pekiştirerek Anlat' },
-  { id: 'tutor', label: 'Net & Kaynaklı' },
-  { id: 'feynman', label: 'Basitçe (Feynman)' },
-  { id: 'socratic', label: 'Beni Test Et' },
-  { id: 'deep_research', label: 'Derin Araştırma' },
+const modes = [
+  ['socratic', 'İpucuyla ilerle'],
+  ['step_by_step', 'Adım adım çöz'],
+  ['reinforce', 'Örnekle pekiştir'],
+  ['feynman', 'Basitçe anlat'],
+  ['tutor', 'Kaynaktan açıkla'],
+  ['deep_research', 'Derinleştir'],
 ];
 
-const QUICK_COACH_CHIPS = [
-  'Bunu en basit haliyle anlat',
-  'Somut örnekle pekiştir',
-  'Beni 1 kısa soruyla test et',
-  'Karıştırılan noktaları ayır',
-];
-
-export function NeuralCoachPanel({ material, injectedPrompt }: NeuralCoachPanelProps) {
-  const engine = useNeuralEngine();
-  const [coachMode, setCoachMode] = useState<CoachMode>('reinforce');
-  const [messages, setMessages] = useState<ChatMessage[]>([
-    {
-      role: 'assistant',
-      content: `**${material.title}** notunu inceledim. Konu dışı bilgi eklemeden içinden istediğin soruyu sorabilir veya anlayamadığın bir bölümü söyleyip adım adım örnekle pekiştirmemi isteyebilirsin.`,
-    },
-  ]);
+export function NeuralCoachPanel({ material, injectedPrompt, focus }: Props) {
+  const [mode, setMode] = useState<CoachMode>('socratic');
+  const [messages, setMessages] = useState<CoachTurn[]>([]);
+  const [tab, setTab] = useState('coach');
   const [input, setInput] = useState('');
-  const [streamingText, setStreamingText] = useState('');
-  const [liveTps, setLiveTps] = useState<number>(0);
+  const [stream, setStream] = useState('');
   const [busy, setBusy] = useState(false);
-
-  const scratchKey = `econnotes:study-scratch:${material.id}`;
+  const current = useRef<AbortController | null>(null);
+  const lastId = useRef<number>();
+  const feed = useRef<HTMLDivElement>(null);
+  const key = 'econnotes:study-scratch:' + material.id;
   const [scratch, setScratch] = useState(() => {
     try {
-      return localStorage.getItem(scratchKey) || '';
+      return localStorage.getItem(key) || '';
     } catch {
       return '';
     }
   });
+  const [saved, setSaved] = useState(true);
+  const active = focus || injectedPrompt?.focus;
+  const locked = active?.locked;
+  const last = messages[messages.length - 1];
 
   useEffect(() => {
-    try {
-      localStorage.setItem(scratchKey, scratch);
-    } catch {
-      // ignore
-    }
-  }, [scratch, scratchKey]);
+    const node = feed.current;
+    if (node) node.scrollTop = node.scrollHeight;
+  }, [messages, stream, tab, busy]);
 
-  const sendMessage = async (textToSend: string, modeOverride?: CoachMode) => {
-    const trimmed = textToSend.trim();
-    if (!trimmed || busy) return;
-
-    const effectiveMode = modeOverride || coachMode;
-    if (modeOverride && modeOverride !== coachMode) {
-      setCoachMode(modeOverride);
-    }
-
-    const nextHistory: ChatMessage[] = [...messages, { role: 'user', content: trimmed }];
-    setMessages(nextHistory);
+  function cancel() {
+    current.current?.abort();
+    current.current = null;
+    setStream('');
+    setBusy(false);
+  }
+  async function send(raw: string, selected = mode, context = active, fresh = false) {
+    const text = raw.trim();
+    if (!text || (current.current && !fresh)) return;
+    current.current?.abort();
+    const controller = new AbortController();
+    current.current = controller;
+    const history: CoachTurn[] = [...(fresh ? [] : messages), { role: 'user', content: text }];
+    setTab('coach');
     setInput('');
+    setMode(selected);
     setBusy(true);
-    setStreamingText('');
-    setLiveTps(0);
-
+    setMessages(history);
+    setStream('');
     try {
-      const res = await routedAskCoach({
-        materialTitle: material.title,
-        course: material.course,
-        materialType: material.material_type,
-        materialContent: material.content,
-        messages: nextHistory.map((m) => ({ role: m.role, content: m.content })),
-        coachMode: effectiveMode,
-        onToken: (partial, tps) => {
-          setStreamingText(partial);
-          setLiveTps(tps);
-        },
-      });
-
-      setMessages((prev) => [
-        ...prev,
-        {
-          role: 'assistant',
-          content: res.reply,
-          meta: res.model || 'Akademik AI Koçu',
-        },
-      ]);
-    } catch (err) {
-      setMessages((prev) => [
-        ...prev,
-        {
-          role: 'assistant',
-          content: err instanceof Error ? err.message : 'Koç yanıtı oluşturulamadı.',
-        },
-      ]);
+      const reply = await askFocusedCoach(material, context, history, selected, setStream, controller.signal);
+      if (current.current === controller) setMessages([...history, reply]);
+    } catch {
+      if (!controller.signal.aborted)
+        setMessages([
+          ...history,
+          { role: 'assistant', content: 'Yanıt alınamadı.', meta: 'Yanıt alınamadı' },
+        ]);
     } finally {
-      setBusy(false);
-      setStreamingText('');
+      if (current.current === controller) cancel();
     }
-  };
+  }
 
+  useEffect(
+    () => () => {
+      current.current?.abort();
+    },
+    [],
+  );
   useEffect(() => {
-    if (injectedPrompt?.text) {
-      void sendMessage(injectedPrompt.text, injectedPrompt.mode);
-    }
+    if (!injectedPrompt?.text || lastId.current === injectedPrompt.id) return;
+    // Defer until this panel has actually mounted (including StrictMode).
+    const invoke = window.setTimeout(() => {
+      lastId.current = injectedPrompt.id;
+      void send(injectedPrompt.text, injectedPrompt.mode || 'socratic', injectedPrompt.focus || focus, true);
+    }, 0);
+    return () => clearTimeout(invoke);
+    // The parent supplies a new id for every explicit request.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [injectedPrompt?.id]);
-
   return (
-    <div className="neural-card flex h-[580px] flex-col p-4">
-      <Tabs defaultValue="coach" className="flex h-full flex-col">
-        <div className="mb-3 flex items-center justify-between gap-2">
-          <TabsList className="grid w-full grid-cols-2">
-            <TabsTrigger value="coach" className="gap-1.5 text-xs">
-              <Bot className="h-3.5 w-3.5" />
-              AI Çalışma Koçu
-            </TabsTrigger>
-            <TabsTrigger value="notes" className="gap-1.5 text-xs">
-              <NotebookPen className="h-3.5 w-3.5" />
-              Çalışma Notum
-            </TabsTrigger>
-          </TabsList>
-        </div>
-
-        <TabsContent value="coach" className="flex min-h-0 flex-1 flex-col space-y-2.5">
-          {/* Coach Engine & Mode Pills */}
-          <div className="flex flex-wrap items-center justify-between gap-1.5">
-            <div className="flex flex-wrap gap-1">
-              {MODES.map((m) => (
-                <button
-                  key={m.id}
-                  type="button"
-                  onClick={() => setCoachMode(m.id)}
-                  className={cn(
-                    'rounded-full border px-2 py-0.5 text-[10px] font-semibold transition-colors',
-                    coachMode === m.id
-                      ? 'border-primary bg-primary text-primary-foreground'
-                      : 'border-border/60 bg-background/60 text-muted-foreground hover:text-foreground',
-                  )}
-                >
-                  {m.label}
-                </button>
+    <div className="flex h-[min(690px,calc(100dvh-7rem))] min-h-[300px] flex-col rounded-2xl border bg-card p-3 text-card-foreground shadow-sm">
+      <Tabs className="flex min-h-0 flex-1 flex-col" value={tab} onValueChange={setTab}>
+        <TabsList className="grid shrink-0 grid-cols-2">
+          <TabsTrigger className="gap-1 text-xs" value="coach">
+            <Bot className="size-4" /> AI Koç
+          </TabsTrigger>
+          <TabsTrigger className="gap-1 text-xs" value="notes">
+            <NotebookPen className="size-4" />
+            Notlarım
+          </TabsTrigger>
+        </TabsList>
+        <TabsContent
+          value="coach"
+          className="flex min-h-0 flex-1 flex-col gap-2 data-[state=inactive]:hidden"
+        >
+          <p className="truncate text-xs font-semibold text-primary">{active?.title || material.title}</p>
+          {locked ? (
+            <p className="text-xs text-muted-foreground">
+              Yanıtını kontrol edene kadar yalnızca ipucu alırsın.
+            </p>
+          ) : (
+            <select
+              value={mode}
+              aria-label="Koç yöntemi"
+              onChange={(e) => setMode(e.target.value as CoachMode)}
+              className="min-h-9 rounded-lg border bg-background px-2 text-sm"
+            >
+              {modes.map(([v, label]) => (
+                <option value={v} key={v}>
+                  {label}
+                </option>
               ))}
-            </div>
-            <Badge variant="outline" className="gap-1 text-[10px]">
-              <Sparkles className="h-3 w-3 text-cyan-500" />
-              Akademik AI
-            </Badge>
-          </div>
-
-          {/* Chat Feed */}
-          <ScrollArea className="flex-1 rounded-xl border border-border/60 bg-background/50 p-3">
-            <div className="space-y-3">
-              {messages.map((msg, i) => (
-                <div
-                  key={i}
-                  className={cn(
-                    'rounded-xl px-3 py-2 text-xs leading-relaxed',
-                    msg.role === 'user'
-                      ? 'ml-6 bg-primary text-primary-foreground'
-                      : 'mr-4 border border-border/60 bg-card',
-                  )}
-                >
-                  <AcademicMarkdown content={msg.content} className="text-xs" />
-                  {msg.meta && (
-                    <p className="mt-1 text-[10px] opacity-70">{msg.meta}</p>
-                  )}
-                </div>
-              ))}
-
-              {busy && (
-                <div className="mr-4 rounded-xl border border-cyan-500/40 bg-cyan-500/10 px-3 py-2 text-xs">
-                  {streamingText ? (
-                    <>
-                      <AcademicMarkdown content={streamingText} className="text-xs" />
-                      {liveTps > 0 && (
-                        <p className="mt-1 font-mono text-[10px] text-cyan-500">
-                          Yanıt sentezleniyor...
-                        </p>
-                      )}
-                    </>
-                  ) : (
-                    <span className="flex items-center gap-1.5 text-muted-foreground">
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                      Analiz ediliyor...
-                    </span>
-                  )}
-                </div>
-              )}
-            </div>
-          </ScrollArea>
-
-          <div className="flex flex-wrap gap-1">
-            {QUICK_COACH_CHIPS.map((chip) => (
-              <button
-                key={chip}
-                type="button"
-                disabled={busy}
-                onClick={() => void sendMessage(chip)}
-                className="rounded-full border border-border/60 bg-background/70 px-2 py-0.5 text-[10px] text-muted-foreground hover:border-primary/40 hover:text-foreground transition-colors"
+            </select>
+          )}
+          <div
+            ref={feed}
+            role="log"
+            aria-label="Koç konuşması"
+            className="min-h-0 flex-1 space-y-3 overflow-y-auto rounded-xl bg-muted/35 p-2 text-sm"
+          >
+            {!messages.length && (
+              <p className="p-2 leading-6">
+                {active?.text.slice(0, 300) ||
+                  'Hangi adımda zorlandın? Önce ne denediğini anlat, birlikte ilerleyelim.'}
+              </p>
+            )}
+            {messages.map((msg, i) => (
+              <div
+                key={i}
+                className={
+                  '[overflow-wrap:anywhere] rounded-xl border p-3 ' +
+                  (msg.role === 'user' ? 'ml-5 bg-primary/10' : 'bg-card')
+                }
               >
-                {chip}
+                <AcademicMarkdown content={msg.content} className="text-sm" />
+                {msg.meta && <p className="mt-2 text-xs text-muted-foreground">{msg.meta}</p>}
+              </div>
+            ))}
+            {busy && (
+              <div className="p-2" role="status">
+                {stream || (
+                  <>
+                    <Loader2 className="mr-1 inline size-4 animate-spin" />
+                    Yanıt hazırlanıyor…
+                  </>
+                )}
+              </div>
+            )}
+            {!busy &&
+              (last?.meta?.startsWith('AI bağlantısı') ||
+                last?.meta === 'Yanıt alınamadı' ||
+                last?.role === 'user') && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() =>
+                    void send(
+                      [...messages].reverse().find((m) => m.role === 'user')?.content || '',
+                      mode,
+                      active,
+                      true,
+                    )
+                  }
+                >
+                  Tekrar dene
+                </Button>
+              )}
+          </div>
+          <div className="flex gap-1 overflow-x-auto">
+            {(locked
+              ? ['İpucu ver', 'İlk adımım ne olmalı?']
+              : ['Örnekle açıkla', 'Beni sınayacak bir soru sor']
+            ).map((s, i) => (
+              <button
+                key={s}
+                disabled={busy}
+                className="min-h-9 shrink-0 rounded-full border px-2 text-xs hover:bg-muted"
+                onClick={() => void send(s, locked || i ? 'socratic' : 'reinforce')}
+              >
+                {s}
               </button>
             ))}
           </div>
-
-          <div className="flex gap-2">
+          <div className="flex gap-1.5">
             <Textarea
+              aria-label="Koça sor"
+              placeholder="Sorunu yaz…"
               rows={2}
-              placeholder="Anlamadığın bölümü yaz veya notun içinden soru sor..."
+              maxLength={6000}
               value={input}
               onChange={(e) => setInput(e.target.value)}
               onKeyDown={(e) => {
-                if (e.key === 'Enter' && !e.shiftKey) {
+                if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
                   e.preventDefault();
-                  void sendMessage(input);
+                  void send(input);
                 }
               }}
-              className="min-h-[56px] resize-none text-xs"
+              className="min-h-12 resize-none text-sm"
             />
-            {busy && engine.llmStatus === 'generating' ? (
-              <Button
-                type="button"
-                variant="destructive"
-                size="icon"
-                onClick={() => void neuralEngine.abortGeneration()}
-                className="h-14 w-10 shrink-0"
-              >
-                <Square className="h-4 w-4" />
+            {busy ? (
+              <Button aria-label="Yanıtı durdur" variant="outline" className="h-auto" onClick={cancel}>
+                <Square className="size-4" />
               </Button>
             ) : (
               <Button
-                type="button"
-                size="icon"
-                disabled={busy || !input.trim()}
-                onClick={() => void sendMessage(input)}
-                className="gradient-cta h-14 w-10 shrink-0"
+                aria-label="Koça gönder"
+                disabled={!input.trim()}
+                className="h-auto"
+                onClick={() => void send(input)}
               >
-                <Send className="h-4 w-4" />
+                <ArrowUp className="size-5" />
               </Button>
             )}
           </div>
         </TabsContent>
-
-        <TabsContent value="notes" className="flex min-h-0 flex-1 flex-col">
-          <p className="mb-2 flex items-center gap-1.5 text-[11px] text-muted-foreground">
-            <Sparkles className="h-3.5 w-3.5 text-primary" />
-            Notların tarayıcına otomatik kaydedilir.
+        <TabsContent
+          value="notes"
+          className="flex min-h-0 flex-1 flex-col gap-2 data-[state=inactive]:hidden"
+        >
+          <p className="text-xs">
+            {saved ? 'Bu materyalin notları tarayıcında saklanır.' : 'Tarayıcı kaydı kullanılamıyor.'}
           </p>
           <Textarea
+            aria-label="Çalışma notum"
+            className="flex-1 resize-none text-sm"
             value={scratch}
-            onChange={(e) => setScratch(e.target.value)}
-            placeholder="Kendi formül özetini veya hoca notlarını buraya al..."
-            className="flex-1 resize-none text-xs leading-relaxed"
+            onChange={(e) => {
+              setScratch(e.target.value);
+              try {
+                localStorage.setItem(key, e.target.value);
+                setSaved(true);
+              } catch {
+                setSaved(false);
+              }
+            }}
           />
         </TabsContent>
       </Tabs>
     </div>
+  );
+}
+
+// A native modal stays in the player's fullscreen subtree and restores keyboard focus.
+export function CoachDrawer({ onClose, ...props }: Props & { onClose: () => void }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const node = dialog.current!;
+    node.showModal();
+    return () => node.close();
+  }, []);
+  return (
+    <dialog
+      aria-label="AI Koç"
+      ref={dialog}
+      onCancel={(e) => {
+        e.preventDefault();
+        onClose();
+      }}
+      className="m-auto max-h-[96dvh] w-[94vw] max-w-md select-text overflow-auto rounded-2xl border bg-background p-2 text-foreground shadow-xl backdrop:bg-slate-950/60 sm:mr-5"
+      onKeyDown={(e) => e.stopPropagation()}
+    >
+      <div className="mb-1 flex items-center justify-between px-2">
+        <strong className="text-sm">EconNotes · AI Koç</strong>
+        <Button onClick={onClose} aria-label="Koçu kapat" size="icon" variant="ghost">
+          <X className="size-4" />
+        </Button>
+      </div>
+      <NeuralCoachPanel {...props} />
+    </dialog>
   );
 }

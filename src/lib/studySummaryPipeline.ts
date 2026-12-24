@@ -1285,7 +1285,7 @@ export async function runMultiStageAcademicSummaryPipeline(params: {
   // ==================== STAGE 10: PDF OLUŞTURULUYOR ====================
   if (settings.guide?.formats.length) {
     const { topics } = buildGuideTopics(bundle.sources, settings.summaryDepth);
-    finalSummary.practice = practiceQuestions(topics, settings.guide.formats);
+    finalSummary.practice = practiceQuestions(topics, settings.guide.formats, undefined, settings.difficulty);
     if (!finalSummary.practice.length) {
       finalSummary.extractionNotices = [...(finalSummary.extractionNotices || []),
         'Tekrar soruları için kaynakta yeterli okunabilir metin yoktu.'];

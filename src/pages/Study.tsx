@@ -97,7 +97,7 @@ const DEFAULT_SETTINGS: StudioGenerationSettings = {
   pedagogicalStyle: 'balanced',
   questionCount: 10,
   cardCount: 16,
-  difficulty: 'mixed',
+  difficulty: 'hard',
   quizFormat: 'multiple_choice',
   customPrompt: '',
   examFocus: '',
@@ -1808,11 +1808,6 @@ export default function Study() {
               material={packVideo ? { ...activeMaterial, id: activeMaterial.id + '-lesson', material_type: 'video', content: packVideo } : activeMaterial}
               onClose={() => packVideo ? setWatchingPack(null) : setActiveMaterial(null)}
               onReport={() => setReportOpen(true)}
-              onOpenCoach={() => {
-                setWatchingPack(null);
-                setActiveMaterial(null);
-                setActiveTab('workspace');
-              }}
             />
           </Suspense>
         ) : activeMaterial ? (

@@ -32,11 +32,12 @@ export function buildRecallCards(summary: SummaryContent): RecallCard[] {
       !q.options.some(v => lower(v) === lower(q.answer)))) continue;
     if (q.format === 'boolean' && !/^(?:Doğru|Yanlış)(?:[.\s]|$)/u.test(q.answer)) continue;
     const evidence = clean(q.evidence);
-    if (seen.has(evidence)) continue;
+    const key = q.application ? q.prompt : evidence;
+    if (seen.has(key)) continue;
     const source = sections.find(s => (!q.ref || (q.sectionRef || q.ref) === s.pageRange) && s.text.includes(evidence));
     cards.push({ ...q, evidence, topic: source?.heading || q.ref || 'Ders notu',
       context: source?.text });
-    seen.add(evidence);
+    seen.add(key);
     if (cards.length === 50) break;
   }
   // Purely quantitative notes may have no verbal question candidates.
@@ -85,6 +86,9 @@ export function gradeRecall(card: RecallCard, answer: string, sure: boolean): Gr
 
 // A second look at a multiple choice item becomes unaided recall. No new facts are generated.
 export function presentCard(card: RecallCard, again: boolean): RecallCard {
+  if (again && card.application && card.format === 'test') {
+    return { ...card, options: undefined, format: 'written', prompt: card.prompt + ' Gösterdiğin adımları gerekçelendir.' };
+  }
   if (again && card.format === 'test' && card.prompt.includes('_____')) {
     return { ...card, options: undefined, format: 'gap' };
   }

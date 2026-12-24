@@ -361,6 +361,7 @@ export async function routedAskCoach(params: {
     }
   }
 
+  if (snap.prefs.routingPolicy === 'local_privacy') throw new Error('Yerel model hazır değil.');
   const res = await askStudyCoach({
     materialTitle: params.materialTitle,
     course: params.course,
@@ -428,6 +429,10 @@ export async function routedGenerateMaterial(
     }
   }
 
+  if (settings.materialType === 'quiz' && (settings.guide?.localOnly || snap.prefs.routingPolicy === 'local_privacy')) {
+    settings = { ...settings, guide: { formats: [], ...settings.guide, localOnly: true } };
+  }
+
   // Optional strictly-local privacy synthesis when user forces local_privacy mode and model is ready
   if (snap.prefs.routingPolicy === 'local_privacy' && snap.llmStatus === 'ready') {
     onProgress?.(20, 'Yerel gizlilik modunda sentezleniyor (buluta veri gönderilmiyor)...');
@@ -441,7 +446,7 @@ export async function routedGenerateMaterial(
         settings.materialType === 'flashcards'
           ? `Bu dersten ${Math.min(10, settings.cardCount)} adet Türkçe flashcard üret. JSON formatında döndür: {"cards":[{"front":"...","back":"...","hint":"...","topic":"..."}]}`
           : settings.materialType === 'quiz'
-          ? `Bu dersten ${Math.min(8, settings.questionCount)} adet Türkçe çoktan seçmeli soru üret. JSON döndür: {"questions":[{"type":"multiple_choice","question":"...","options":["A","B","C","D"],"correctIndex":0,"explanation":"...","topic":"..."}]}`
+          ? `Bu dersten ${Math.min(8, settings.questionCount)} adet Türkçe çoktan seçmeli soru üret. Zorluk: ${settings.difficulty}. Zor sorularda en az iki çıkarım gerektiren vaka ve adım adım açıklama kullan. JSON döndür: {"questions":[{"type":"multiple_choice","question":"...","options":["A","B","C","D"],"correctIndex":0,"explanation":"...","topic":"..."}]}`
           : `Bu dersten üniversite düzeyinde Türkçe akademik özet JSON üret. ${summaryRule} JSON döndür: {"overview":"2 paragraf yönetici özeti","keyPoints":["..."],"sections":[{"index":0,"heading":"...","content":"Markdown alt başlıklı ve tablolu bölüm","takeaways":["..."],"commonPitfalls":["..."]}],"comparativeMatrix":{"title":"Karşılaştırma Tablosu","columns":["Kavram","Özellik","Sınav Ayrımı"],"rows":[["...","...","..."]]},"teacherEmphasis":[{"point":"...","whyImportant":"...","examProbability":"Yüksek"}],"keyTerms":[{"term":"...","definition":"..."}]}`;
 
       const gpuRes = await neuralEngine.streamChat({
@@ -458,6 +463,17 @@ export async function routedGenerateMaterial(
       });
 
       const parsed = JSON.parse(gpuRes.text) as StudyContentPayload;
+      if (settings.materialType === 'quiz') {
+        const { validateQuizBatch, loadSourceQuestionHistory } = await import('../studyQualityEngine');
+        const course = bundle.course || bundle.title;
+        const history = loadSourceQuestionHistory({course, userId:settings.userId, sourceFingerprint:bundle.sourceFingerprint, previousQuestions:settings.previousQuestions});
+        const checked = validateQuizBatch(parsed.questions || [], {
+          course, title:bundle.title, sourceText:bundle.combinedText, sourceFingerprint:bundle.sourceFingerprint, outlineHeadings:bundle.outlinePreview,
+          requestedCount: settings.questionCount, requestedDifficulty:settings.difficulty, historyEntries:history,
+        });
+        if (!checked.accepted.length) throw new Error('Yerel sorular doğrulanamadı.');
+        parsed.questions = checked.accepted;
+      }
       onProgress?.(95, 'Yerel gizli materyal tamamlandı.');
       return {
         content: { ...parsed, metadata: { sourceMode: 'local', deepResearch: false } },

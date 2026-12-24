@@ -1,3 +1,5 @@
+import type { GuideHelp } from './GuideControls';
+import { StepHints } from '@/components/study/StepHints';
 import { saveGrade } from '@/lib/dailyRecall';
 import { courseFor } from '@/lib/studyDay';
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
@@ -22,14 +24,15 @@ const dateLabel = (time: number) => new Date(time).toLocaleDateString('tr-TR', {
 const iconButton = 'inline-flex min-h-10 items-center justify-center gap-1.5 rounded-xl border px-3 text-sm font-semibold transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-primary';
 const primary = 'inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 text-sm font-bold text-white transition-colors hover:bg-blue-700 disabled:opacity-45 focus-visible:ring-2 focus-visible:ring-primary';
 
-export function StudyRehearsal({ material, summary, viewer }: {
+export function StudyRehearsal({ material, summary, viewer, onHelp }: {
+  onHelp?:GuideHelp;
   material: StudyMaterial; summary: SummaryContent; viewer?: string;
 }) {
   const cards = useMemo(() => buildRecallCards(summary), [summary]);
   const storage = useMemo(() => sessionKey(viewer || material.user_id || 'guest', material.id, cards),
     [viewer, material.id, material.user_id, cards]);
   if (!cards.length) return null;
-  return <Rehearsal viewer={viewer || material.user_id} key={storage} storage={storage} cards={cards} material={material} summary={summary} />;
+  return <Rehearsal onHelp={onHelp} viewer={viewer || material.user_id} key={storage} storage={storage} cards={cards} material={material} summary={summary} />;
 }
 
 function SourcePassage({ card, showClip }: { card: RecallCard; showClip?: () => void }) {
@@ -56,7 +59,8 @@ function SourcePassage({ card, showClip }: { card: RecallCard; showClip?: () => 
   );
 }
 
-function Rehearsal({ storage, cards, material, summary: source, viewer }: {
+function Rehearsal({ storage, cards, material, summary: source, viewer, onHelp }: {
+  onHelp?:GuideHelp;
   viewer?: string;
   storage: string; cards: RecallCard[]; material: StudyMaterial; summary: SummaryContent;
 }) {
@@ -194,7 +198,10 @@ function Rehearsal({ storage, cards, material, summary: source, viewer }: {
                   {card.prompt.split('_____').map((part, i) => <span key={i}>{i > 0 && <span className="mx-1 inline-block min-w-16 rounded-md border-b-2 border-blue-500 bg-blue-500/10 px-2 text-center text-primary">{feedback ? card.answer : <><span className="sr-only">Boşluk</span><span aria-hidden="true">…</span></>}</span>}{part}</span>)}
                 </h3>
               </div>
+              {onHelp && <button type="button" className="min-h-10 text-left text-sm font-semibold text-primary"
+                onClick={()=>onHelp(card,!!feedback||comparing,response)}>{feedback||comparing?'AI Koç ile çözümü incele':'AI Koç’tan ipucu al'}</button>}
               {!feedback && !comparing ? <>
+                <StepHints key={id} hints={card.hints} />
                 {options ? (
                   <div role="group" aria-label="Cevap seçenekleri" className="grid gap-2 sm:grid-cols-2">
                     {options.map((option, i) => <button type="button" key={i} aria-pressed={response === option}
@@ -236,6 +243,8 @@ function Rehearsal({ storage, cards, material, summary: source, viewer }: {
                   </div>
                 </div>}
                 {!!response.trim() && (written || !correct) && <p className="text-sm leading-relaxed"><b>Senin yanıtın</b> · {response}</p>}
+                {written && card.solution && <p className="text-sm font-medium">{card.answer}</p>}
+                {card.solution && <p className="rounded-xl bg-blue-500/5 p-3 text-sm leading-6">{card.solution}</p>}
                 <SourcePassage card={card} showClip={clip ? () => setWatching(true) : undefined}/>
                 {alternative && <details className="rounded-xl border p-3 text-sm">
                   <summary className="cursor-pointer font-semibold text-primary">“{response}” notta nerede geçiyor?</summary>

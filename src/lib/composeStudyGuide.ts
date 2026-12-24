@@ -141,7 +141,7 @@ export async function composeStudyGuide(opts: Options, plan: AnalyzedDocumentPla
       ? [{ term: topics[i].title, definition }] : [];
   });
   progress(8, 'quality_check', 84, 'Kaynaklar ve tekrar sorularının cevapları kontrol ediliyor.');
-  const practice = practiceQuestions(topics, video ? ['test'] : preference.formats, video ? undefined : request?.questionCount);
+  const practice = practiceQuestions(topics, video ? ['test'] : preference.formats, video ? undefined : request?.questionCount, settings.difficulty);
   if (!video && request?.outputs.includes('questions') && practice.length < request.questionCount) {
     notices.push('Notta ' + request.questionCount + ' ayrı soru için yeterli içerik yok. ' + practice.length + ' soru hazırlanabildi.');
   }

@@ -1,3 +1,5 @@
+import type { Focus } from '@/lib/studyCoachFocus';
+import type { GuideHelp } from './GuideControls';
 import { StudyRehearsal } from './StudyRehearsal';
 import { PracticeList } from './GuideControls';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -71,7 +73,7 @@ interface NeuralSummaryWorkspaceProps {
   isRegenerating: boolean;
   onSaveToAccount?: (material: StudyMaterial) => Promise<void>;
   isSavingToAccount?: boolean;
-  onAskCoach: (prompt: string, mode?: CoachMode) => void;
+  onAskCoach: (prompt: string, mode?: CoachMode, context?: Focus) => void;
 }
 
 export function NeuralSummaryWorkspace({
@@ -338,7 +340,13 @@ export function NeuralSummaryWorkspace({
     metadata: { model: material.model || undefined },
   });
 
-  const rehearsal = <StudyRehearsal material={material} summary={c} viewer={user?.id} />;
+  const offerHelp: GuideHelp = (q, revealed, choice) => onAskCoach(
+    revealed ? 'Bu soruyu adım adım açıkla. Varsa seçimimdeki hatayı göster.' : 'Yanıtı vermeden doğru yöntemi bulmama yardım et.',
+    revealed ? 'step_by_step' : 'socratic',
+    {title:q.ref || material.title, text:[q.prompt,...(q.options || []), choice && 'Seçimim: '+choice].filter(Boolean).join('\n'),
+      locked:!revealed,hint:q.hints?.[0],explanation:revealed?[q.answer,q.solution,q.evidence].filter(Boolean).join('\n'):undefined}
+  );
+  const rehearsal = <StudyRehearsal onHelp={offerHelp} material={material} summary={c} viewer={user?.id} />;
   if (pack?.outputs.includes('questions') && !pack.outputs.some(o => o === 'notes' || o === 'summary')) {
     return (
       <div className="space-y-4">
@@ -350,7 +358,7 @@ export function NeuralSummaryWorkspace({
           </Button>}
         </section>
         {rehearsal}
-        <PracticeList key={material.id} questions={c.practice || []} />
+        <PracticeList onHelp={offerHelp} key={material.id} questions={c.practice || []} />
       </div>
     );
   }
@@ -1106,7 +1114,7 @@ export function NeuralSummaryWorkspace({
           })}
 
           {!!c.practice?.length && <div ref={practiceRef} className="scroll-mt-24">
-            <PracticeList key={material.id} questions={c.practice} />
+            <PracticeList onHelp={offerHelp} key={material.id} questions={c.practice} />
           </div>}
           {/* Comparative Matrix */}
           {c.comparativeMatrix && c.comparativeMatrix.columns?.length > 0 && (

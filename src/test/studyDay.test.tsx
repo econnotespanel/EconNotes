@@ -216,7 +216,11 @@ describe('Study day', () => {
     const key = readJournal('me').data.answers[0].key;
     const item = banks.find((c) => cardKey(source, c) === key)!;
     fireEvent.change(await screen.findByRole('textbox'), { target: { value: item.answer } });
-    fireEvent.click(screen.getByText('Kontrol et'));
+    if (item.application) {
+      fireEvent.click(screen.getByText('Yanıtla karşılaştır'));
+      expect(screen.getByText(item.solution!)).toBeInTheDocument();
+      fireEvent.click(screen.getByText('Doğru bildim'));
+    } else fireEvent.click(screen.getByText('Kontrol et'));
     fireEvent.click(screen.getByText('Sonucu gör'));
     fireEvent.click(screen.getByText('Gelişimimi gör'));
     expect(screen.getByText('%25')).toBeInTheDocument();

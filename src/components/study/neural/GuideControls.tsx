@@ -1,3 +1,4 @@
+import { StepHints } from '@/components/study/StepHints';
 import { useState } from 'react';
 import { formats } from '@/lib/studyGuide';
 import type { GuideFormat, GuideQuestion, StudioGenerationSettings } from '@/types/study';
@@ -49,7 +50,10 @@ export function GuideControls({ settings, onChange }: {
   );
 }
 
-function PracticeCard({ question: q, number }: { question: GuideQuestion; number: number }) {
+export type GuideHelp = (q:GuideQuestion, revealed:boolean, choice?:string)=>void;
+
+function PracticeCard({ question: q, number, onHelp }: { question: GuideQuestion; number: number; onHelp?:GuideHelp }) {
+  const [revealed,setRevealed]=useState(false);
   const [picked, setPicked] = useState('');
   const options = q.format === 'boolean' ? ['Doğru', 'Yanlış'] : q.options || [];
   const correct = q.format === 'boolean' ? q.answer.split('.')[0] : q.answer;
@@ -57,7 +61,8 @@ function PracticeCard({ question: q, number }: { question: GuideQuestion; number
   return (
     <article className="space-y-2 break-words border-t border-border/60 pt-3 text-sm">
       <p className="text-xs font-semibold text-primary">{number} · {formats[q.format]}</p>
-      <p>{q.prompt}</p>
+      <p className="whitespace-pre-line">{q.prompt}</p>
+      {!picked && <StepHints hints={q.hints} />}
       {!!options.length && (
         <div className="grid gap-2 sm:grid-cols-2">
           {options.map((option, i) => (
@@ -73,26 +78,30 @@ function PracticeCard({ question: q, number }: { question: GuideQuestion; number
       {picked ? (
         <div role="status" className="rounded-lg bg-muted/60 px-3 py-2">
           <p className="font-semibold">{matches(picked) ? 'Doğru cevap!' : 'Doğru yanıt “' + correct + '”.'}</p>
+          {q.solution && <p className="my-2">{q.solution}</p>}
           <p className="mt-1">{q.evidence || (q.format === 'boolean' ? q.answer : q.prompt.replace('_____', q.answer))}</p>
           <p className="mt-1 text-xs text-muted-foreground">{q.ref}</p>
         </div>
       ) : (
-        <details className="rounded-lg bg-muted/60 px-3 py-2">
+        <details onToggle={e=>setRevealed(e.currentTarget.open)} className="rounded-lg bg-muted/60 px-3 py-2">
           <summary className="cursor-pointer font-medium">Yanıtı göster</summary>
           <p className="mt-2">{q.answer}</p>
+          {q.solution && <p className="mt-2">{q.solution}</p>}
           <p className="mt-1 text-xs text-muted-foreground">{q.ref}</p>
         </details>
       )}
+      {onHelp && <button type="button" className="min-h-10 text-sm font-semibold text-primary"
+        onClick={()=>onHelp(q,!!picked||revealed,picked)}>{picked||revealed?'AI Koç ile çözümü incele':'AI Koç’tan ipucu al'}</button>}
     </article>
   );
 }
 
-export function PracticeList({ questions }: { questions: GuideQuestion[] }) {
+export function PracticeList({ questions, onHelp }: { questions: GuideQuestion[]; onHelp?:GuideHelp }) {
   if (!questions.length) return null;
   return (
     <section className="neural-card min-w-0 space-y-3 p-5" aria-label="Tekrar soruları">
       <h3 className="font-semibold">Kendini sına</h3>
-      {questions.map((q, i) => <PracticeCard key={i + q.prompt} question={q} number={i + 1} />)}
+      {questions.map((q, i) => <PracticeCard onHelp={onHelp} key={i + q.prompt} question={q} number={i + 1} />)}
     </section>
   );
 }

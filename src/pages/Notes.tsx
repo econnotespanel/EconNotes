@@ -1417,7 +1417,7 @@ const Notes = () => {
               </div>
             )}
             {!loading && Object.keys(filterUniversity === 'all' ? universityGroups : courseGroups).length === 0 && (
-              <Card className="glass-card"><CardContent className="p-8 text-center text-muted-foreground">Henüz paylaşılmış not bulunmuyor.</CardContent></Card>
+              <Card className="glass-card"><CardContent className="p-8 text-center text-muted-foreground">Henüz paylaşılmış not bulunmuyor.<div className="mt-3"><Button variant="outline" className="max-w-full whitespace-normal h-auto min-h-11" onClick={() => navigate('/study?konu=' + encodeURIComponent(searchTerm.trim().slice(0,96)))}>Çalışma Stüdyosu’nda kaynak ara</Button></div></CardContent></Card>
             )}
           </section>
         )}
@@ -1436,7 +1436,7 @@ const Notes = () => {
           <p className="text-center text-muted-foreground">Yükleniyor...</p>
         ) : showingNotes ? (
           displayNotes.length === 0 ? (
-            <Card className="glass-card"><CardContent className="p-8 text-center text-muted-foreground">Bu klasörde henüz not yok.</CardContent></Card>
+            <Card className="glass-card"><CardContent className="p-8 text-center text-muted-foreground">Bu klasörde henüz not yok.<div className="mt-3"><Button variant="outline" className="max-w-full whitespace-normal h-auto min-h-11" onClick={() => navigate('/study?konu=' + encodeURIComponent(searchTerm.trim().slice(0,96)))}>Çalışma Stüdyosu’nda kaynak ara</Button></div></CardContent></Card>
           ) : (
             <><div className="grid gap-4 sm:grid-cols-2 md:grid-cols-1 lg:grid-cols-2 xl:grid-cols-3">
               {displayNotes.map((note) => {
@@ -1729,7 +1729,7 @@ const Notes = () => {
           {visibleCount < allDisplayNotes.length && <div ref={sentinelRef} aria-hidden className="h-10" />}</>
           )
         ) : !loading && Object.keys(courseGroups).length === 0 ? (
-          <Card className="glass-card"><CardContent className="p-8 text-center text-muted-foreground">Henüz not paylaşılmamış.</CardContent></Card>
+          <Card className="glass-card"><CardContent className="p-8 text-center text-muted-foreground">Henüz not paylaşılmamış.<div className="mt-3"><Button variant="outline" className="max-w-full whitespace-normal h-auto min-h-11" onClick={() => navigate('/study?konu=' + encodeURIComponent(searchTerm.trim().slice(0,96)))}>Çalışma Stüdyosu’nda kaynak ara</Button></div></CardContent></Card>
         ) : null}
 
         {/* Preview Modal */}

@@ -1,3 +1,4 @@
+import { caseQuestions } from '@/lib/appliedPractice';
 // EconNotes Video Dersi Sahne ve Akademik Müfredat Motoru v3:
 // Hem yeni çok-modlu şemayı hem de kayıtlı materyalleri %100 ders notuna sadık, en az 5.5 - 8 dakikalık,
 // tekrarsız, derinlikli üniversite semineri kalitesinde Dr. Deniz & Barış diyaloğuna ve
@@ -99,6 +100,7 @@ export interface StudioContent {
 }
 
 export interface ExamQuestion {
+  hints?: string[];
   question: string;
   options: string[];
   correctIndex: number;
@@ -2264,12 +2266,18 @@ export function buildExamQuestions(scenes: StudioScene[], raw?: unknown): ExamQu
         q.correctIndex < q.options.length,
     );
 
+  const applied: ExamQuestion[] = caseQuestions(scenes.map((s,i)=>({
+    id:s.id, title:s.title, ref:String(i), evidence:[...(s.sentences || []), ...(s.keyTakeaways || [])],
+  }))).map(q=>({
+    question:q.prompt,options:q.options!,correctIndex:q.options!.indexOf(q.answer),hints:q.hints,
+    explanation:q.solution!,sceneIndex:Number(q.ref),
+  }));
   if (fromModel.length >= 3) {
-    return fromModel.slice(0, 8).map(q => ({ ...q, sceneIndex: sceneIndexForText(scenes, q.question) }));
+    return [...applied,...fromModel.slice(0, 8).map(q => ({ ...q, sceneIndex: sceneIndexForText(scenes, q.question) }))].slice(0,8);
   }
 
   const pool = collectStudyTerms(scenes);
-  if (pool.length < 2) return [];
+  if (pool.length < 2) return applied.slice(0,6);
 
   const templatesDef = [
     (t: string) => `Hoca sınavda "${t}" kavramını sorarsa en doğru ve eksiksiz açıklama aşağıdakilerden hangisidir?`,
@@ -2320,7 +2328,7 @@ export function buildExamQuestions(scenes: StudioScene[], raw?: unknown): ExamQu
     }
   });
 
-  return questions.filter(q => q.correctIndex >= 0).slice(0, 6);
+  return [...applied,...questions.filter(q => q.correctIndex >= 0)].slice(0, 6);
 }
 
 /** Zaman (saniye) bilgisini sahne içi cümle, konuşmacı ve karakter konumuna çevirir. */

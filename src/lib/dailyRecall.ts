@@ -1,3 +1,4 @@
+import { caseQuestions } from './appliedPractice';
 import { buildRecallCards, sessionKey, type Grade, type RecallCard } from './studyRehearsal';
 import { studyBody } from './studyText';
 import { guideSentences, practiceQuestions } from './studyGuide';
@@ -19,7 +20,8 @@ export function cardsFromText(title: string, raw: string): RecallCard[] {
     ref: s.pageRange,
     evidence: guideSentences(s.content).filter((line) => !garbledText(line)),
   }));
-  const practice = practiceQuestions(topics, ['test', 'gap'], 12);
+  // Keep original prompts addressable for existing Hata Defterim entries.
+  const practice = [...caseQuestions(topics), ...practiceQuestions(topics, ['test', 'gap'], 12)];
   const summary = { overview: '', keyPoints: [], sections };
   const first = buildRecallCards({ ...summary, practice });
   if (first.length >= 3) return first;

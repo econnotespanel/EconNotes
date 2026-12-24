@@ -1,3 +1,6 @@
+import { StepHints } from '@/components/study/StepHints';
+import { questionFocus, type Focus } from '@/lib/studyCoachFocus';
+import type { CoachMode } from '@/types/study';
 import { useEffect, useMemo, useState } from 'react';
 import {
   Award,
@@ -23,13 +26,14 @@ import { toast } from 'sonner';
 interface NeuralQuizWorkspaceProps {
   material: StudyMaterial;
   onRecordProgress: (score: number, total: number) => Promise<void> | void;
-  onAskCoach: (prompt: string) => void;
+  onAskCoach: (prompt: string, mode?: CoachMode) => void;
+  onFocusChange?: (focus:Focus)=>void;
 }
 
 export function NeuralQuizWorkspace({
   material,
   onRecordProgress,
-  onAskCoach,
+  onAskCoach, onFocusChange,
 }: NeuralQuizWorkspaceProps) {
   const questions: QuizQuestion[] = useMemo(
     () => (Array.isArray(material.content?.questions) ? material.content.questions : []),
@@ -62,6 +66,12 @@ export function NeuralQuizWorkspace({
     return () => window.clearInterval(t);
   }, [finished, questions.length]);
 
+  useEffect(()=>{
+    const item=questions[currentIdx];
+    if(!item)return;
+    const revealed=finished || (mode==='study' && (item.type==='short_answer' ? !!openGrades[currentIdx] : selectedMc[currentIdx]!==undefined));
+    onFocusChange?.(questionFocus(item,revealed,selectedMc[currentIdx]));
+  },[currentIdx,finished,mode,openGrades,onFocusChange,questions,selectedMc]);
   if (questions.length === 0) {
     return (
       <div className="neural-card p-8 text-center text-sm text-muted-foreground">
@@ -129,6 +139,9 @@ export function NeuralQuizWorkspace({
 
   return (
     <div className="space-y-4">
+      {material.content.extractionNotices?.filter(note=>typeof note==='string' && note.includes('soruluk hedef için')).map(note=>
+        <p role="status" key={note} className="rounded-xl border bg-primary/5 px-4 py-3 text-sm">{note} Yeni sorular için ek kaynak seçebilirsin.</p>
+      )}
       {/* Top Quiz HUD */}
       <div className="neural-card flex flex-wrap items-center justify-between gap-3 p-4">
         <div className="flex flex-wrap items-center gap-2">
@@ -157,11 +170,11 @@ export function NeuralQuizWorkspace({
             </Badge>
           )}
           {q.bloomLevel && (
-            <Badge variant="outline" className="text-[11px] text-cyan-500">
+            <Badge variant="outline" className="text-[11px] text-primary">
               {q.bloomLevel}
             </Badge>
           )}
-          {(q.sourceSection || q.sourcePage) && (
+          {((q.sourceSection && q.sourceSection !== q.topic) || q.sourcePage) && (
             <Badge variant="outline" className="max-w-[220px] truncate text-[11px] text-muted-foreground">
               {q.sourceSection || 'Kaynak'}
               {q.sourcePage ? ` · ${q.sourcePage}` : ''}
@@ -173,7 +186,7 @@ export function NeuralQuizWorkspace({
           </span>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
           <div className="flex rounded-xl border border-border/60 bg-background/60 p-0.5">
             <button
               type="button"
@@ -234,7 +247,7 @@ export function NeuralQuizWorkspace({
           <span>İlerleme ({answeredCount}/{questions.length} yanıtlandı)</span>
           <span>%{Math.round((answeredCount / questions.length) * 100)}</span>
         </div>
-        <Progress value={Math.round((answeredCount / questions.length) * 100)} className="mb-3 h-1.5" />
+        <Progress value={Math.round((answeredCount / questions.length) * 100)} className="mb-3 h-1.5 bg-muted" />
         <div className="flex flex-wrap gap-1.5">
           {questions.map((item, idx) => {
             const isItemMc =
@@ -276,6 +289,7 @@ export function NeuralQuizWorkspace({
           <AcademicMarkdown content={q.question} className="text-sm font-semibold leading-relaxed sm:text-base" />
         </div>
 
+        {!showInstantFeedback && mode === 'study' && <StepHints key={currentIdx} hints={q.hints} />}
         {isMc && q.options ? (
           <div className="space-y-2.5">
             {q.options.map((opt, oIdx) => {
@@ -439,13 +453,14 @@ export function NeuralQuizWorkspace({
             size="sm"
             onClick={() =>
               onAskCoach(
-                `"${q.question}" sorusunu adım adım analiz edip sınav tuzağını açıklar mısın?`,
+                showInstantFeedback ? 'Bu soruda doğru çözümü adım adım göster. Seçimimde varsa hatayı ve kontrol yöntemini açıkla.' : 'Doğru seçeneği söyleme. Bu sorunun ilk adımına götüren bir ipucu ver.',
+                showInstantFeedback ? 'step_by_step' : 'socratic',
               )
             }
             className="gap-1.5 text-xs text-primary"
           >
             <HelpCircle className="h-3.5 w-3.5" />
-            Bu Soruyu Koça Sor
+            {showInstantFeedback ? "AI Koç ile çözümü incele" : "AI Koç’tan ipucu al"}
           </Button>
         </div>
       </div>

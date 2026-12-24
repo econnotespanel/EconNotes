@@ -1,3 +1,5 @@
+import type { DifficultyLevel } from '@/types/study';
+import { enrichPractice } from './appliedPractice';
 import { isMathLine as isMath, reviewHint, studyBody, restoreTurkish } from './studyText';
 import { lessonScore, teachingLines } from './studyNarration';
 import { scopeStudySources } from './studyReading';
@@ -419,7 +421,13 @@ export function firstSourceTable(sources: ExtractedSourceItem[]) {
   }
 }
 
-export function practiceQuestions(topics: Topic[], selected: GuideFormat[], requested?: number): GuideQuestion[] {
+export function practiceQuestions(topics: Topic[], selected: GuideFormat[], requested?: number, level?: DifficultyLevel): GuideQuestion[] {
+  const basic = basicPractice(topics, selected, requested);
+  if (!level) return basic;
+  return enrichPractice(topics, selected, basic, requested ?? Math.max(4, basic.length), level);
+}
+
+function basicPractice(topics: Topic[], selected: GuideFormat[], requested?: number): GuideQuestion[] {
   if (!selected.length) return [];
   const bank = topics.flatMap(topic => topic.evidence.flatMap((text, index) => {
     // A suspect transcription can be reviewed, but must not become an answer key.

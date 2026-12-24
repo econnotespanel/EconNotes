@@ -75,7 +75,11 @@ export function matchesStudyFocus(text: string, focus: string) {
 
 export function withStudyRequest(settings: StudioGenerationSettings, request: StudyRequest): StudioGenerationSettings {
   return {
-    ...settings, summaryDepth: settings.materialType === 'video' ? request.videoDepth : request.depth,
+    ...settings,
+    difficulty: /\b(kolay|temel duzey|temel seviye)\b/.test(normalise(request.instruction)) ? 'easy'
+      : /\b(zor|ileri|derin)\b/.test(normalise(request.instruction)) ? 'hard'
+      : /\b(orta seviye|orta zorlukta)\b/.test(normalise(request.instruction)) ? 'medium' : settings.difficulty,
+    summaryDepth: settings.materialType === 'video' ? request.videoDepth : request.depth,
     customPrompt: request.instruction, deepResearch: false, pedagogicalStyle: request.style,
     questionCount: request.questionCount, examFocus: request.focus || '',
     guide: { localOnly: !!settings.guide?.localOnly, request,

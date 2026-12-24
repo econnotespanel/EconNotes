@@ -36,6 +36,7 @@ import { extractFullDocumentOutline } from '@/lib/studySourceProcessor';
 import { cn } from '@/lib/utils';
 import type {
   CoachMode,
+  DifficultyLevel,
   ExtractedSourceItem,
   MaterialType,
   NotebookAttachmentImage,
@@ -82,6 +83,8 @@ interface NotebookTutorChatProps {
   onClearChat: () => void;
   onOpenAddSource: (tab: 'upload' | 'notes' | 'paste' | 'live') => void;
   onOpenMaterial?: (mat: StudyMaterial) => void;
+  difficulty?: DifficultyLevel;
+  onDifficulty?: (level:DifficultyLevel)=>void;
   onStudyRequest?: (request: StudyRequest) => void;
   onGenerateType?: (type: MaterialType) => void;
   onRequestCourseConfirm?: () => void;
@@ -140,6 +143,8 @@ export function NotebookTutorChat({
   onOpenMaterial,
   onGenerateType,
   onStudyRequest,
+  difficulty = 'hard',
+  onDifficulty,
   onRequestCourseConfirm,
 }: NotebookTutorChatProps) {
   const [centerTab, setCenterTab] = useState<'study' | 'document' | 'summaries'>(
@@ -647,17 +652,41 @@ export function NotebookTutorChat({
                 {!!activeSources.length && onStudyRequest && (
                   <div className={guided ? 'sm:pt-3' : 'rounded-2xl border border-primary/20 bg-primary/5 p-4'}>
                     <h3 className="flex items-center gap-2 text-base font-semibold"><Sparkles className="size-5 text-primary"/>Nasıl çalışmak istersin?</h3>
-                    <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">İsteğini yaz veya bir başlangıç seç. Göndermeden önce düzenleyebilirsin.</p>
+                    <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">Ders notu ve 6 soruyla çalış veya doğrudan sınava geç.</p>
                     {guided && activeSources.length === 1 && <NotePreview key={activeSources[0].id}
                       source={activeSources[0]} topics={briefing.topics} choose={prompt => {
                         setInput(prompt); setAction('create'); setChosen(null);
                         composerRef.current?.focus();
                       }} />}
-                    <div className="mt-4 grid gap-2.5 sm:grid-cols-3">
+                    {guided && onDifficulty && <div className="mt-4 rounded-2xl border border-primary/20 bg-primary/[.035] p-3 sm:p-4">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <label htmlFor="studio-level" className="text-sm font-semibold">Soru düzeyi</label>
+                        <select id="studio-level" value={difficulty} onChange={e=>onDifficulty(e.target.value as DifficultyLevel)}
+                          className="min-h-10 rounded-xl border bg-background px-2 text-sm" disabled={busy || isGenerating}>
+                          <option value="easy">Temel</option><option value="medium">Uygulama</option>
+                          <option value="hard">İleri analiz</option><option value="mixed">Karma</option>
+                        </select>
+                      </div>
+                      <p className="my-3 text-sm leading-6 text-muted-foreground">
+                        {difficulty === 'hard' ? 'Bir vakayı çöz, varsayımları sorgula ve seçimini gerekçelendir. Takılırsan AI Koç’tan ipucu al.'
+                          : difficulty === 'easy' ? 'Önce kavramları tanı, sonra notu kapatıp hatırlamayı dene.'
+                          : 'Kavramları ilişkilendir, öğrendiklerini örneklere uygula.'}
+                      </p>
+                      <div className="grid gap-2 sm:grid-cols-2">
+                        <Button type="button" disabled={busy||isGenerating} className="min-h-11 rounded-xl" onClick={()=>{
+                          onStudyRequest(parseStudyRequest('Kapsamlı ders notu ve 6 soru hazırla. Test ve açık uçlu soruları birleştir. Kavramlar arası ilişkileri ve varsayımları açıkla.'));
+                        }}>Derin çalışma</Button>
+                        {onGenerateType && <Button variant="outline" type="button" className="min-h-11 rounded-xl bg-background" disabled={busy||isGenerating}
+                          onClick={()=>onGenerateType('quiz')}>Deneme sınavı</Button>}
+                      </div>
+                    </div>}
+                    <details open={!guided} className="mt-3">
+                    <summary className="cursor-pointer py-2 text-sm font-semibold text-primary">Diğer çalışma biçimleri</summary>
+                    <div className="mt-2 grid gap-2.5 sm:grid-cols-3">
                       {([
-                        [Target, 'Akıllı Prova', 'Yanlışlarına göre tekrar', 'Akıllı Prova için notumdan 6 test sorusu ve kısa bir video özeti hazırla.', 'bg-teal-500/10 text-teal-700 dark:text-teal-300'],
+                        [Target, 'Akıllı Prova', 'Yanlışlarına göre tekrar', 'Akıllı Prova için notumdan 6 test sorusu ve kısa bir video özeti hazırla.', 'bg-primary/10 text-primary'],
                         [BookOpenCheck, 'Sınav paketi', 'Not, özet, test ve video', 'Ayrıntılı ders notu, kısa özet, 10 test sorusu ve şemalı video hazırla.', 'bg-blue-500/10 text-blue-700 dark:text-blue-300'],
-                        [Clapperboard, 'Videolu ders', 'Şemalı ve sesli anlatım', 'Temel kavramları sade bir dille anlatan kısa bir video özeti hazırla.', 'bg-violet-500/10 text-violet-700 dark:text-violet-300'],
+                        [Clapperboard, 'Videolu ders', 'Şemalı ve sesli anlatım', 'Temel kavramları sade bir dille anlatan kısa bir video özeti hazırla.', 'bg-primary/10 text-primary'],
                       ] as const).map(([Icon, label, detail, example, color]) => (
                         <button type="button" key={label} onClick={() => {
                           setInput(example); setAction('create'); setChosen(null);
@@ -670,6 +699,7 @@ export function NotebookTutorChat({
                         </button>
                       ))}
                     </div>
+                    </details>
                   </div>
                 )}
                 {!guided && <details open={briefing.hasUnconfirmed || briefing.warnings.length > 0 || !activeSources.length} className="space-y-3">

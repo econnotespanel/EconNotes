@@ -1,3 +1,4 @@
+import { ExternalStudy } from './ExternalStudy';
 import { PageReview } from './PageReview';
 import { originalFile } from '@/lib/studyReview';
 import { CoursePlan, type AssignCourse } from './CoursePlan';
@@ -179,6 +180,7 @@ export function StudyStart({ entry, onEntryChange, sources, openSource, children
               ))}
             </div>
           </div>
+          {onImport && <div className="mt-3"><ExternalStudy onImport={onImport} busy={locked} /></div>}
           {canResume && <Button disabled={locked} className="mt-5 max-w-full" variant="ghost" onClick={() => onEntryChange?.('chat')}>
             <span className="truncate">Seçili notla devam et · {names}</span>
           </Button>}

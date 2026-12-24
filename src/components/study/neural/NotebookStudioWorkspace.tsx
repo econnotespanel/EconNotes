@@ -481,6 +481,8 @@ export function NotebookStudioWorkspace({
       onClearChat={onClearChat}
       onOpenAddSource={openAddSource}
       onOpenMaterial={onOpenMaterial}
+      difficulty={settings.difficulty}
+      onDifficulty={difficulty => onSettingsChange({...settings, difficulty})}
       onStudyRequest={onStudyRequest}
       onGenerateType={onGenerateType}
       onRequestCourseConfirm={openConfirmForUnconfirmed}

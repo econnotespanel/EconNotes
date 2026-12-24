@@ -1,3 +1,5 @@
+import { asQuiz, caseQuestions, comparePassages, pairedQuestions } from './appliedPractice';
+import { guideSentences } from './studyGuide';
 import { supabase } from '@/integrations/supabase/client';
 import { sanitizeSummaryContent, stripTechnicalMarkup } from '@/lib/academicTextSanitizer';
 import {
@@ -17,6 +19,7 @@ import {
 import {
   buildAvoidanceAndRotationPlan,
   computeDifficultyQuota,
+  questionToHistoryEntry,
   computeFlashcardDifficultyQuota,
   loadSourceFlashcardHistory,
   loadSourceQuestionHistory,
@@ -485,7 +488,8 @@ KESİN AKADEMİK KALİTE VE DOĞRULAMA KURALLARI:
 2. TEKRAR VE BENZERLİK YASAĞI: Aynı kavramı, aynı tanımı veya aynı mekanizmayı kelimeleri hafifçe değiştirerek iki kez sorma. Soru sayısını doldurmak için varyasyon üretme; belgenin farklı başlık ve kazanımlarına yayıl.
 3. TEK VE KESİN DOĞRU CEVAP: Çoktan seçmeli sorularda TAM 4 şık olmalı; YALNIZCA 1 şık kaynak metne göre kesinlikle doğru, diğer 3 şık ise açıkça yanlış ama akademik olarak mantıklı ve birbirinden farklı çeldiriciler olmalıdır. İki şıkkın aynı anda doğru olması, benzer/kopya şıklar, yarıda kesilmiş ("...") ifadeler ve anlamsız çeldiriciler kesinlikle yasaktır.
 4. CEVAP ANAHTARI VE AÇIKLAMA TUTARLILIĞI: "correctIndex" (0=A, 1=B, 2=C, 3=D) değerini bağımsız olarak doğrula; "explanation" alanındaki çözüm işaretlenen doğru şık ile birebir örtüşmeli ve kaynağa dayanmalıdır. Doğru şıkları 0, 1, 2, 3 arasında dengeli dağıt.
-5. KAYNAK REFERANSI: Her soruda "sourceSection" (ilgili konu başlığı), varsa "sourcePage" (örn. "Sayfa 4" / "Slayt 7") ve kısa benzersiz "conceptKey" belirt.
+5. Zor soruda yeni bir vaka ver. En az iki bağlantılı çıkarım, değişen bir varsayım veya karşı örnek iste. Tek işlem ve tanım eşleştirmesini ele. Çeldiricileri öğrencinin yapabileceği farklı hatalardan türet. Açıklamada varsayımı, ara adımları ve bir hatanın nedenini açıkla. İki ipucu yaz, ilkinde kavramı düşündür, ikincisinde yöntemi tarif et, sonucu sakla.
+6. KAYNAK REFERANSI: Her soruda "sourceSection" (ilgili konu başlığı), varsa "sourcePage" (örn. "Sayfa 4" / "Slayt 7") ve kısa benzersiz "conceptKey" belirt.
 
 YANITINI YALNIZCA GEÇERLİ JSON OLARAK DÖNDÜR:
 {
@@ -493,6 +497,7 @@ YANITINI YALNIZCA GEÇERLİ JSON OLARAK DÖNDÜR:
     {
       "type": "multiple_choice",
       "question": "Net, eksiksiz ve akademik açıdan tutarlı soru kökü?",
+      "hints": ["Yönlendirici soru", "İşlem veya çıkarım yöntemi"],
       "options": ["Şık A", "Şık B", "Şık C", "Şık D"],
       "correctIndex": 1,
       "sampleAnswer": "",
@@ -2195,6 +2200,27 @@ export async function generateMaterialWithOrchestration(
       generationNonce,
     });
 
+    const supplement = (accepted: QuizQuestion[]) => {
+      if (settings.difficulty !== 'hard' || accepted.length >= requestedCount || bundle.isMultiCourse || bundle.audio || settings.examFocus?.trim()) return accepted;
+      const topics = bundle.sources.map(s => ({id:s.id,title:s.name,ref:s.name,evidence:guideSentences(s.text)}));
+      const prior = new Set(historyEntries.map(h=>h.stemNormalized));
+      const additions = caseQuestions(topics);
+      if (settings.quizFormat !== 'open_ended') additions.push(...pairedQuestions(topics));
+      if (settings.quizFormat !== 'multiple_choice') additions.push(...comparePassages(topics));
+      const result = accepted.slice();
+      for (const item of additions) {
+        const open = settings.quizFormat === 'open_ended' || item.format === 'written' ||
+          (settings.quizFormat === 'mixed' && result.length % 4 === 3);
+        if (open && settings.quizFormat === 'mixed' && result.filter(q => q.type === 'short_answer').length >= Math.ceil(requestedCount/4)) continue;
+        const q = asQuiz(item, resolvedCourse, open);
+        const sig = questionToHistoryEntry(q,bundle.sourceFingerprint || '',resolvedCourse);
+        if (prior.has(sig.stemNormalized) || result.some(o=>o.question===q.question)) continue;
+        result.push({...q, id:sig.id,sourceFingerprint:bundle.sourceFingerprint});
+        if(result.length===requestedCount) break;
+      }
+      return result;
+    };
+
     const finalizeValidatedQuiz = async (
       rawCandidates: unknown[],
       usedModel: string,
@@ -2321,6 +2347,7 @@ export async function generateMaterialWithOrchestration(
       }
 
       if (accepted.length === 0) return null;
+      accepted = supplement(accepted);
 
       recordValidatedQuestionsToHistory({
         userId: settings.userId,
@@ -2340,7 +2367,9 @@ export async function generateMaterialWithOrchestration(
       return {
         content: {
           questions: accepted,
-          extractionNotices: bundle.extractionWarnings?.length ? bundle.extractionWarnings : undefined,
+          extractionNotices: settings.difficulty === 'hard' && accepted.length < requestedCount
+            ? [...(bundle.extractionWarnings || []), requestedCount + ' soruluk hedef için ' + accepted.length + ' ileri düzey soru doğrulandı.']
+            : bundle.extractionWarnings?.length ? bundle.extractionWarnings : undefined,
           qualityReport: {
             validatedCount: accepted.length,
             rejectedCount: totalRejected,
@@ -2360,7 +2389,8 @@ export async function generateMaterialWithOrchestration(
     };
 
     // Tier 1: Edge Function
-    const edgeRes = await invokeEdgeGenerate({
+    const localOnly = settings.guide?.localOnly;
+    const edgeRes = localOnly ? null : await invokeEdgeGenerate({
       materialType: 'quiz',
       stage: 'single',
       noteTitle: bundle.title,
@@ -2378,7 +2408,9 @@ export async function generateMaterialWithOrchestration(
       quizFormat: settings.quizFormat,
       deepResearch: settings.deepResearch,
       pedagogicalStyle: settings.pedagogicalStyle,
-      customPrompt: settings.customPrompt || undefined,
+      customPrompt: settings.difficulty === 'hard'
+        ? ('Yeni bir vakada en az iki çıkarım veya varsayım değişimi gerektir. Çeldiricileri işlem veya yorum hatalarından türet. Çözümde ara adımları açıkla. ' + settings.customPrompt).slice(0,1800)
+        : settings.customPrompt || undefined,
       examFocus: settings.examFocus || undefined,
       avoidQuestions: avoidancePlan.avoidSummaries.slice(0, 22),
       priorityTopics: avoidancePlan.priorityTopics.slice(0, 10),
@@ -2394,7 +2426,7 @@ export async function generateMaterialWithOrchestration(
     }
 
     // Tier 1.5: Live Server AI Bridge
-    if (bundle.combinedText.trim().length >= 30 || bundle.images.length > 0) {
+    if (!localOnly && (bundle.combinedText.trim().length >= 30 || bundle.images.length > 0)) {
       onProgress?.(48, 'Ders notunuzdan tekrarsız, zorluk dengeli sınav soruları hazırlanıyor...');
       const liveQuiz = await invokeLiveServerAiText({
         materialType: 'quiz',
@@ -2421,7 +2453,7 @@ export async function generateMaterialWithOrchestration(
     }
 
     // Tier 2: Public Cloud AI
-    if (bundle.images.length === 0 && bundle.combinedText.trim().length >= 30) {
+    if (!localOnly && bundle.images.length === 0 && bundle.combinedText.trim().length >= 30) {
       onProgress?.(68, 'Bulut yapay zekâ üzerinden sınav soruları doğrulanıyor...');
       const system = buildStrictQuizPrompt(settings, bundle, {
         targetCount: requestedCount,
@@ -2443,7 +2475,9 @@ export async function generateMaterialWithOrchestration(
 
     // Tier 3: Overhauled History-Aware Local Quiz Synthesizer
     onProgress?.(90, 'Yerel akademik soru motoru ile hazırlanıyor...');
-    const localQuiz = generateClientStudyMaterial({
+    const localQuiz: StudyContentPayload = settings.difficulty === 'hard'
+      ? {metadata:{...sharedMeta,sourceMode:'local'}, extractionNotices:bundle.extractionWarnings}
+      : generateClientStudyMaterial({
       materialType: 'quiz',
       noteTitle: bundle.title,
       course: resolvedCourse,
@@ -2461,7 +2495,13 @@ export async function generateMaterialWithOrchestration(
       avoidHistory: historyEntries,
       preferredTopics: avoidancePlan.priorityTopics,
     });
-    const localQs = Array.isArray(localQuiz.questions) ? (localQuiz.questions as QuizQuestion[]) : [];
+    const generated = Array.isArray(localQuiz.questions) ? (localQuiz.questions as QuizQuestion[]) : [];
+    const localQs = supplement(generated);
+    if (!localQs.length && settings.difficulty === 'hard') throw new Error('Bu kaynakla yeni bir ileri düzey soru doğrulanamadı. Bir örnek veya ek kaynak ekleyip tekrar dene.');
+    localQuiz.questions = localQs;
+    if (settings.difficulty === 'hard') {
+      if (localQs.length < requestedCount) localQuiz.extractionNotices = [...(bundle.extractionWarnings || []), requestedCount + ' soruluk hedef için ' + localQs.length + ' ileri düzey soru doğrulandı.'];
+    }
     if (localQs.length > 0) {
       recordValidatedQuestionsToHistory({
         userId: settings.userId,
@@ -3007,11 +3047,11 @@ export async function askStudyCoach(params: {
   try {
     const { data, error } = await supabase.functions.invoke('study-coach', {
       body: {
-        materialTitle: params.materialTitle,
-        course: params.course,
+        materialTitle: params.materialTitle.slice(0,300),
+        course: params.course?.slice(0,160) || undefined,
         materialType: params.materialType,
         materialContent: params.materialContent,
-        messages: params.messages.slice(-14),
+        messages: params.messages.slice(-14).map(m=>({...m,content:m.content.slice(0,7900)})),
         coachMode: params.coachMode,
         images: hasImages ? params.images!.slice(0, 3) : undefined,
       },

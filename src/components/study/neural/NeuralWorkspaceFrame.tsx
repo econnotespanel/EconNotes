@@ -1,11 +1,11 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { damagedStudyMaterial } from '@/lib/studySavedText';
 import { ArrowLeft, Bot, Expand, Flag, Maximize2, Minimize2, PanelRightClose, PanelRightOpen, Shrink } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { Sheet, SheetContent, SheetTrigger } from '@/components/ui/sheet';
+import type { Focus, Prompt } from '@/lib/studyCoachFocus';
 import { cn } from '@/lib/utils';
 import type { CoachMode, MaterialType, StudyMaterial } from '@/types/study';
-import { NeuralCoachPanel } from './NeuralCoachPanel';
+import { CoachDrawer, NeuralCoachPanel } from './NeuralCoachPanel';
 import { NeuralFlashcardWorkspace } from './NeuralFlashcardWorkspace';
 import { NeuralQuizWorkspace } from './NeuralQuizWorkspace';
 import { NeuralSummaryWorkspace } from './NeuralSummaryWorkspace';
@@ -55,7 +55,22 @@ export function NeuralWorkspaceFrame({
   onReportIssue,
 }: NeuralWorkspaceFrameProps) {
   const [coachOpen, setCoachOpen] = useState(false);
-  const [injectedPrompt, setInjectedPrompt] = useState<{ id: number; text: string; mode?: CoachMode } | null>(null);
+  const [injectedPrompt, setInjectedPrompt] = useState<Prompt | null>(null);
+  const [focus,setFocus]=useState<Focus>();
+  const activeStem = focus?.text.split('\n')[0];
+  useEffect(() => { setInjectedPrompt(null); }, [activeStem, material.id]);
+  useEffect(() => {
+    if (material.material_type !== 'quiz') setFocus(undefined);
+    setCoachOpen(false);
+  }, [material.id,material.material_type]);
+  const [wide,setWide]=useState(()=>window.matchMedia('(min-width: 1024px)').matches);
+  useEffect(()=>{
+    const media=window.matchMedia('(min-width: 1024px)');
+    const update=()=>setWide(media.matches);
+    media.addEventListener?.('change',update);
+    return ()=>media.removeEventListener?.('change',update);
+  },[]);
+  const closeCoach=()=>{setCoachOpen(false);setInjectedPrompt(null);};
 
   // Older records may contain a corrupted PDF text layer. Preserve the record but
   // give the reader a recovery path instead of presenting it as a valid summary.
@@ -77,9 +92,9 @@ export function NeuralWorkspaceFrame({
     </section>;
   }
 
-  const handleAskCoach = (prompt: string, mode?: CoachMode) => {
+  const handleAskCoach = (prompt: string, mode?: CoachMode, context?: Focus) => {
     setCoachOpen(true);
-    setInjectedPrompt({ id: Date.now(), text: prompt, mode });
+    setInjectedPrompt({ id: Date.now(), text: prompt, mode, focus:context });
   };
 
   return (
@@ -103,9 +118,9 @@ export function NeuralWorkspaceFrame({
             </h1>
             <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
               <span className={STUDIO_BADGE_COURSE}>
-                {material.course || 'Ders Notu'}
+                {material.course || (material.material_type === 'quiz' ? 'Deneme sınavı' : 'Ders Notu')}
               </span>
-              <span>{new Date(material.created_at).toLocaleDateString('tr-TR')}</span>
+              {Number.isFinite(Date.parse(material.created_at)) && <span>{new Date(material.created_at).toLocaleDateString('tr-TR')}</span>}
             </div>
           </div>
         </div>
@@ -139,28 +154,13 @@ export function NeuralWorkspaceFrame({
               {isBrowserFullscreen ? <Shrink className="h-4 w-4" /> : <Expand className="h-4 w-4" />}
             </Button>
           )}
-          <Sheet>
-            <SheetTrigger asChild>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                className={cn(STUDIO_BTN_SECONDARY, 'gap-1.5 lg:hidden')}
-              >
-                <Bot className="h-4 w-4 text-primary" />
-                Sor &amp; Pekiştir
-              </Button>
-            </SheetTrigger>
-            <SheetContent side="right" className="w-[90vw] max-w-md p-3">
-              <NeuralCoachPanel material={material} injectedPrompt={injectedPrompt} />
-            </SheetContent>
-          </Sheet>
-
+          <Button type="button" variant="outline" size="sm" className="gap-1 lg:hidden"
+            onClick={()=>{setInjectedPrompt(null);setCoachOpen(true);}}><Bot className="size-4"/>AI Koç</Button>
           <Button
             type="button"
             variant="outline"
             size="sm"
-            onClick={() => setCoachOpen((o) => !o)}
+            onClick={() => coachOpen ? closeCoach() : setCoachOpen(true)}
             className={cn(STUDIO_BTN_SECONDARY, 'hidden gap-1.5 lg:inline-flex')}
           >
             {coachOpen ? (
@@ -168,7 +168,7 @@ export function NeuralWorkspaceFrame({
             ) : (
               <PanelRightOpen className="h-4 w-4 text-primary" />
             )}
-            {coachOpen ? 'Asistanı Gizle' : 'Notu Sor & Pekiştir'}
+            {coachOpen ? 'Koçu kapat' : 'AI Koç'}
           </Button>
 
           <Button
@@ -202,7 +202,7 @@ export function NeuralWorkspaceFrame({
             />
           )}
           {material.material_type === 'quiz' && (
-            <NeuralQuizWorkspace
+            <NeuralQuizWorkspace onFocusChange={setFocus}
               material={material}
               onRecordProgress={onRecordProgress}
               onAskCoach={handleAskCoach}
@@ -217,10 +217,11 @@ export function NeuralWorkspaceFrame({
           )}
         </div>
 
-        {coachOpen && (
+        {coachOpen && !wide && <CoachDrawer material={material} injectedPrompt={injectedPrompt} focus={focus} onClose={closeCoach}/>}
+        {coachOpen && wide && (
           <aside className="hidden min-w-0 lg:col-span-4 lg:block">
             <div className="sticky top-20">
-              <NeuralCoachPanel material={material} injectedPrompt={injectedPrompt} />
+              <NeuralCoachPanel material={material} injectedPrompt={injectedPrompt} focus={focus} key={activeStem || injectedPrompt?.focus?.text || material.id} />
             </div>
           </aside>
         )}
