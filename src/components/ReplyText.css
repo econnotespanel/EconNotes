@@ -1,0 +1,23 @@
+/* Keep the caret at the word edge without altering the message text or clipboard. */
+.reply-writing > :not(.academic-markdown)::after,
+.reply-writing > .academic-markdown > p:last-child::after,
+.reply-writing > .academic-markdown > :is(ul, ol):last-child > li:last-child::after {
+  content: '';
+  display: inline-block;
+  width: 0.17em;
+  height: 1em;
+  margin-inline-start: 0.16em;
+  vertical-align: -0.12em;
+  border-radius: 2px;
+  background: currentColor;
+  animation: reply-caret 880ms ease-in-out infinite;
+}
+
+@keyframes reply-caret {
+  0%, 100% { opacity: 0.9; }
+  50% { opacity: 0.25; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .reply-writing *::after { animation: none; }
+}

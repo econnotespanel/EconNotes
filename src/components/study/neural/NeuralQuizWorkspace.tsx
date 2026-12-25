@@ -1,3 +1,4 @@
+import {ReplyText} from '@/components/ReplyText';
 import { coachPrompt, historyFor, quizEvidence, remember } from '@/lib/studyInsights';
 import { StepHints } from '@/components/study/StepHints';
 import { questionFocus, type Focus } from '@/lib/studyCoachFocus';
@@ -45,6 +46,8 @@ export function NeuralQuizWorkspace({
 
   const [mode, setMode] = useState<'study' | 'exam'>('study');
   const [currentIdx, setCurrentIdx] = useState(0);
+  const [freshGrade, setFreshGrade] = useState<OpenEndedGradeResult>();
+  useEffect(() => setFreshGrade(undefined), [currentIdx, material.id]);
   const [selectedMc, setSelectedMc] = useState<Record<number, number>>({});
   const [openAnswers, setOpenAnswers] = useState<Record<number, string>>({});
   const [openGrades, setOpenGrades] = useState<Record<number, OpenEndedGradeResult>>({});
@@ -131,6 +134,7 @@ export function NeuralQuizWorkspace({
         studentAnswer: ans,
       });
       setOpenGrades((prev) => ({ ...prev, [idx]: res }));
+      setFreshGrade(res);
     } finally {
       setGradingIdx(null);
     }
@@ -382,7 +386,7 @@ export function NeuralQuizWorkspace({
 
             {openGrade && (
               <div className="space-y-2 rounded-xl border border-primary/35 bg-primary/5 p-4 text-xs">
-                <p className="font-semibold text-foreground">{openGrade.feedback}</p>
+                <ReplyText key={currentIdx} animate={freshGrade === openGrade} plain content={openGrade.feedback} className="font-semibold text-foreground"/>
                 {openGrade.strengths.length > 0 && (
                   <p className="text-emerald-600 dark:text-emerald-300">
                     Güçlü Yönler: {openGrade.strengths.join(' · ')}

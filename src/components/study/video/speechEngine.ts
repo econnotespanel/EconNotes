@@ -462,11 +462,11 @@ export function selectVoicesForSpeakers(
 
   const Deniz = withSpeakerTone(denizAssign, 'Deniz');
   if (preferredDenizId === WARM_NARRATOR) {
-    const female = pool.find(v => v.gender === 'female' && v.engine === 'browser' &&
-      v.voice && (!localOnly || v.voice.localService));
+    const available = pool.filter(v => v.engine === 'browser' && v.voice && (!localOnly || v.voice.localService));
+    const preferred = available.find(v => v.gender === 'female') || available[0];
     return {
-      Deniz: { engine: 'browser', narration: 'warm', localOnly, voice: female?.voice || null,
-        pitch: 1.03, baseRate: 0.98, label: 'Deniz · Sıcak anlatım', quality: female?.quality || 'neural' },
+      Deniz: { engine: 'browser', narration: 'warm', localOnly, voice: preferred?.voice || null,
+        pitch: 1.03, baseRate: 0.98, label: 'Deniz · Sıcak anlatım', quality: preferred?.quality || 'neural' },
       Barış: { ...withSpeakerTone(barisAssign, 'Barış'), localOnly },
     };
   }
@@ -495,6 +495,15 @@ export function preloadAssignedNeuralVoices(assignments: Record<Speaker, Speaker
     (chain, id) => chain.then(() => warmupVitsVoice(id).catch(() => {})),
     Promise.resolve(),
   );
+}
+
+const equationCue = /[=≤≥≠<>≈∑√]|\\(?:frac|sqrt)|\d\s*[×÷+/−]\s*\d/;
+export function lessonPhrasing(line: string) {
+  const formula = equationCue.test(line);
+  const rate = formula ? 0.9 : /%\s*\d|\d[.,]\d|\d+\s*(?:TL|₺)/.test(line) ? 0.95 : 1;
+  const pauseMs = /\?[”"’)]?\s*$/.test(line) ? 480 : formula ? 300
+    : /[.!…][”"’)]?\s*$/.test(line) ? 175 : /[:;]/.test(line.slice(-1)) ? 115 : 65;
+  return { rate, pauseMs };
 }
 
 /**
@@ -529,6 +538,9 @@ export function buildSceneSpeakerTurns(
     if (
       prev &&
       prev.speaker === spk &&
+      ![raw, prev.displaySentences[prev.displaySentences.length - 1]].some(
+        text => text.includes('?') || equationCue.test(text),
+      ) &&
       prev.sentenceIndices.length < maxSentencesInPrev &&
       currentTurnChars + spoken.length <= 280
     ) {
@@ -692,7 +704,7 @@ export async function previewSpeakerVoice(
       await audio.play();
       return;
     }
-    if (!assignment.voice) throw new Error('Bu cihazda Türkçe kadın sesi bulunamadı. Başka bir ses seçebilirsin.');
+    if (!assignment.voice) throw new Error('Bu cihazda kullanılabilir Türkçe ses bulunamadı. Başka bir ses seçebilirsin.');
   }
 
   if (assignment.engine === 'vits-neural' && assignment.vitsVoiceId) {
@@ -763,24 +775,65 @@ function getStudioAudio(): HTMLAudioElement {
 }
 
 // Capture only the studio clip channel. Browser speech synthesis does not expose a media track.
-let mixer: { ctx: AudioContext; input: MediaElementAudioSourceNode } | undefined;
+let studioContext: AudioContext | undefined;
+let mixer: { ctx: AudioContext; output: AudioNode } | undefined;
+
+// Keep playback and recordings on the same channel. Prepare the whole chain
+// before attaching the element, which can only be routed once in a browser.
+function attachVoiceChannel(ctx: AudioContext) {
+  if (mixer) return mixer;
+  const bass = ctx.createBiquadFilter();
+  bass.type = 'highpass';
+  bass.frequency.value = 70;
+  bass.Q.value = 0.7;
+  const clarity = ctx.createBiquadFilter();
+  clarity.type = 'peaking';
+  clarity.frequency.value = 2700;
+  clarity.Q.value = 0.86;
+  clarity.gain.value = 1.6;
+  const level = ctx.createDynamicsCompressor();
+  level.threshold.value = -18;
+  level.knee.value = 16;
+  level.ratio.value = 2.5;
+  level.attack.value = 0.008;
+  level.release.value = 0.22;
+  const output = ctx.createGain();
+  output.gain.value = 1.05;
+  bass.connect(clarity);
+  clarity.connect(level);
+  level.connect(output);
+  output.connect(ctx.destination);
+  const input = ctx.createMediaElementSource(getStudioAudio());
+  input.connect(bass);
+  mixer = { ctx, output };
+  return mixer;
+}
+
+function prepareVoiceChannel() {
+  if (typeof AudioContext === 'undefined') return;
+  try {
+    const ctx = studioContext ??= new AudioContext();
+    if (ctx.state === 'running') return attachVoiceChannel(ctx);
+    // Keep native <audio> usable if the browser declines to resume Web Audio.
+    void ctx.resume().then(() => {
+      if (ctx.state === 'running') attachVoiceChannel(ctx);
+    }).catch(() => {});
+  } catch {
+    // Audio processing is optional on older mobile engines.
+  }
+}
+
 export function connectRecordingAudio(stream: MediaStream): (() => void) | undefined {
   if (typeof AudioContext === 'undefined') return;
   try {
-    if (!mixer) {
-      const ctx = new AudioContext();
-      const input = ctx.createMediaElementSource(getStudioAudio());
-      input.connect(ctx.destination);
-      mixer = { ctx, input };
-    }
-    const { ctx, input } = mixer;
-    void ctx.resume().catch(() => {});
-    const output = ctx.createMediaStreamDestination();
-    input.connect(output);
-    output.stream.getAudioTracks().forEach(track => stream.addTrack(track));
+    const channel = prepareVoiceChannel() ?? mixer;
+    if (!channel) return;
+    const capture = channel.ctx.createMediaStreamDestination();
+    channel.output.connect(capture);
+    capture.stream.getAudioTracks().forEach(track => stream.addTrack(track));
     return () => {
-      input.disconnect(output);
-      output.stream.getTracks().forEach(track => track.stop());
+      channel.output.disconnect(capture);
+      capture.stream.getTracks().forEach(track => track.stop());
     };
   } catch {
     return;
@@ -808,8 +861,8 @@ export function setStudioMasterVolume(volume: number, muted: boolean): void {
 }
 
 export function unlockStudioAudio(): void {
-  if (mixer?.ctx.state === 'suspended') void mixer.ctx.resume().catch(() => {});
   if (typeof window === 'undefined') return;
+  prepareVoiceChannel();
   const audio = getStudioAudio();
   if (audio.src && audio.src !== SILENT_WAV && !audio.paused) return;
   try {
@@ -933,7 +986,7 @@ export function playSceneConversationally(opts: PlaySceneSpeechOptions): () => v
 
     if (tIdx + 1 >= turns.length) {
       onBreathPause(true);
-      const endPause = Math.round(280 / Math.max(0.75, playbackSpeed));
+      const endPause = Math.round(Math.max(280, lessonPhrasing(lastDisplay).pauseMs) / Math.max(0.75, playbackSpeed));
       pauseTimer = window.setTimeout(() => {
         if (!cancelled) {
           onBreathPause(false);
@@ -945,7 +998,7 @@ export function playSceneConversationally(opts: PlaySceneSpeechOptions): () => v
 
     onBreathPause(true);
     const nextTurn = turns[tIdx + 1];
-    const handoffMs = nextTurn.speaker !== finishedTurn.speaker ? 210 : 140;
+    const handoffMs = lessonPhrasing(lastDisplay).pauseMs + (nextTurn.speaker !== finishedTurn.speaker ? 75 : 0);
     const pauseMs = Math.round(handoffMs / Math.max(0.75, playbackSpeed));
 
     pauseTimer = window.setTimeout(() => {
@@ -964,8 +1017,9 @@ export function playSceneConversationally(opts: PlaySceneSpeechOptions): () => v
     audio.muted = false;
     audio.src = clip.blobUrl;
     activeAudio = audio;
-    const speakerBoost = turn.speaker === 'Barış' ? 1.08 : 1;
-    audio.playbackRate = Math.max(0.7, Math.min(1.75, playbackSpeed * speakerBoost));
+    const phrasing = lessonPhrasing(turn.displaySentences.join(' '));
+    audio.preservesPitch = true;
+    audio.playbackRate = Math.max(0.65, Math.min(2, playbackSpeed * phrasing.rate));
     audio.volume = volumeNow();
 
     // Eğer bulut sesi nedeniyle sentenceEndSec boşsa karakter ağırlıklı zaman sınırları üret
@@ -1115,9 +1169,10 @@ export function playSceneConversationally(opts: PlaySceneSpeechOptions): () => v
     if (cancelled) return;
 
     const assignment = assignments[turn.speaker] || assignments.Deniz;
-    const chosenVoice = assignment.voice || discoverTurkishVoices().find(v => v.engine === 'browser'
-      && (!assignment.localOnly || v.voice?.localService)
-      && (assignment.narration !== 'warm' || v.gender === 'female'))?.voice;
+    const candidates = assignment.voice ? [] : discoverTurkishVoices().filter(v => v.engine === 'browser'
+      && (!assignment.localOnly || v.voice?.localService));
+    const chosenVoice = assignment.voice || (assignment.narration === 'warm'
+      ? candidates.find(v => v.gender === 'female')?.voice : undefined) || candidates[0]?.voice;
     if (!chosenVoice && (assignment.narration === 'warm' || assignment.localOnly)) return captionsOnly();
 
     // SpeechSynthesis cannot seek. Start at the containing word and keep the
@@ -1131,8 +1186,8 @@ export function playSceneConversationally(opts: PlaySceneSpeechOptions): () => v
     utter.lang = chosenVoice?.lang || 'tr-TR';
     if (chosenVoice) utter.voice = chosenVoice;
     utter.pitch = assignment.pitch;
-    const speakerBoost = turn.speaker === 'Barış' ? 1.08 : 1;
-    utter.rate = Math.max(0.75, Math.min(1.75, assignment.baseRate * playbackSpeed * speakerBoost));
+    const phrasing = lessonPhrasing(turn.displaySentences.slice(from).join(' '));
+    utter.rate = Math.max(0.65, Math.min(2, assignment.baseRate * playbackSpeed * phrasing.rate));
     utter.volume = volumeNow();
 
     let cursor = 0;

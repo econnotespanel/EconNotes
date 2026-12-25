@@ -1,3 +1,4 @@
+import {ReplyText} from '@/components/ReplyText';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Mic, Volume2, Square } from 'lucide-react';
 import type { ExtractedSourceItem, OpenEndedGradeResult } from '@/types/study';
@@ -394,7 +395,7 @@ export default function Interview({
               {feedback && (
                 <div role="status">
                   <b>AI değerlendirmesi · {feedback.score}/100</b>
-                  <p>{feedback.feedback}</p>
+                  <ReplyText animate plain content={feedback.feedback}/>
                   {Array.isArray(feedback.missingConcepts) &&
                     feedback.missingConcepts.some((x) => typeof x === 'string' && x.trim()) && (
                       <p className="mt-1 text-muted-foreground">

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { ArrowUp, Bot, Loader2, NotebookPen, Square, X } from 'lucide-react';
-import AcademicMarkdown from '@/components/AcademicMarkdown';
+import { ReplyText } from '@/components/ReplyText';
+import { useReplyFlow } from '@/lib/replyFlow';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -48,6 +49,7 @@ export function NeuralCoachPanel({ material, injectedPrompt, focus }: Props) {
   const [saved, setSaved] = useState(true);
   const active = focus || injectedPrompt?.focus;
   const locked = active?.locked;
+  const reveal = useReplyFlow(messages, busy);
   const last = messages[messages.length - 1];
 
   useEffect(() => {
@@ -160,13 +162,13 @@ export function NeuralCoachPanel({ material, injectedPrompt, focus }: Props) {
                   (msg.role === 'user' ? 'ml-5 bg-primary/10' : 'bg-card')
                 }
               >
-                <AcademicMarkdown content={msg.content} className="text-sm" />
+                <ReplyText flow={reveal.forMessage(msg)} content={msg.content} className="text-sm" />
                 {msg.meta && <p className="mt-2 text-xs text-muted-foreground">{msg.meta}</p>}
               </div>
             ))}
             {busy && (
               <div className="p-2" role="status">
-                {stream || (
+                {stream ? <ReplyText preview flow={reveal.preview} content={stream}/> : (
                   <>
                     <Loader2 className="mr-1 inline size-4 animate-spin" />
                     Yanıt hazırlanıyor…

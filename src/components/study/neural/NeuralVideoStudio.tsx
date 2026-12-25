@@ -1,3 +1,6 @@
+import {LessonPreview} from '../video/LessonPreview';
+import {direction,graphCaption} from '../video/lessonArtwork';
+import {controls,exampleState} from '@/lib/lessonDirection';
 import { CoachDrawer } from './NeuralCoachPanel';
 import { questionFocus, type Focus, type Prompt } from '@/lib/studyCoachFocus';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -56,7 +59,6 @@ import {
   buildStudioContent,
   formatTime,
   positionFromElapsed,
-  type DiagramType,
   type Speaker,
   type StudioContent,
 } from '../video/sceneModel';
@@ -117,23 +119,10 @@ const DEFAULT_A11Y: AccessibilitySettings = {
   explanationLevel: 'orta',
 };
 
-const DIAGRAM_BADGE_TR: Record<DiagramType, string> = {
-  visual: 'Temel Kavramlar',
-  shapes: 'Yapısal İlişkiler',
-  table: 'Karşılaştırma Tablosu',
-  chart: 'Öncelik & Etki Analizi',
-  curve: 'Denge & İlişki Analizi',
-  scenario: 'Vaka Senaryosu',
-  timeline: 'Adım Adım Akış',
-  comparison: 'İkili Kıyaslama',
-  structure: 'Temel Bileşenler',
-  network: 'Kavram Ağı',
-};
-
 const SPEED_OPTIONS = [0.85, 1, 1.15, 1.25, 1.5, 1.75];
 
 const LAYOUT_OPTIONS: Array<{ id: StudioLayoutMode; label: string }> = [
-  { id: 'standard', label: 'Videolu Özet' },
+  { id: 'standard', label: 'Görsel ders' },
   { id: 'whiteboard', label: 'Koyu Tahta' },
   { id: 'focus', label: 'Odak' },
 ];
@@ -230,7 +219,9 @@ const VideoPlayer: React.FC<NeuralVideoStudioProps & { studio: StudioContent }> 
   });
 
   const [toolsOpen, setToolsOpen] = useState(false);
-  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [drawerOpen, setDrawerOpen] = useState(() => !reviewClip && typeof window !== 'undefined' && window.innerWidth >= 1180);
+  const [explore,setExplore]=useState<number>();
+  const lessonText=useRef<HTMLDivElement>(null);
   const [drawerTab, setDrawerTab] = useState<DrawerTab>('chapters');
   const [chapterPopoverOpen, setChapterPopoverOpen] = useState(false);
   const [speedMenuOpen, setSpeedMenuOpen] = useState(false);
@@ -295,6 +286,9 @@ const VideoPlayer: React.FC<NeuralVideoStudioProps & { studio: StudioContent }> 
   }, [running, cursorKey, seekVersion, reviewClip]);
 
   const activeScene = scenes[activeSceneIndex] || scenes[0];
+  const {kind, line: exampleLine} = direction(activeScene);
+  const interactive=layoutMode==='standard' && controls[kind];
+  const startExplore=()=>{ setIsPlaying(false);setExplore(kind==='fit'?60:50); };
   const openCoach=(text?:string,focus?:Focus)=>{
     setIsPlaying(false);
     setCoach({
@@ -304,6 +298,15 @@ const VideoPlayer: React.FC<NeuralVideoStudioProps & { studio: StudioContent }> 
   };
   const activeSentence = positionFromElapsed(activeScene, elapsedSceneTime).sentenceIndex;
 
+  useEffect(()=>{
+    const panel=lessonText.current;
+    if(!panel||!isPlaying)return;
+    const item=panel.querySelector<HTMLElement>('[aria-current="true"]');
+    if(!item)return;
+    const a=item.getBoundingClientRect(),b=panel.getBoundingClientRect();
+    if(a.bottom>b.bottom-8||a.top<b.top) panel.scrollTop+=a.top-b.top-18;
+  },[activeSceneIndex,activeSentence,drawerTab,drawerOpen,isPlaying]);
+  useEffect(()=>{setExplore(undefined)},[layoutMode,seekVersion]);
   const deviceOnly = offline || a11y.lowDataMode;
   const voiceAssignments = useMemo(
     () =>
@@ -537,7 +540,8 @@ const VideoPlayer: React.FC<NeuralVideoStudioProps & { studio: StudioContent }> 
     if (!ctx) return;
 
     let rafId = 0;
-    const fps = a11y.reduceMotion || a11y.lowDataMode ? 15 : 30;
+    const reduceMotion = a11y.reduceMotion || a11y.lowDataMode || !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    const fps = reduceMotion ? 15 : 30;
     let lastDraw = -Infinity;
     let lastSync = -Infinity;
     const tick = (now: number) => {
@@ -580,6 +584,8 @@ const VideoPlayer: React.FC<NeuralVideoStudioProps & { studio: StudioContent }> 
         inBreathPause,
         layoutMode,
         subtitleSize: a11y.subtitleSize,
+        reduceMotion,
+        explore,
       });
 
     };
@@ -603,10 +609,11 @@ const VideoPlayer: React.FC<NeuralVideoStudioProps & { studio: StudioContent }> 
     layoutMode,
     a11y.reduceMotion,
     a11y.lowDataMode,
-    a11y.subtitleSize,
+    a11y.subtitleSize, explore,
   ]);
 
   const togglePlay = useCallback(() => {
+    setExplore(undefined);
     if (isPlaying) {
       setIsPlaying(false);
     } else if (finished.current) {
@@ -636,6 +643,7 @@ const VideoPlayer: React.FC<NeuralVideoStudioProps & { studio: StudioContent }> 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && !activeOverlay) {
+        setExplore(undefined);
         setChapterPopoverOpen(false);
         setSpeedMenuOpen(false);
         setToolsOpen(false);
@@ -866,7 +874,7 @@ const VideoPlayer: React.FC<NeuralVideoStudioProps & { studio: StudioContent }> 
         <span className="shrink-0 text-xs tabular-nums text-cyan-300">{activeSentence + 1} / {activeScene.sentences.length}</span>
       </div>
       {activeScene.sourceLabel && <p className="shrink-0 truncate px-1 text-xs text-slate-400">{activeScene.sourceLabel}</p>}
-      <div className="space-y-1.5 overflow-y-auto overscroll-contain">
+      <div ref={lessonText} className="space-y-1.5 overflow-y-auto overscroll-contain">
         {activeScene.recall && <details key={activeScene.id} className="mb-2 rounded-xl border border-cyan-300/25 bg-cyan-300/5 p-3 text-sm text-white"
           onToggle={e => { if (e.currentTarget.open) setIsPlaying(false); }}>
           <summary className="cursor-pointer text-cyan-200">
@@ -921,7 +929,7 @@ const VideoPlayer: React.FC<NeuralVideoStudioProps & { studio: StudioContent }> 
       onClick={e => {
         if (!(e.target as HTMLElement).closest('[data-tools-toggle]')) setToolsOpen(false);
       }}
-      className={`fixed inset-0 z-[200] flex flex-col bg-[#040711] text-slate-100 select-none [&_button:hover]:text-cyan-100 ${
+      className={`fixed inset-0 z-[200] flex flex-col bg-[#070d1d] text-slate-100 select-none [&_button:hover]:text-cyan-100 ${
         a11y.highContrast ? 'contrast-125' : ''
       }`}
     >
@@ -944,22 +952,13 @@ const VideoPlayer: React.FC<NeuralVideoStudioProps & { studio: StudioContent }> 
               {reviewClip ? 'Provaya dön' : 'Geri'}
             </Button>
           )}
-          <div className="hidden sm:block">
+          <div className="hidden sm:block border-r border-white/15 pr-4 mr-1">
             <EconLogo onDark className="h-7 w-auto" />
           </div>
           <div className="min-w-0">
-            <div className="flex items-center gap-1.5 whitespace-nowrap text-[11px] font-medium text-slate-400 max-[360px]:hidden">
-              <span className="hidden sm:inline">Stüdyo</span>
-              <span className="hidden sm:inline">›</span>
-              <span className="text-amber-300 font-semibold flex items-center gap-1">
-                <Sparkles className="h-3 w-3" />
-                Videolu Özet
-              </span>
-              {material.course && (
-                <span className="ml-1.5 hidden max-w-[12rem] truncate xl:block rounded-full border border-white/15 bg-white/[0.06] px-2 py-0.5 text-[10px] text-slate-200">
-                  {material.course}
-                </span>
-              )}
+            <div className="flex items-center gap-2 whitespace-nowrap text-[11px] font-semibold tracking-wide text-[#99b5ff] max-[360px]:hidden">
+              <span>Video ders</span>
+              {material.course && <span className="hidden max-w-64 truncate text-slate-400 md:block">· {material.course}</span>}
             </div>
             <h1 className="truncate text-sm sm:text-base font-bold text-white tracking-tight">
               {studio.title}
@@ -970,17 +969,17 @@ const VideoPlayer: React.FC<NeuralVideoStudioProps & { studio: StudioContent }> 
         {/* Üst Hızlı Akademik Araçlar */}
         <div className="flex shrink-0 items-center gap-1">
           <Button type="button" size="icon" variant="ghost" aria-label="Anlatıcı sesi ve ayarlar"
-            onClick={openVoiceSettings} className="h-9 w-9 text-cyan-300 hover:bg-white/10">
-            <Headphones />
+            onClick={openVoiceSettings} className="h-9 w-auto gap-2 px-2 text-blue-200 hover:bg-white/10">
+            <Headphones /><span className="hidden sm:inline text-xs">Anlatıcı</span>
           </Button>
           {!reviewClip && <>
           <Button type="button" size="icon" variant="ghost" aria-label="Ders araçları"
             data-tools-toggle aria-expanded={toolsOpen} onClick={() => setToolsOpen(prev => !prev)}
-            className="h-9 w-9 text-slate-200 hover:bg-white/10 lg:hidden">
+            className="h-9 w-9 text-slate-200 hover:bg-white/10">
             <MoreHorizontal />
           </Button>
-          <div className={(toolsOpen ? 'flex' : 'hidden') +
-            ' absolute right-2 top-full max-w-[95vw] flex-wrap items-center gap-1 rounded-xl border border-white/10 bg-[#0b1428] p-2 shadow-xl lg:static lg:flex lg:border-0 lg:bg-transparent lg:p-0 lg:shadow-none'}>
+          <div data-tools-toggle onClick={(event)=>{if((event.target as HTMLElement).closest('button'))setToolsOpen(false)}} className={(toolsOpen ? 'flex' : 'hidden') +
+            ' absolute right-2 top-full max-w-[95vw] flex-wrap items-center gap-1 rounded-xl border border-white/10 bg-[#0b1428] p-2 shadow-xl'}>
           <Button
             type="button"
             size="sm"
@@ -1132,30 +1131,30 @@ const VideoPlayer: React.FC<NeuralVideoStudioProps & { studio: StudioContent }> 
       {/* Ana Sahne + Yan Çekmece */}
       <div className="relative flex flex-1 min-h-0 overflow-hidden">
         {/* Orta Tuval Alanı */}
-        <main className="relative flex min-w-0 flex-1 flex-col items-center justify-center landscape:max-lg:flex-row landscape:max-lg:gap-3 bg-radial from-[#0b1428] via-[#050914] to-[#02040a] p-2 sm:p-4 overflow-hidden">
+        <main className="relative flex min-w-0 flex-1 flex-col items-center justify-center landscape:max-lg:flex-row landscape:max-lg:gap-3 bg-[#070d1d] p-2 sm:p-4 overflow-hidden">
           <div className="flex min-h-0 w-full flex-1 flex-col items-center justify-center portrait:max-lg:flex-none landscape:max-lg:h-full landscape:max-lg:min-w-0">
-          <div className="relative flex min-h-0 w-full flex-1 items-center justify-center portrait:max-lg:aspect-video portrait:max-lg:max-h-[41dvh] portrait:max-lg:flex-none">
+          <div className="relative flex min-h-0 w-full flex-1 items-center justify-center portrait:max-lg:aspect-video portrait:max-lg:max-h-[41dvh] portrait:max-lg:flex-none" style={{containerType:'size'}}>
+          <div className="relative aspect-video w-full" style={{width:'min(100cqw,177.77778cqh)',containerType:'inline-size'}}>
             <canvas
               ref={canvasRef}
               aria-label={activeScene.title}
               width={STAGE_W}
               height={STAGE_H}
               onClick={togglePlay}
-              className="max-h-full max-w-full cursor-pointer rounded-2xl border border-white/10 shadow-[0_24px_80px_rgba(0,0,0,0.75)]"
+              className="block h-full w-full cursor-pointer rounded-2xl ring-1 ring-white/10 shadow-2xl"
             />
 
-            {!isPlaying && !scrubbing && !resumed && !hasStartedOnce && !seekVersion && (
+            {explore===undefined && !isPlaying && !scrubbing && !resumed && !hasStartedOnce && !seekVersion && (
               <button
                 type="button"
                 onClick={togglePlay}
                 aria-label="Video Dersi Başlat"
-                className="group absolute flex h-14 w-14 sm:h-20 sm:w-20 items-center justify-center rounded-full border border-cyan-400/50 bg-[#092653]/85 text-white backdrop-blur-md shadow-[0_0_50px_rgba(34,211,238,0.35)] transition hover:scale-105 hover:bg-cyan-500/30"
+                className="absolute flex items-center justify-center gap-[1.05cqw] rounded-full font-semibold text-white shadow-xl transition hover:brightness-110 focus-visible:outline focus-visible:outline-offset-4"
+                style={{top:layoutMode==='standard'?'73%':'45%',left:layoutMode==='standard'?'5.4%':'37%',height:'12%',paddingInline:'2.1cqw',fontSize:'max(11px,2.1cqw)',background:'#375ffc'}}
               >
-                {isBufferingSpeech ? (
-                  <Loader2 className="h-8 w-8 animate-spin text-cyan-200" />
-                ) : (
-                  <Play className="h-8 w-8 translate-x-0.5 fill-white text-white" />
-                )}
+                <Play className="size-[2.3cqw] fill-white" />
+                Dersi başlat
+                <span className="border-l border-white/30 pl-[1.2cqw] text-[max(9px,1.7cqw)] tabular-nums">{formatTime(totalDurationSec)}</span>
               </button>
             )}
 
@@ -1166,6 +1165,20 @@ const VideoPlayer: React.FC<NeuralVideoStudioProps & { studio: StudioContent }> 
               </div>
             )}
           </div>
+          </div>
+          {interactive && !isRecordingWebm && <div className="flex w-full shrink-0 items-center justify-between gap-3 px-1 pt-2.5 text-xs sm:px-3">
+           {explore===undefined? <>
+             <span className="truncate text-slate-400">{graphCaption[kind]} · {kind==='linear'?'Ders notundan':'Temsilî örnek'}</span>
+             <button type="button" onClick={startExplore} className="inline-flex shrink-0 items-center gap-2 rounded-full border border-blue-400/30 bg-blue-500/10 px-3 py-2 text-blue-200 hover:bg-blue-500/25"><SlidersHorizontal className="size-3.5"/>Grafiği keşfet</button>
+           </>:<>
+             <label className="flex min-w-0 flex-1 items-center gap-2 text-blue-100">{controls[kind]}
+              <input aria-label={controls[kind]} aria-valuetext={explore + ' / 100 · ' + exampleState(kind,explore,exampleLine)} className="min-w-12 flex-1 accent-blue-400" type="range" min={0} max={100} step={kind==='fit'?10:1} value={explore} onChange={e=>setExplore(e.currentTarget.valueAsNumber)} />
+             </label>
+             <span className="hidden max-w-[35%] text-blue-200 lg:block">{exampleState(kind,explore,exampleLine)}</span>
+             <button type="button" className="shrink-0 rounded-lg bg-blue-500/20 px-3 py-2 text-white" onClick={()=>setExplore(undefined)}>Derse dön</button>
+           </>}
+          </div>}
+          {interactive && explore!==undefined && <p className="mt-2 text-center text-sm font-medium text-cyan-200 lg:hidden">{exampleState(kind,explore,exampleLine)}</p>}
           {resumed && (
             <div className="flex w-full shrink-0 items-center justify-center gap-4 py-2 text-xs text-slate-200">
               <button onClick={togglePlay} className="font-semibold text-cyan-300">{formatTime(totalElapsedSec)} · Devam et</button>
@@ -1183,7 +1196,7 @@ const VideoPlayer: React.FC<NeuralVideoStudioProps & { studio: StudioContent }> 
 
         {/* Sağ Çekmece (Bölümler, Notlar, Ses Motoru) */}
         {drawerOpen && (
-          <aside className="flex w-full max-md:absolute max-md:inset-0 max-md:z-10 md:w-96 shrink-0 flex-col border-l border-white/[0.08] bg-[#070c19] overflow-hidden">
+          <aside className="flex w-full max-md:absolute max-md:inset-0 max-md:z-10 md:w-[338px] xl:w-[368px] shrink-0 flex-col border-l border-white/[0.08] bg-[#0c1427] overflow-hidden">
             <div className="flex border-b border-white/[0.08] p-2 gap-1">
               {(
                 [
@@ -1222,17 +1235,12 @@ const VideoPlayer: React.FC<NeuralVideoStudioProps & { studio: StudioContent }> 
                       ))}
                     </div>
                   )}
-                  <div className="rounded-xl border border-white/10 bg-white/[0.03] p-3 text-xs text-slate-300">
-                    <div className="flex items-center justify-between mb-1">
-                      <span className="font-semibold text-white">Tamamlanma İlerlemesi</span>
-                      <span className="text-cyan-300 font-bold">%{overallPercent}</span>
+                  <div className="px-1 pb-2 pt-1">
+                    <div className="flex items-center justify-between text-xs text-slate-400">
+                      <span className="text-sm font-bold text-white">Ders akışı</span>
+                      <span>{completedScenes.size} / {scenes.length} tamamlandı</span>
                     </div>
-                    <div className="h-1.5 w-full rounded-full bg-white/10 overflow-hidden">
-                      <div
-                        className="h-full bg-gradient-to-r from-cyan-400 to-indigo-400 transition-all"
-                        style={{ width: `${overallPercent}%` }}
-                      />
-                    </div>
+                    <div className="mt-3 h-1 rounded-full bg-white/10"><div className="h-full rounded-full bg-blue-400 transition-all" style={{width:overallPercent+'%'}}/></div>
                   </div>
                   {scenes.map((sc, idx) => {
                     const isCurrent = idx === activeSceneIndex;
@@ -1241,28 +1249,21 @@ const VideoPlayer: React.FC<NeuralVideoStudioProps & { studio: StudioContent }> 
                       <button
                         key={sc.id}
                         type="button"
-                        onClick={() => { setDrawerOpen(false); jumpToScene(idx); }}
-                        className={`w-full rounded-xl border p-3 text-left transition ${
-                          isCurrent
-                            ? 'border-cyan-400/50 bg-cyan-500/10'
-                            : 'border-white/[0.07] bg-white/[0.02] hover:bg-white/[0.05]'
-                        }`}
+                        aria-current={isCurrent?'step':undefined}
+                        onClick={() => { if(window.innerWidth<1024)setDrawerOpen(false); jumpToScene(idx); }}
+                        className={'flex w-full items-center gap-3 rounded-xl border p-2.5 text-left transition ' +
+                          (isCurrent ? 'border-[#6289ff]/50 bg-[#254cb3]/25' : 'border-transparent hover:bg-white/5')}
                       >
-                        <div className="flex items-center justify-between text-[11px] mb-1">
-                          <span className="font-semibold text-cyan-300">
-                            Bölüm {idx + 1} · {DIAGRAM_BADGE_TR[sc.diagram.type]}
+                        <LessonPreview scene={sc}/>
+                        <span className="min-w-0 flex-1">
+                          <span className="mb-1 flex items-center gap-1.5 text-[11px] font-medium tabular-nums text-slate-400">
+                            <span className={isCurrent?'text-[#91b1ff]':''}>{String(idx+1).padStart(2,'0')}</span>
+                            <span>·</span>{formatTime(sc.durationSec)}
+                            {done && <CheckCircle2 className="size-3 text-emerald-400" />}
                           </span>
-                          <span className="flex items-center gap-1 text-slate-400">
-                            {done && <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" />}
-                            {formatTime(sc.durationSec)}
-                          </span>
-                        </div>
-                        <p className="text-xs font-semibold text-white line-clamp-2">{sc.title}</p>
-                        {sc.examTip && (
-                          <p className="mt-1 text-[11px] text-amber-300/80 line-clamp-1">
-                            Sınav İpucu: {sc.examTip}
-                          </p>
-                        )}
+                          <span className="line-clamp-2 break-words text-[13px] font-medium leading-snug text-slate-100">{sc.title}</span>
+                        </span>
+                        {isCurrent && <Play className="size-3.5 shrink-0 fill-blue-300 text-blue-300"/>}
                       </button>
                     );
                   })}
@@ -1330,7 +1331,7 @@ const VideoPlayer: React.FC<NeuralVideoStudioProps & { studio: StudioContent }> 
                       onChange={(e) => { stopVoicePreview(); warnedVoice.current = false; setPreferredDenizVoice(e.target.value); }}
                       className="w-full rounded-lg border border-white/15 bg-[#0a1226] px-2.5 py-2 text-xs text-white"
                     >
-                      <option value={WARM_NARRATOR}>Deniz · Kadın sesi · Sıcak ve canlı</option>
+                      <option value={WARM_NARRATOR}>Deniz · Sıcak ve canlı</option>
                       <option value="">Klasik anlatıcı</option>
                       {voices.filter(v => !deviceOnly || v.engine !== 'browser' || v.voice?.localService).map((v) => (
                         <option key={v.id} value={v.id}>
@@ -1355,8 +1356,8 @@ const VideoPlayer: React.FC<NeuralVideoStudioProps & { studio: StudioContent }> 
                     {preferredDenizVoice === WARM_NARRATOR && (
                       <p className="leading-relaxed text-white/70">
                         {offline || a11y.lowDataMode
-                          ? 'Bu modda cihazındaki Türkçe kadın sesi kullanılır.'
-                          : 'Yapay zekâ seslendirmesi kullanılır. Gerekirse cihazındaki Türkçe kadın sesine geçilir.'}
+                          ? 'Bu modda cihazındaki Türkçe seslerden biri kullanılır.'
+                          : 'Öncelikle Deniz’in sesi kullanılır. Bağlantı kesilirse varsa cihazındaki Türkçe sesle devam edilir.'}
                         {' '}Tarayıcı sesi WebM kaydına eklenemez.
                       </p>
                     )}
@@ -1431,6 +1432,8 @@ const VideoPlayer: React.FC<NeuralVideoStudioProps & { studio: StudioContent }> 
         {/* Zaman Çizelgesi */}
         <div className="mb-2 flex items-center gap-3 text-[11px] font-mono text-slate-300">
           <span className="w-11 text-right">{formatTime(totalElapsedSec)}</span>
+          <div className="relative flex flex-1 items-center">
+          {sceneStartOffsets.slice(1).map((s,i)=><span key={i} aria-hidden style={{left:s/totalDurationSec*100+'%'}} className="pointer-events-none absolute z-[1] h-2 w-[2px] rounded bg-[#070c19]"/>)}
           <input
             type="range"
             min={0}
@@ -1446,8 +1449,10 @@ const VideoPlayer: React.FC<NeuralVideoStudioProps & { studio: StudioContent }> 
             onChange={event => seekTo(event.currentTarget.valueAsNumber)}
             aria-valuetext={formatTime(totalElapsedSec) + ' / ' + formatTime(totalDurationSec)}
             aria-label="Video Zaman Çizelgesi"
-            className="h-4 min-w-0 flex-1 cursor-pointer accent-cyan-400"
+            style={{background:'linear-gradient(to right,#648cff '+totalElapsedSec/totalDurationSec*100+'%,#33415b 0%)'}}
+            className="h-1.5 min-w-0 flex-1 cursor-pointer appearance-none rounded-full accent-blue-400"
           />
+          </div>
           <span className="w-11">{formatTime(totalDurationSec)}</span>
         </div>
 
@@ -1479,7 +1484,7 @@ const VideoPlayer: React.FC<NeuralVideoStudioProps & { studio: StudioContent }> 
               type="button"
               size="sm"
               onClick={togglePlay}
-              className="h-9 gap-1.5 rounded-xl bg-cyan-400 px-2 sm:px-4 text-xs font-bold text-slate-950 hover:bg-cyan-300 hover:!text-slate-950"
+              className="h-9 gap-1.5 rounded-xl bg-[#375ffc] px-2 sm:px-4 text-xs font-bold text-white hover:bg-blue-600"
             >
               {isPlaying ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
               {isPlaying ? 'Duraklat' : finished.current ? 'Tekrar' : 'Oynat'}

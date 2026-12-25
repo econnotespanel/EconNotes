@@ -1,3 +1,4 @@
+import { drawLesson } from './lessonArtwork';
 // EconNotes Akademik Video Stüdyosu — Yüksek Okunabilirlikli Sunum Sahnesi (1920x1080)
 // Tüm üniversite fakülteleri için net tipografi, konu dışı karikatür/uydurma grafik olmadan
 // doğrudan ders notuna sadık, masaüstü ve mobilde rahatça okunabilir editoryal slayt motoru.
@@ -29,6 +30,8 @@ export interface StageFrame {
   mouthOpen: number;
   inBreathPause: boolean;
   layoutMode: StageLayoutMode;
+  explore?: number;
+  reduceMotion?: boolean;
   subtitleSize?: 'sm' | 'md' | 'lg' | 'xl';
 }
 
@@ -1290,6 +1293,7 @@ function drawGuideSlide(ctx: CanvasRenderingContext2D, f: StageFrame, dark: bool
 }
 
 export function renderStage(ctx: CanvasRenderingContext2D, f: StageFrame): void {
+  if (f.layoutMode === 'standard') return drawLesson(ctx, f);
   const dark = f.layoutMode === 'whiteboard' || f.layoutMode === 'focus';
   const palette = THEME_PALETTES[f.scene.diagram.visualTheme] || THEME_PALETTES.society;
 

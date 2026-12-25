@@ -13,7 +13,8 @@ import {
   Sparkles,
   Trash2,
 } from 'lucide-react';
-import AcademicMarkdown from '@/components/AcademicMarkdown';
+import { ReplyText } from '@/components/ReplyText';
+import { useReplyFlow } from '@/lib/replyFlow';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -123,6 +124,7 @@ export function NeuralRagChatView({
     },
   ]);
 
+  const reveal = useReplyFlow(messages, busy);
   const refreshIndexList = async () => {
     const docs = await getIndexedDocuments();
     setIndexedDocs(docs);
@@ -578,7 +580,7 @@ export function NeuralRagChatView({
                     : 'mr-4 border border-border/60 bg-background/70',
                 )}
               >
-                <AcademicMarkdown content={m.content} className="text-xs leading-relaxed sm:text-sm" />
+                <ReplyText flow={reveal.forMessage(m)} content={m.content} className="text-xs leading-relaxed sm:text-sm" />
                 {m.meta && <p className="mt-2 text-[10px] opacity-70">{m.meta}</p>}
 
                 {/* Not İnceleme Sonrası Tek Tıkla Pekiştirilecek Konu Başlıkları */}
@@ -644,7 +646,7 @@ export function NeuralRagChatView({
               <div className="mr-4 rounded-2xl border border-cyan-500/40 bg-cyan-500/10 p-3.5 text-xs">
                 {streaming ? (
                   <>
-                    <AcademicMarkdown content={streaming} className="text-xs leading-relaxed sm:text-sm" />
+                    <ReplyText preview flow={reveal.preview} content={streaming} className="text-xs leading-relaxed sm:text-sm" />
                     {liveTps > 0 && (
                       <p className="mt-1.5 font-mono text-[10px] text-cyan-500">
                         Notundaki pasajlara göre hazırlanıyor...

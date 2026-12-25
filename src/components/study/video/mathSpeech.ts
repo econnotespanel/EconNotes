@@ -22,6 +22,10 @@ function digits(value: string, set: string) {
 
 export function speakMath(raw: string): string {
   let text = raw.replace(/\bSEKK\b/g, 'sıradan en küçük kareler')
+    .replace(/\bP\s*\(\s*([A-Z])\s*[|∣]\s*([A-Z])\s*\)/g, ' $2 verildiğinde $1 olayının olasılığı ')
+    .replace(/\b([QP])\*(?!\s*[\p{L}\d(])/gu, (_, name) => ' ' + variable(name) + ' yıldız ')
+    .replace(/(?<!\p{L})[ŷŶ](?!\p{L})/gu, ' ye şapka ')
+    .replace(/\bQ_?([ds])\b/g, (_, index) => index === 'd' ? ' kü alt de ' : ' kü alt se ')
     .replace(/\bE\s*\(\s*([uy])\s*[|∣]\s*x\s*\)/g, (_, v: string) =>
       ' iks verildiğinde ' + (v === 'u' ? 'u' : 'ye') + ' değişkeninin koşullu beklenen değeri ')
     .replace(/\bE\s*\(\s*([uy])\s*\)/g, (_, v: string) =>

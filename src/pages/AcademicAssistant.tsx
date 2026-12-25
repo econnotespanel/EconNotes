@@ -1,5 +1,7 @@
+import type { Tables } from '@/integrations/supabase/types';
 import Layout from '@/components/Layout';
-import AcademicMarkdown from '@/components/AcademicMarkdown';
+import { ReplyText } from '@/components/ReplyText';
+import { useReplyFlow } from '@/lib/replyFlow';
 import { useAuth } from '@/contexts/AuthContext';
 import { useState, useRef, useEffect, useMemo } from 'react';
 import { supabase } from '@/integrations/supabase/client';
@@ -50,6 +52,8 @@ import {
 } from '@/lib/assistantPdfExport';
 
 type SolveMode = 'step_by_step' | 'check_solution' | 'concept';
+
+type AssistantNote = Pick<Tables<'notes'>, 'title' | 'course' | 'department' | 'description' | 'semester'>;
 
 interface ChatMessage {
   role: 'user' | 'assistant';
@@ -134,13 +138,14 @@ const AcademicAssistant = () => {
     label: string;
     fileName: string;
   }>({ pct: 15, label: 'Dosya hazırlanıyor...', fileName: '' });
-  const [notes, setNotes] = useState<any[]>([]);
+  const [notes, setNotes] = useState<AssistantNote[]>([]);
   const [attachedImages, setAttachedImages] = useState<AssistantImageItem[]>([]);
   const [attachedDocument, setAttachedDocument] = useState<AssistantDocumentItem | null>(null);
   const [isDragging, setIsDragging] = useState(false);
   const [previewLightbox, setPreviewLightbox] = useState<{ url: string; name: string } | null>(null);
   const [copiedIndex, setCopiedIndex] = useState<number | null>(null);
 
+  const reveal = useReplyFlow(messages, loading);
   const scrollRef = useRef<HTMLDivElement>(null);
   const galleryInputRef = useRef<HTMLInputElement>(null);
   const documentInputRef = useRef<HTMLInputElement>(null);
@@ -236,8 +241,8 @@ const AcademicAssistant = () => {
             : `${newImages.length} soru görseli AI Vision analizi için hazır!`,
         );
       }
-    } catch (err: any) {
-      toast.error(err?.message || 'Dosya yüklenirken bir hata oluştu.');
+    } catch (err: unknown) {
+      toast.error((err instanceof Error && err.message) || 'Dosya yüklenirken bir hata oluştu.');
     } finally {
       setProcessingAttachment(false);
       if (galleryInputRef.current) galleryInputRef.current.value = '';
@@ -414,18 +419,18 @@ const AcademicAssistant = () => {
           content: reply || 'Yanıt alınamadı.',
         },
       ]);
-    } catch (error: any) {
+    } catch (error: unknown) {
       // Restore attachments & input so user can retry immediately with one tap
       if (currentImages.length > 0) setAttachedImages(currentImages);
       if (currentDocument) setAttachedDocument(currentDocument);
       if (typedText) setInput(typedText);
 
       const errMsg =
-        typeof error?.message === 'string' &&
+        error instanceof Error && typeof error.message === 'string' &&
         error.message.length < 220 &&
         !/failed to (send|fetch)|load failed|edge function/i.test(error.message)
           ? error.message
-          : 'Üzgünüm, şu anda yanıt oluşturulamadı. Görseliniz ve sorunuz korundu; lütfen tekrar göndermeyi deneyin.';
+          : 'Üzgünüm, şu anda yanıt oluşturulamadı. Görseliniz ve sorunuz korundu. Lütfen tekrar göndermeyi deneyin.';
       setMessages((prev) => [
         ...prev,
         {
@@ -628,7 +633,7 @@ const AcademicAssistant = () => {
 
                       {msg.role === 'assistant' ? (
                         <div>
-                          <AcademicMarkdown content={msg.content} />
+                          <ReplyText flow={reveal.forMessage(msg)} content={msg.content} />
                           {i > 0 && (
                             <div className="mt-3 flex flex-wrap items-center justify-end gap-1.5 border-t border-border/50 pt-2">
                               {isExportableAssistantAnswer(msg.content) && (

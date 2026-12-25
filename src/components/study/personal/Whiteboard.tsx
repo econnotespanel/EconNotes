@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type PointerEvent } from 'react';
 import { Eraser, PenLine, Undo2, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import AcademicMarkdown from '@/components/AcademicMarkdown';
+import {ReplyText} from '@/components/ReplyText';
 import { supabase } from '@/integrations/supabase/client';
 import { checkLine } from '@/lib/studyFoundations';
 import { field, panel } from './styles';
@@ -224,7 +224,7 @@ export default function Whiteboard({ localOnly }: { localOnly: boolean }) {
       {reply && (
         <div role="status" className={panel}>
           <b>AI Koç</b>
-          <AcademicMarkdown content={reply} />
+          <ReplyText animate content={reply} />
         </div>
       )}
       <div className={panel}>

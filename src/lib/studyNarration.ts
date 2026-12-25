@@ -1,3 +1,4 @@
+import { guideBridge } from './lessonDirection';
 import { isMathLine, reviewHint } from './studyText';
 import type { VideoScenarioPlan } from '@/types/study';
 
@@ -104,7 +105,8 @@ function captions(cues: Cue[]) {
 
 export function teachSection(heading: string, lines: string[], role: (s: string) => string, style: Style, short: boolean) {
   const steps = walkthrough(lines, heading);
-  const recall = steps?.recall || recallFrom(lines, heading);
+  const bridge = !steps && !short && style !== 'academic' ? guideBridge(heading,lines) : undefined;
+  const recall = steps?.recall || (bridge ? {question:bridge.question,answer:bridge.answer} : recallFrom(lines, heading));
   const cues: Cue[] = [];
   const add = (text: string, label: string) => cues.push({ text, label });
   if (steps) {
@@ -118,6 +120,11 @@ export function teachSection(heading: string, lines: string[], role: (s: string)
       if (steps.explanation[2]) add(steps.explanation[2], 'Sonuç');
       if (style === 'academic' && steps.evidence[1] && !isMathLine(steps.evidence[1])) add(steps.evidence[1], 'Tanım');
     }
+  } else if(bridge){
+    add(bridge.open, 'Düşün');
+    lines.forEach(line=>add(line,role(line)));
+    add(bridge.demo, 'Uygulama');
+    add(bridge.resolve, 'Çıkarım');
   } else {
     const definition = lines.find(s => role(s) === 'Tanım');
     const example = lines.find(s => role(s) === 'Örnek');

@@ -27,7 +27,8 @@ import { NotePreview } from './NotePreview';
 import { scopeStudySources } from '@/lib/studyReading';
 import { isCreationRequest, outputLabels, parseStudyRequest } from '@/lib/studyRequest';
 import type { StudyOutput, StudyRequest } from '@/types/study';
-import AcademicMarkdown from '@/components/AcademicMarkdown';
+import { ReplyText } from '@/components/ReplyText';
+import { useReplyFlow } from '@/lib/replyFlow';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
@@ -147,6 +148,7 @@ export function NotebookTutorChat({
   onDifficulty,
   onRequestCourseConfirm,
 }: NotebookTutorChatProps) {
+  const reveal = useReplyFlow(messages, busy);
   const [centerTab, setCenterTab] = useState<'study' | 'document' | 'summaries'>(
     !guided && activeSources.length && !messages.length ? 'document' : 'study',
   );
@@ -903,7 +905,7 @@ export function NotebookTutorChat({
                       <p className="whitespace-pre-wrap break-words text-xs sm:text-sm">{msg.content}</p>
                     ) : (
                       <div className="prose-sm max-w-full min-w-0 overflow-x-auto break-words text-xs sm:text-[13.5px]">
-                        <AcademicMarkdown content={msg.content} />
+                        <ReplyText flow={reveal.forMessage(msg)} content={msg.content} />
                       </div>
                     )}
 
@@ -1039,7 +1041,7 @@ export function NotebookTutorChat({
               <div className="flex items-start">
                 <div className="max-w-[88%] rounded-2xl border border-primary/25 bg-primary/[0.04] px-4 py-3 text-xs text-foreground">
                   {streamingText ? (
-                    <AcademicMarkdown content={streamingText} />
+                    <ReplyText preview flow={reveal.preview} content={streamingText} />
                   ) : (
                     <div className="flex items-center gap-2 text-muted-foreground">
                       <Loader2 className="h-4 w-4 animate-spin text-primary" />
