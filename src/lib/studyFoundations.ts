@@ -22,218 +22,268 @@ export function trackFor(topic: string): Track | undefined {
   if (/piyasa|denge|(?:^|[^\p{L}])arz|talep|vergi/u.test(s)) return 'market';
   if (/yüzde|enflasyon|faiz|finans|reel|fiyat|matematik/.test(s)) return 'rates';
 }
-export type Probe = { skill: string; prompt: string; answer: number; method: string };
-const tr = (n: number) => n.toLocaleString('tr-TR', { maximumFractionDigits: 4 });
-const probe = (skill: string, prompt: string, answer: number, method: string): Probe => ({
-  skill,
-  prompt,
-  answer,
-  method,
-});
+export type Probe = {
+  skill: string;
+  prompt: string;
+  answer: number;
+  method: string;
+  trap: number;
+  correction: string;
+};
+const tr = (n: number) => n.toLocaleString('tr-TR', { maximumFractionDigits: 5 });
+function probe(
+  skill: string,
+  prompt: string,
+  answer: number,
+  method: string,
+  trap: number,
+  correction: string,
+): Probe {
+  return { skill, prompt, answer, method, trap, correction };
+}
+export function assessProbe(q: Probe, input: string) {
+  const raw = input.trim();
+  const percent = raw.startsWith('%') || raw.endsWith('%');
+  if (percent && (!q.prompt.includes('yüzde kaç') || raw.split('%').length !== 2)) return null;
+  const value = scalar(percent ? raw.replace(/^%|%$/, '') : raw);
+  if (value === null) return null;
+  const close = (v: number) => Math.abs(value - v) <= 0.000500001;
+  return { right: close(q.answer), correction: !close(q.answer) && close(q.trap) ? q.correction : '' };
+}
+// Each question is self-contained. A mistake at one stage must not determine the next score.
 export function probes(key: Track, variant: number): Probe[] {
   const n = 2 + (variant % 5),
-    k = n * 10,
-    x = 10 + n,
-    tax = 5 * n;
+    k = 10 * n,
+    x = 10 + n;
   switch (key) {
-    case 'rates':
+    case 'rates': {
+      const gain = (1 + n / 100) / (1 - k / 100) - 1;
+      const nominal = (1 + n / 10) * 1.1 - 1;
       return [
         probe(
-          'Karşılaştırma tabanı',
-          'Fiyat ' + k + ' TL’den ' + (k + 2 * n) + ' TL’ye çıktı. Artış yüzde kaç?',
-          10,
-          'Farkı ilk fiyata böl. (Yeni − eski) / eski × 100.',
+          'Sepet ağırlıkları',
+          `Geçen yıl hane bütçesinin %60’ı kiraya, kalanı gıdaya gidiyordu. Aynı miktarlar için kira %${k} arttı, gıda %5 ucuzladı. Sabit sepetin maliyeti yüzde kaç arttı?`,
+          0.6 * k - 2,
+          `İlk sepeti 100 TL al. Kira ${tr(60 * (1 + k / 100))} TL, gıda 38 TL olur. Toplamdan 100 çıkar.`,
+          (k - 5) / 2,
+          'İki değişimin ortalaması, iki harcama payı eşit olsaydı geçerli olurdu.',
         ),
         probe(
-          'Bileşik değişim',
-          'Fiyat önce %' + k + ' artıyor, sonra %10 düşüyor. İlk fiyata göre değişim yüzde kaç?',
-          k * 0.9 - 10,
-          'Ardışık değişimlerde katsayıları çarp. (1 + ' + k + '/100) × 0,90 − 1.',
+          'Bileşik getiri',
+          `Bir fon ilk yıl %${k} kaybetti. İki yılın sonunda ilk yatırımın %${n} üzerinde olmak için ikinci yıl yüzde kaç getiri gerekir?`,
+          100 * gain,
+          `Başlangıç 100 TL ise elinde ${100 - k} TL kaldı. Hedef ${100 + n} TL. Gereken getiri (${100 + n} / ${100 - k} − 1) × 100.`,
+          k + n,
+          'İkinci yılın kazancını ilk yatırım üzerinden hesaplamış olabilirsin.',
         ),
         probe(
           'Reel büyüme',
-          'Nominal gelir %' + tr(10 + 1.1 * k) + ' artıyor. Enflasyon %10 ise reel gelir yüzde kaç arttı?',
+          `Bir çalışanın brüt ücreti %${tr(nominal * 100)} arttı. Kesinti oranı %10’dan %19’a çıktı, fiyat endeksi 120’den 132’ye yükseldi. Net ücretin satın alma gücü yüzde kaç arttı?`,
+          (1 + k / 100) * 90 - 100,
+          `Net ücret katsayısı ${tr(1 + nominal)} × 0,81 / 0,90. Bunu fiyat katsayısı 132/120’ye böl, 1 çıkar ve yüzdeye çevir.`,
           k,
-          'Gelir katsayısını 1,10’a böl. Bir çıkarıp yüzdeye çevir.',
+          'Bu oran brüt ücretin reel artışı. Kesinti oranındaki farkı da hesaba kat.',
         ),
       ];
-    case 'market':
+    }
+    case 'market': {
+      const intercept = 5 * x + 35,
+        p = x + 13,
+        qty = 3 * p - 30,
+        tax = 5 * n;
       return [
         probe(
-          'Denklem çözme',
-          '5P + 10 = ' + (5 * x + 10) + '. P kaç?',
-          x,
-          'İki taraftan 10 çıkar, sonra iki tarafı da 5’e böl.',
+          'Bağlayıcı tavan',
+          `Talep Qd = ${intercept} − 2P, arz Qs = 3P − 30. Fiyat tavanı ${p - n} TL olduğunda, tüm arz satılıyorsa serbest dengeye göre satış hacmi kaç birim düşer?`,
+          3 * n,
+          `Arzı talebe eşitle. Denge fiyatı ${p}, miktarı ${qty}. Tavan fiyatta satış miktarını arz sınırlar. Satış ${qty - 3 * n} birim.`,
+          5 * n,
+          'Tavandaki talep fazlasını buldun. Satış kaybı için eski ve yeni işlem miktarlarını karşılaştır.',
         ),
         probe(
-          'Denge koşulu',
-          'Talep ' + 5 * x + ' − 2P ve arz 3P. Denge fiyatı kaç?',
-          x,
-          'İstenen ve sunulan miktarları eşitle. ' + 5 * x + ' = 5P.',
+          'Vergi yükü',
+          `Qd = ${intercept} − 2P ve Qs = 3P − 30. Satıcı her birim için ${tax} TL vergi ödüyor. Alıcının ödediği fiyat kaç TL yükselir?`,
+          3 * n,
+          `Vergisiz fiyat ${p}. Yeni arz 3(P − ${tax}) − 30. Talebe eşitleyince alıcı fiyatı ${p + 3 * n} TL olur.`,
+          2 * n,
+          'Bu tutar satıcının net fiyatındaki düşüşe karşılık geliyor.',
         ),
         probe(
-          'Vergi farkı',
-          'Talep ' +
-            5 * x +
-            ' − 2P ve arz 3P. Satıcıdan birim başına ' +
-            tax +
-            ' TL vergi alınırsa alıcı kaç TL öder?',
-          x + 3 * n,
-          'Alıcı fiyatına P dersen arz 3(P − ' + tax + ') olur. Bunu talebe eşitle.',
+          'Refah kaybı',
+          `Dışsallık bulunmayan rekabetçi piyasada ters talep P = ${tr(intercept / 2)} − Q/2 ve ters arz P = 10 + Q/3. Birim başına ${tax} TL verginin neden olduğu net toplumsal kayıp kaç TL?`,
+          15 * n * n,
+          `Vergi, talep ve arz fiyatları arasına ${tax} TL fark koyar. Miktar ${tax} / (1/2 + 1/3) = ${6 * n} azalır. Kayıp üçgeni ${tax} × ${6 * n} / 2.`,
+          tax * (qty - 6 * n),
+          'Vergi geliri bir transferdir. Kaybı gerçekleşmeyen işlemler üzerinden hesapla.',
         ),
       ];
+    }
     case 'slopes':
       return [
         probe(
-          'Eğim',
-          'X iki birim artarken Y ' + 2 * n + ' artıyor. Doğrunun eğimi kaç?',
+          'Kısmi etki',
+          `Ücret modeli ŷ = a + bX + 2Z. İki gözlem arasında X 4 arttı, Z 3 azaldı ve tahmin ${4 * n - 6} yükseldi. X’in kısmi eğimi b kaçtır?`,
           n,
-          'Dikey farkı yatay farka böl.',
+          `Sabit terim fark alınınca silinir. 4b − 6 = ${4 * n - 6}. İkinci değişkenin etkisini ayır.`,
+          n - 1.5,
+          'Z de değiştiği için tahmindeki farkı doğrudan X farkına bölemezsin.',
         ),
         probe(
-          'Tahmin',
-          'ŷ = ' + n + ' + 3X. X = ' + x + ' iken tahmin kaç?',
-          n + 3 * x,
-          'Önce X’i 3 ile çarp, ardından sabit terimi ekle.',
+          'Artık değişimi',
+          `ŷ = 12 + 1,5X − 0,5Z. İlk gözlemde artık −${n}. X 6, Z 4 artarken gözlenen Y 8 yükseliyor. İkinci gözlemde artık kaçtır?`,
+          1 - n,
+          `Tahmin 1,5 × 6 − 0,5 × 4 = 7 artar. Artıktaki değişim 8 − 7. Bunu ilk artık olan −${n} ile topla.`,
+          1,
+          'Bir birim, artığın değişimidir. Yeni düzeyi bulmak için ilk artığı da kullan.',
         ),
         probe(
-          'Artık işareti',
-          'ŷ = ' + n + ' + 3X. X = ' + x + ' ve gözlem ' + 3 * x + ' ise artık kaç?',
-          -n,
-          'Artık = gözlenen değer − tahmin. Gözlem doğrunun altındaysa işaret negatiftir.',
+          'Dışlanan değişken',
+          `Gerçek model Y = 5 + ${n}X + 3Z + u. Hata her iki değişkene dışsal. Cov(X,Z) = −${x}, Var(X) = 4. Z dışarıda kalırsa basit regresyondaki X katsayısının anakütle değeri kaç olur?`,
+          n - (3 * x) / 4,
+          `Z’nin X üzerindeki eğimi −${x}/4. Bunun 3 katı kadar sapmayı gerçek eğime ekle.`,
+          (-3 * x) / 4,
+          'Bu değer yalnızca dışlama sapması. Başlangıç katsayısını ekle.',
         ),
       ];
     case 'probability':
       return [
         probe(
-          'Olasılık toplamı',
-          'A ve B ayrık ve tüm uzayı kapsıyor. P(A) = ' + tr(n / 10) + '. P(B) kaç?',
-          1 - n / 10,
-          'Ayrık ve tüm uzayı kapsayan olayların olasılıkları toplamı 1’dir.',
+          'Toplam olasılık',
+          `Gönderilerin %${k}’si A hattından, kalanı B’den geliyor. Zamanında teslim olasılığı A’da 0,9 ve B’de 0,7. Rastgele bir gönderinin gecikme olasılığı kaç?`,
+          0.3 - 0.02 * n,
+          `İki hattın gecikme olasılıkları 0,1 ve 0,3. Hat paylarıyla ağırlıklandır. ${tr(n / 10)} × 0,1 + ${tr(1 - n / 10)} × 0,3.`,
+          0.7 + 0.02 * n,
+          'Zamanında teslim olasılığını buldun. Gecikme onun tümleyenidir.',
         ),
         probe(
           'Normalleştirme',
-          '[0, ' +
-            k +
-            '] aralığında sabit, dışında sıfır olan yoğunluğun yüksekliği kaç? Kesir yazabilirsin.',
-          1 / k,
-          'Yoğunluğun tüm alanı 1 olmalı. Taban × yükseklik = 1.',
+          `Bekleme süresinin yoğunluğu 0 ≤ t ≤ ${n} için ct, ${n} < t ≤ ${n + 3} için ${n}c, diğer yerlerde sıfır. c sabitinin değeri kaçtır?`,
+          2 / (n * n + 6 * n),
+          `İlk parça üçgen, ikinci parça dikdörtgen. Alanların toplamı (${n * n}/2 + ${3 * n})c = 1 olmalı.`,
+          1 / (n * (n + 3)),
+          'İlk aralıkta yoğunluk doğrusal artıyor. O bölgenin alanı dikdörtgenin yarısıdır.',
         ),
         probe(
           'Koşullu olasılık',
-          'X, [0, ' +
-            k +
-            '] üzerinde düzgün dağılıyor. X > ' +
-            2 * n +
-            ' bilindiğinde X < ' +
-            6 * n +
-            ' olasılığı kaç?',
-          0.5,
-          'Koşul aralığı ' +
-            2 * n +
-            ' ile ' +
-            k +
-            ' arasına daraltır. İstenen uzunluğu bu aralığın uzunluğuna böl.',
+          `Bir bekleme süresinin yoğunluğu (0, ${x}) aralığında t ile doğru orantılı, dışında sıfır. ${n} dakika geçtiğine göre toplam sürenin ${n + 4} dakikayı aşma olasılığı kaçtır?`,
+          (x * x - (n + 4) ** 2) / (x * x - n * n),
+          `Yoğunluk ct olduğundan aralık kütlesi uç noktaların kareleri farkıyla orantılıdır. (${x}² − ${n + 4}²) / (${x}² − ${n}²).`,
+          0.6,
+          'Aralık uzunluklarını oranlamak sabit yoğunluk varsayar. Burada her dakikanın ağırlığı farklı.',
         ),
       ];
-    case 'variance':
+    case 'variance': {
+      const ss = 12 * n * n;
       return [
         probe(
-          'Merkez',
-          '' + [x - n, x, x + n].join(', ') + ' sayılarının aritmetik ortalaması kaç?',
-          x,
-          'Toplamı gözlem sayısına böl.',
+          'Ağırlıklı ortalama',
+          `İki şubenin toplam 100 çalışanı var. İlk şubedeki ${k} kişinin ortalama primi 80 TL. Şirket ortalaması 92 TL ise ikinci şubede ortalama prim kaç TL?`,
+          (9200 - k * 80) / (100 - k),
+          `Toplam prim 9.200 TL. İlk şubenin ${k * 80} TL’lik payını çıkarıp ikinci şubedeki ${100 - k} kişiye böl.`,
+          92 - k * 0.8,
+          'İkinci şubenin toplam prime katkısını tüm çalışanlara böldün. Yalnızca ikinci şubenin çalışan sayısını kullan.',
         ),
         probe(
           'Kareli sapma',
-          'Gözlemler ' + [x - n, x, x + n].join(', ') + '. Ortalamadan sapmaların kareleri toplamı kaç?',
-          2 * n * n,
-          'Sapmalar −' + n + ', 0 ve ' + n + '. Her birinin karesini al, sonra topla.',
+          `Altı gözlemde ortalama 10, kareler toplamı ${600 + ss}. Her gözlem Y = 2X − 5 ile dönüştürülürse Y’nin kendi ortalamasından kareli sapmalar toplamı kaç olur?`,
+          ss * 4,
+          `Önce ΣX² − 6 × 10² = ${ss}. Sabit kaydırma sapmayı etkilemez. Ölçeğin karesi olan 4 ile çarp.`,
+          2 * ss,
+          'Gözlem ikiyle çarpıldığında kareli sapma dört katına çıkar.',
         ),
         probe(
-          'Örneklem düzeltmesi',
-          'Üç gözlemde kareli sapmalar toplamı ' + 2 * n * n + '. Yansız örneklem varyansı kaç?',
-          n * n,
-          'Yansız örneklem varyansı için n yerine n − 1 paydasını kullan.',
+          'Birleşik varyans',
+          `İlk grupta 4, ikinci grupta 6 gözlem var. Grup ortalamaları 10 ve ${10 + 5 * n}, yansız örneklem varyansları 4 ve 9. On gözlem birlikte ele alındığında yansız örneklem varyansı kaçtır?`,
+          (57 + 60 * n * n) / 9,
+          `Grup içi kareler toplamı 3 × 4 + 5 × 9 = 57. Genel ortalama ${10 + 3 * n}. Gruplar arası katkı 4 × ${3 * n}² + 6 × ${2 * n}². İkisini topla ve 9’a böl.`,
+          57 / 9,
+          'Grup içi değişimi hesaba kattın. Grup ortalamalarının farkı da toplam değişimi artırır.',
         ),
       ];
-    case 'elasticity':
+    }
+    case 'elasticity': {
+      const mid = ((1 + n / 20) * 0.5) / (1 - n / 40);
       return [
         probe(
-          'Yüzde değişim',
-          'Bir ürünün fiyatı ' + k + ' TL’den ' + (k + n) + ' TL’ye çıkıyor. Artış yüzde kaç?',
-          10,
-          'Fiyat farkını başlangıç fiyatına böl, 100 ile çarp.',
+          'Nokta esnekliği',
+          `Aylık talep Q = ${120 + 2 * k} − 2P. Firma ${k} TL fiyat uyguluyor. Bu noktada talebin fiyat esnekliğinin mutlak değeri kaçtır?`,
+          k / 60,
+          `Fiyatı talebe yazınca Q = 120. Eğim −2. Esnekliğin büyüklüğü 2 × ${k} / 120.`,
+          2,
+          'Bu, talep eğrisinin mutlak eğimi. Birimsiz esneklik için fiyat ve miktarın oranı gerekir.',
         ),
         probe(
-          'Duyarlılık',
-          'Fiyat %10 artarken miktar %' +
-            k +
-            ' azalıyor. Başlangıç tabanıyla talep esnekliğinin mutlak değeri kaç?',
-          n,
-          'Miktardaki yüzde değişimin mutlak değerini fiyatın yüzde değişimine böl.',
+          'Yay esnekliği',
+          `Fiyat 100 TL’den ${100 + k} TL’ye çıkınca satış 200’den ${200 - k} adede iniyor. Orta nokta yöntemiyle talep esnekliğinin mutlak değeri kaçtır?`,
+          mid,
+          `Farkları ortalamalara böl. Miktarda ${k}/${200 - k / 2}, fiyatta ${k}/${100 + k / 2} bulursun. İlk oranı ikinciye böl.`,
+          0.5,
+          'İlk dönemin değerlerini taban almış olabilirsin. Her iki dönemi simetrik ağırlıklandır.',
         ),
         probe(
-          'Hasılat',
-          'Fiyat %10 artıp satış miktarı %' + k + ' düşerse hasılat yüzde kaç azalır?',
-          1.1 * k - 10,
-          'Hasılat fiyatla miktarın çarpımıdır. 1 − 1,1 × (1 − ' + k + '/100) farkını yüzdeye çevir.',
+          'Kâr eşiği',
+          `Birim maliyet 60 TL ve sabit giderler değişmiyor. Fiyat 100 TL’den ${100 + k} TL’ye yükseltiliyor. Toplam kârın azalmaması için satış hacmi en fazla yüzde kaç düşebilir?`,
+          (100 * k) / (40 + k),
+          `Eski birim katkı 40 TL, yenisi ${40 + k} TL. Hacmin en az 40/${40 + k} kadarı korunmalı. Kalan payı yüzdeye çevir.`,
+          (100 * k) / (100 + k),
+          'Bu oran hasılatı korur. Kârı korumak için birim maliyeti de düşmelisin.',
         ),
       ];
-    case 'multiplier':
+    }
+    case 'multiplier': {
+      const slope = 0.8 * (1 - n / 10);
       return [
         probe(
-          'Marjinal eğilim',
-          'Harcanabilir gelir 100, tüketim ' + k + ' birim artıyor. Marjinal tüketim eğilimi kaç?',
-          n / 10,
-          'Tüketim değişimini harcanabilir gelir değişimine böl.',
+          'Vergi etkisi',
+          `Brüt gelir 200 birim arttığında, ek gelire %${k} vergi uygulanıyor ve tüketim ${160 - 16 * n} artıyor. Aynı tüketim eğilimiyle vergi oranı %${5 * n} olsaydı her 1 birim ek brüt gelir tüketimi ne kadar artırırdı?`,
+          0.8 * (1 - 0.05 * n),
+          `Önce ${160 - 16 * n} / ${200 - 20 * n} = 0,8 ile harcanabilir gelirden tüketime giden payı bul. Yeni brüt gelir etkisi 0,8 × ${tr(1 - 0.05 * n)}.`,
+          0.8,
+          'Bu harcanabilir gelir başına tüketim eğilimi. Yeni vergi sonrası kalan payı da kullan.',
         ),
         probe(
-          'Çarpan',
-          'Sabit fiyatlı kapalı modelde harcama eğimi ' + tr(n / 10) + '. Çarpan kaç? Kesir yazabilirsin.',
-          10 / (10 - n),
-          'Çarpan = 1 / (1 − harcama eğimi).',
+          'Net çarpan',
+          `C = 40 + 0,8(Y − T), T = ${tr(n / 10)}Y, ithalat 0,1Y. Fiyatlar ve diğer kalemler sabitken kamu alımlarındaki bir birim artış denge gelirini kaç birim artırır?`,
+          1 / (1.1 - slope),
+          `Vergi sonrası tüketim eğimi ${tr(slope)}. İthalatı çıkar. Çarpan 1 / (1 − ${tr(slope)} + 0,1).`,
+          1 / (1 - slope),
+          'İthalat artışı yurt içi talebin bir bölümünü dışarı taşır.',
         ),
         probe(
-          'Sızıntılar',
-          'Tüketim eğimi ' +
-            tr(n / 10) +
-            ', ithalat eğimi 0,1. Diğer kalemler sabitken otonom harcama ' +
-            (11 - n) +
-            ' artarsa gelir ne kadar yükselir?',
-          10,
-          'Önce ithalat eğimini tüketim eğiminden çıkar. Harcama artışını 1 − net eğime böl.',
+          'Politika bileşimi',
+          `Kapalı ekonomide C = 50 + 0,75(Y − T). Yatırım ${k} birim düşüyor, götürü vergiler 8 birim azalıyor. Geliri eski düzeyinde tutmak için kamu alımları kaç birim artırılmalı?`,
+          k - 6,
+          `Vergi indirimi tüketimi 0,75 × 8 = 6 artırır. Gelir sabit hedeflendiğinden otonom harcamadaki net değişimi sıfırla. ΔG + 6 − ${k} = 0.`,
+          k - 8,
+          'Vergi indiriminin tamamı tüketime dönmez. Tasarrufa giden payı ayır.',
         ),
       ];
+    }
     case 'trade':
       return [
         probe(
-          'Birim maliyet',
-          'Aynı kaynakla ' +
-            k +
-            ' kitap veya 10 defter üretilebiliyor. Doğrusal sınırda bir defterin fırsat maliyeti kaç kitap?',
-          n,
-          'Vazgeçilen kitap sayısını kazanılan defter sayısına böl.',
+          'Fırsat maliyeti',
+          `Bir atölye aynı kaynaklarla 60 defter ve 20 kitap ya da 40 defter ve ${20 + 5 * n} kitap basabiliyor. Sınır doğrusal. 8 ek defter için kaç kitaptan vazgeçilir?`,
+          2 * n,
+          `20 defterlik fark ${5 * n} kitaba denk gelir. Bir defterin maliyetini ${5 * n}/20 olarak bul ve 8 ile çarp.`,
+          5 * n,
+          'Bu iki üretim noktası arasındaki toplam kitap farkı. 8 defterin fırsat maliyetini bu oranla bul.',
         ),
         probe(
-          'Karşılaştırmalı üstünlük',
-          'A’da bir defter ' +
-            n +
-            ', B’de ' +
-            (n + 2) +
-            ' kitap maliyetli. A, B yerine 5 defter üretirse toplam kaç kitaplık kaynak tasarrufu olur?',
-          10,
-          'Birim fırsat maliyetleri farkını üretim miktarıyla çarp.',
+          'Uzmanlaşma',
+          `A aynı sürede 30 defter veya ${30 * n} kitap, B ise 20 defter veya ${20 * (n + 2)} kitap üretiyor. Üretim sınırları doğrusal. B’nin ${n + 4} defterlik üretimini A üstlenirse toplam kitap üretimi kaç adet artabilir?`,
+          2 * (n + 4),
+          `B, ${n + 4} × ${n + 2} kitaplık kaynak boşaltır. A, defterler için ${n + 4} × ${n} kitaptan vazgeçer. Net artış iki tutarın farkıdır.`,
+          (n + 4) * (n + 2),
+          'Bu yalnızca B’nin ek üretimi. A’nın vazgeçtiği kitaplar da hesaba girer.',
         ),
         probe(
-          'Takas oranı',
-          'A’da bir defter ' +
-            n +
-            ', B’de ' +
-            (n + 2) +
-            ' kitap maliyetli. İki tarafın da kesin kazandığı tek tam sayı takas oranı kaç kitap/defter?',
-          n + 1,
-          'Takas oranı iki fırsat maliyetinin tam arasında olmalı. Sınırda bir taraf kayıtsız kalır.',
+          'Takas sınırı',
+          `Bir defterin fırsat maliyeti A’da ${n}, B’de ${n + 3} kitap. A, B’ye 10 defter satacak. A taşıma için toplam 6 kitap ödüyor. Her iki taraf da en az 8 kitap kazansın. B, A’ya en fazla kaç tam kitap verebilir?`,
+          10 * (n + 3) - 8,
+          `A’nın alt sınırı 10 × ${n} + 6 + 8 = ${10 * n + 14}. B’nin üst sınırı 10 × ${n + 3} − 8 = ${10 * n + 22}. Üst sınır alt sınırdan büyük, dolayısıyla takas mümkün.`,
+          10 * n + 14,
+          'Bu, A’nın kabul edeceği en düşük ödeme. Üst sınırı B’nin kazanç koşulu belirler.',
         ),
       ];
   }

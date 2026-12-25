@@ -749,7 +749,7 @@ export function NotebookToolsPanel({
             className={cn(STUDIO_BTN_SECONDARY, 'h-8 min-w-0 gap-1.5 px-2.5 text-[11px]')}
           >
             <Flame className="h-3.5 w-3.5 shrink-0 text-primary" />
-            <span className="truncate">SM-2 ({dueCardsCount})</span>
+            <span className="truncate">Tekrar ({dueCardsCount})</span>
           </Button>
           <Button
             type="button"

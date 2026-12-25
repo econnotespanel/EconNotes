@@ -385,8 +385,8 @@ export function buildExamStudyPlan(params: {
         id,
         title:
           d === 0 && params.dueCardsCount > 0
-            ? `Günün Aralıklı Tekrarı (${params.dueCardsCount} bekleyen kart)`
-            : 'Günlük SM-2 Aktif Hatırlama Tekrarı',
+            ? `Kart tekrarı (${params.dueCardsCount} bekleyen kart)`
+            : 'Günlük tekrar',
         course: null,
         kind: 'srs_review',
         durationMinutes: mins,

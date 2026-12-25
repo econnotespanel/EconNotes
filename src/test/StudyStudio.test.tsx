@@ -441,7 +441,7 @@ describe('Redesigned EconNotes Çalışma Stüdyosu', () => {
     expect(mixed.questions[0].rubric.length).toBeGreaterThan(0);
   });
 
-  it('switches cleanly between Sınav Simülatörü, Sınav Planı & SM-2, and Tercihler tabs in Study', async () => {
+  it('switches cleanly between Sınav Simülatörü, Sınav Planı, and Tercihler tabs in Study', async () => {
     render(
       <MemoryRouter>
         <Study />
@@ -454,8 +454,11 @@ describe('Redesigned EconNotes Çalışma Stüdyosu', () => {
     fireEvent.click(within(nav).getByRole('button', { name: /Sınav Simülatörü/i }));
     expect(await screen.findByText(/Havuzda .* Soru Hazır/i)).toBeInTheDocument();
 
-    fireEvent.click(within(nav).getByRole('button', { name: /Sınav Planı & SM-2/i }));
-    expect(await screen.findByText(/Akıllı Çalışma Planlayıcı & SM-2 Aralıklı Tekrar/i)).toBeInTheDocument();
+    fireEvent.click(within(nav).getByRole('button', { name: /^Sınav Planı$/i }));
+    expect(await screen.findByRole('heading', { name: 'Çalışma Planım' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Bugünün Tekrarları' })).toBeInTheDocument();
+    expect(screen.queryByText(/SM-2/i)).toBeNull();
+    expect(screen.queryByText(/Bugünkü tüm tekrarlar tamam/i)).toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: /Tercihler/i }));
     expect(await screen.findByText(/Donanım Algılama & WebGPU Komuta Merkezi/i)).toBeInTheDocument();

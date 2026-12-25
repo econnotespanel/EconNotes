@@ -1,4 +1,4 @@
-import { requiresReasoning } from './appliedPractice';
+import { bareCalculation, requiresReasoning } from './appliedPractice';
 /**
  * EconNotes Study Quality, Semantic Deduplication, History & Alignment Engine
  *
@@ -1276,7 +1276,8 @@ export function validateQuizBatch(
       bloomLevel: typeof rec.bloomLevel === 'string' ? rec.bloomLevel : undefined,
     });
 
-    if (params.requestedDifficulty === 'hard' && !requiresReasoning(rawQuestion, explanation || sampleAnswer)) {
+    if (bareCalculation(rawQuestion) || (params.requestedDifficulty === 'hard' &&
+      (difficulty === 'easy' || !requiresReasoning(rawQuestion, explanation || sampleAnswer || '')))) {
       rejected.push({question:rawQuestion.slice(0,140),reasons:['insufficient_reasoning']});
       continue;
     }

@@ -64,15 +64,22 @@ export function oralTurns(title: string, body: string): Turn[] {
   const applied = caseQuestions([{ id: 'oral', title, ref: title, evidence }]);
   const turns = [
     {
-      prompt: topic + ' konusundaki ana fikri kendi cümlelerinle anlat. Bir örnek ver.',
-      reference: first,
-      hint: 'Ana kavramı tanımla, sonra hangi durumda kullanıldığını söyle.',
+      prompt:
+        topic +
+        ' konusunda birbirine benzeyen iki durum kur. Ana fikir birinde neden geçerliyken diğerinde geçersiz kalır?',
+      reference: first + ' İki örneği ayıran koşulun sonuca etkisini gerekçelendir.',
+      hint: 'Bir koşul seç. Diğer her şeyi sabit tutup yalnızca o koşulu değiştir.',
     },
   ];
   if (second)
     turns.push({
-      prompt: '“' + first + '” Bu ifadeyi bir önceki cevabınla ilişkilendir. Hangi koşula dikkat edersin?',
-      reference: first + ' ' + second,
+      prompt:
+        '“' +
+        first +
+        '” ve “' +
+        second +
+        '” İkinci yargı ilkinden zorunlu olarak çıkar mı? Bir örnek veya karşı örnekle savun.',
+      reference: first + ' ' + second + ' İki yargı arasındaki ilişkiyi ve gerekiyorsa ek varsayımı açıkla.',
       hint: 'Önce koşulu, ardından nasıl bir sonuç doğurduğunu anlat.',
     });
   for (const q of applied)

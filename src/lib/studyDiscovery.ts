@@ -131,28 +131,28 @@ export function personalReading(source: Reading, goal: Goal): ExtractedSourceIte
   const worked = [
     [
       '22-1-tracking-inflation',
-      'Endeks 120’den 150’ye çıktığında nominal gelirin %20 artması alım gücünü korur mu?',
-      'Fiyatlar %25 arttığı için 1,20 / 1,25 = 0,96 olur ve alım gücü %4 düşer.',
+      'Endeks 120’den 150’ye yükselirken nominal gelir %20 arttı. Alım gücü nasıl değişti? Başlangıçtaki alım gücüne dönmek için yeni gelire ek yüzde kaç zam gerekir?',
+      'Fiyat katsayısı 150/120 = 1,25. Reel gelir katsayısı 1,20/1,25 = 0,96. Kayıp %4, fakat eski düzeye dönüş için 1/0,96 − 1 ≈ %4,17 zam gerekir.',
     ],
     [
       '3-key-concepts-and-summary',
-      'Tavan fiyatta arz 65, talep 95 birimse piyasadaki açık ne kadardır?',
-      'Talep fazlası 95 − 65 = 30 birimdir ve en çok 65 birim satılabilir.',
+      'Qd = 140 − 2P ve Qs = 3P − 10. Tavan fiyat 25 TL ise arz edilen her birim satıldığında karşılanamayan talep ile serbest dengeye göre satış kaybı nasıl farklılaşır?',
+      'Serbest dengede fiyat 30, miktar 80. Tavanda talep 90, arz 65. Karşılanamayan talep 25 iken satış kaybı 80 − 65 = 15 birimdir.',
     ],
     [
       '5-1-price-elasticity-of-demand-and-price-elasticity-of-supply',
-      'Fiyat %10 yükselir ve miktar %15 azalırsa hasılat nasıl değişir?',
-      'Yeni hasılatın ilkine oranı 1,10 × 0,85 = 0,935 olduğundan hasılat %6,5 düşer.',
+      'Fiyat %10 yükselir ve miktar %15 azalırsa hasılat nasıl değişir? İlk hasılatı koruyacak en yüksek miktar düşüşü nedir?',
+      'Yeni hasılatın ilkine oranı 1,10 × 0,85 = 0,935 olduğundan hasılat %6,5 düşer. Hasılatı korumak için satış oranı 1/1,10 olmalı. En yüksek düşüş yaklaşık %9,09.',
     ],
     [
       'd-the-expenditure-output-model',
-      'Basit modelde toplam harcamanın eğimi 0,6 iken ek 20 birim yatırım geliri ne kadar artırır?',
-      'Çarpan 1 / (1 − 0,6) = 2,5 ve toplam artış 20 × 2,5 = 50 birimdir.',
+      'Ek yatırım 20 birim. Harcama eğimi 0,6 iken ve ithalat sızıntısı yüzünden eğim 0,5’e indiğinde gelir artışını karşılaştır. İkinci durumda aynı artış için kaç birim ek yatırım gerekir?',
+      'İlk çarpan 1/(1 − 0,6) = 2,5 ile gelir artışı 50. İkinci çarpan 2 ile artış 40. Hedef 50 için toplam yatırım artışı 25 olmalı, yani 5 birim daha gerekir.',
     ],
     [
       '12-3-the-regression-equation',
-      'Tahmin doğrusu ŷ = 10 + 2X iken X = 4 ve gözlenen Y = 15 için artık kaçtır?',
-      'Tahmin 18 olduğu için artık 15 − 18 = −3 çıkar ve gözlem doğrunun altında kalır.',
+      'İki gözlem (4, 15) ve (6, 25). ŷ = 10 + 2X ve ŷ = 6 + 3X modellerini kareli hata toplamıyla karşılaştır. Kazanan modelin eksiksiz olduğunu söyleyebilir misin?',
+      'İlk modelde tahminler 18 ve 22, artıklar −3 ve 3. Kareler toplamı 18. İkincide tahminler 18 ve 24, artıklar −3 ve 1. Toplam 10. İkinci model bu iki gözleme daha iyi uyuyor. Yeni veride ayrıca sınanmalı.',
     ],
   ].find(([page]) => source.origin === 'local' && source.url.endsWith('/' + page));
   const prompt =

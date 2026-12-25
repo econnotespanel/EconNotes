@@ -135,7 +135,7 @@ export function NeuralPlannerView({
     setActiveCardIdx(0);
     onSrsUpdated();
     if (updated) {
-      toast.success(`SM-2 planlandı: ${updated.intervalDays} gün sonra tekrar`);
+      toast.success(`Sonraki tekrar ${updated.intervalDays} gün sonra.`);
     }
   };
 
@@ -162,10 +162,10 @@ export function NeuralPlannerView({
           <div>
             <h2 className="flex items-center gap-2 text-base font-bold">
               <CalendarClock className="h-5 w-5 text-primary" />
-              Akıllı Çalışma Planlayıcı & SM-2 Aralıklı Tekrar
+              Çalışma Planım
             </h2>
             <p className="text-xs text-muted-foreground">
-              Sınav tarihine göre günlük bloklar oluşturur; quiz skorlarından zayıf konularını tespit eder.
+              Sınav tarihini seç. Günlük planın, denemelerde zorlandığın konulara öncelik verir.
             </p>
           </div>
           <Button type="button" size="sm" onClick={onStartExamSim} className="gap-1.5 text-xs">
@@ -253,14 +253,14 @@ export function NeuralPlannerView({
         </div>
       </div>
 
-      {/* SM-2 Due Review Runner + Weak Topic Heatmap */}
+      {/* Due Review Runner + Weak Topic Heatmap */}
       <div className="grid gap-5 lg:grid-cols-12">
         <div className="neural-card flex flex-col justify-between p-5 lg:col-span-6">
           <div>
             <div className="mb-3 flex items-center justify-between">
               <h3 className="flex items-center gap-2 text-sm font-bold">
                 <Flame className="h-4 w-4 text-amber-500" />
-                Bugünün SM-2 Tekrar Kuyruğu
+                Bugünün Tekrarları
               </h3>
               <Badge variant={scopedDueCards.length > 0 ? 'default' : 'outline'} className="text-xs">
                 {scopedDueCards.length} Kart Bekliyor
@@ -270,11 +270,13 @@ export function NeuralPlannerView({
             {!currentDueCard ? (
               <div className="flex min-h-[180px] flex-col items-center justify-center rounded-xl border border-dashed border-border p-6 text-center">
                 <CheckCircle2 className="h-8 w-8 text-emerald-500" />
-                <p className="mt-2 text-sm font-semibold">Bugünkü tüm tekrarlar tamam!</p>
+                <p className="mt-2 text-sm font-semibold">
+                  {scopedSrsCards.length ? 'Bugün için bekleyen kartın yok.' : 'Henüz tekrar kartın yok.'}
+                </p>
                 <p className="mt-1 text-xs text-muted-foreground">
                   {scopedSrsCards.length > 0
-                    ? `Toplam ${scopedSrsCards.length} kartın tekrar tarihleri optimum düzeyde.`
-                    : 'Özet veya Flashcard materyali oluşturduğunda kartlar burada otomatik sıralanır.'}
+                    ? 'Kartların tekrar zamanı geldiğinde burada görünecek.'
+                    : 'Özet veya bilgi kartı oluşturduğunda tekrarlarını burada göreceksin.'}
                 </p>
               </div>
             ) : (

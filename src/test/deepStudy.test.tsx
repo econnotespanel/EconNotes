@@ -1,7 +1,13 @@
 import { generateMaterialWithOrchestration } from '@/lib/studyAiClient';
 import { describe, it, beforeEach, afterEach, expect, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { asQuiz, caseQuestions, pairedQuestions, requiresReasoning } from '@/lib/appliedPractice';
+import {
+  asQuiz,
+  caseQuestions,
+  pairedQuestions,
+  requiresReasoning,
+  examCandidates,
+} from '@/lib/appliedPractice';
 import { practiceQuestions } from '@/lib/studyGuide';
 import { buildRecallCards, presentCard } from '@/lib/studyRehearsal';
 import { askFocusedCoach, questionFocus, type CoachMaterial } from '@/lib/studyCoachFocus';
@@ -125,6 +131,47 @@ describe('Deep study', () => {
     }
     expect(new Set(all.map((item) => item.options!.indexOf(item.answer))).size).toBeGreaterThan(2);
     expect(all[0].answer).toContain('reel ücret %10');
+  });
+  it('filters trivial, duplicate and malformed saved items before simulation', () => {
+    const quiz = asQuiz(caseQuestions([topic])[0], topic.title);
+    const easy = [
+      'Elimizdeki verileri dikkatlice değerlendirdiğimiz bu senaryoda varsayımlar altında 2 + 2 işleminin sonucu kaçtır?',
+      '2026 yılında bir firma 5 TL satış fiyatını 8 TL yaptı. Bu değişim tutarı kaç TL olmuştur?',
+      'Öğrendiğiniz konuları dikkate aldığınızda tüketici fiyat endeksi kavramının tanımı nedir?',
+    ];
+    const pool = [
+      ...easy.map((question) => ({ ...quiz, question })),
+      { ...quiz, correctIndex: 8 },
+      { ...quiz, options: ['a', 'a', 'b', 'c'] },
+      quiz,
+      { ...quiz, question: '  ' + quiz.question + '  ' },
+    ];
+    expect(examCandidates(pool)).toEqual([quiz]);
+    expect(pool).toHaveLength(7);
+    expect(
+      requiresReasoning(
+        'Para arzı sabitken artan para talebi faiz oranını nasıl değiştirir? Hangi varsayım bu sonucu geçersiz kılar?',
+        'Dengeyi sağlamak için faiz artar. Merkez bankası para arzını da artırırsa sonuç değişebilir.',
+      ),
+    ).toBe(true);
+  });
+  it('admits the worked cases including density, conditional probability and variance', () => {
+    const evidence = [
+      'Enflasyon',
+      'Fiyat esnekliği',
+      'Arz ve talep',
+      'Regresyon',
+      'Harcama çarpanı',
+      'Fırsat maliyeti',
+      'Koşullu olasılık',
+      'Yoğunluk fonksiyonu',
+      'Örneklem varyansı',
+    ].map((s) => s + ' bu bölümde incelenen ana kavramdır.');
+    const all = caseQuestions([{ ...topic, evidence }]).map((q) => asQuiz(q, 'Test'));
+    expect(all).toHaveLength(18);
+    const accepted = examCandidates(all);
+    expect(all.filter((q) => !accepted.includes(q)).map((q) => q.question)).toEqual([]);
+    expect(accepted.find((q) => q.question.includes('Uçuş süresi'))?.options).toContain('7/12 ve 1/2');
   });
   it('keeps claims and citations in the same section across disciplines', () => {
     const biology = {

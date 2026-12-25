@@ -20,7 +20,7 @@ import {
   previousExams,
   remember,
 } from '@/lib/studyInsights';
-import { tracks, trackFor, probes, scalar, type Track } from '@/lib/studyFoundations';
+import { tracks, trackFor, probes, assessProbe, type Track } from '@/lib/studyFoundations';
 import { readJournal, tabLink } from '@/lib/studyDay';
 import { Link } from 'react-router-dom';
 import PaperStudy from './PaperStudy';
@@ -166,7 +166,7 @@ export default function LearningStudio({
                         Math.min(suggested.total, 5) +
                         ' yanıtta ' +
                         suggested.recentMisses +
-                        ' hatan var. Üç kısa soruyla hangi adımda zorlandığını bulabilirsin.'
+                        ' hatan var. Üç uygulama sorusuyla hangi adımda zorlandığını bulabilirsin.'
                       : wrong.length
                         ? wrong.length + ' soru Hata Defteri’nde seni bekliyor.'
                         : 'Bir sınavı incele, bir konuyu sesli anlat veya üç soruluk temel kontrolüyle başla.'}
@@ -311,7 +311,7 @@ function Foundation({
   const [round, setRound] = useState(0);
   const [index, next] = useState(0);
   const [answer, setAnswer] = useState('');
-  const [grade, setGrade] = useState<boolean>();
+  const [grade, setGrade] = useState<NonNullable<ReturnType<typeof assessProbe>>>();
   const [misses, setMisses] = useState<number[]>([]);
   const [start, begin] = useState(Date.now);
   const [error, setError] = useState('');
@@ -326,14 +326,14 @@ function Foundation({
   };
   const check = () => {
     if (grade !== undefined || !q) return;
-    const value = scalar(answer.replace(/%/g, ''));
-    if (value === null) {
-      setError('Bir sayı veya kesir yaz. Örneğin 0,25 veya 1/4.');
+    const result = assessProbe(q, answer);
+    if (!result) {
+      setError('Sonucu sayı veya kesir olarak yaz. Yüzde işaretini yalnızca yüzde sorularında kullan.');
       return;
     }
-    const right = Math.abs(value - q.answer) < 0.00051;
+    const { right } = result;
     if (!right) setMisses((old) => [...old, index]);
-    setGrade(right);
+    setGrade(result);
     record({
       kind: 'foundation',
       topic: tracks[track],
@@ -386,7 +386,11 @@ function Foundation({
           }}
         >
           <h3 className="text-base font-semibold">{q.prompt}</h3>
+          <p id="probe-format" className="text-xs text-muted-foreground">
+            Kesir veya sayı yaz. Yuvarlama gerekiyorsa en az üç ondalık basamak kullan.
+          </p>
           <input
+            aria-describedby="probe-format"
             aria-label="Sayısal yanıt"
             value={answer}
             readOnly={grade !== undefined}
@@ -402,9 +406,10 @@ function Foundation({
           {grade !== undefined && (
             <div role="status" className="rounded-xl bg-muted/60 p-3">
               <b>
-                {grade ? 'Doğru' : 'Bu adımı tekrar incele'} ·{' '}
+                {grade.right ? 'Doğru' : 'Bu adımı tekrar incele'} ·{' '}
                 {q.answer.toLocaleString('tr-TR', { maximumFractionDigits: 5 })}
               </b>
+              {grade.correction && <p className="my-1 font-medium text-primary">{grade.correction}</p>}
               <p>{q.method}</p>
             </div>
           )}
@@ -446,7 +451,7 @@ function Foundation({
                 move(0);
               }}
             >
-              Yeni sayılarla dene
+              Yeni verilerle dene
             </Button>
             <Button variant="outline" onClick={profile}>
               Profilime dön

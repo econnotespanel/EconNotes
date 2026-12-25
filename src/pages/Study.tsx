@@ -363,7 +363,7 @@ export default function Study() {
     };
   }, [user, authLoading, refreshIndexedDocsCount]);
 
-  // SM-2 Card synchronization whenever materials change
+  // Card synchronization whenever materials change
   const refreshSrsCards = useCallback(() => {
     setSrsCards(syncSrsCardsFromMaterials(materials.filter(m => !damagedStudyMaterial(m))));
   }, [materials]);
@@ -2023,9 +2023,7 @@ export default function Study() {
               60 Dakikalık Odak Molası Önerisi
             </DialogTitle>
             <DialogDescription>
-              Kesintisiz 60 dakikadır Çalışma Stüdyosu’ndasın. Bilişsel hafıza pekişmesi için
-              5-10 dakikalık kısa bir mola verip ardından Aralıklı Tekrar (SM-2) kartlarına göz
-              atman önerilir.
+              Bir saattir çalışıyorsun. 5–10 dakika mola verip ardından bilgi kartlarınla devam edebilirsin.
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>

@@ -147,6 +147,69 @@ const cases: [RegExp, Case[]][] = [
       ],
     ],
   ],
+  [
+    /koşullu olasılık|bayes|toplam olasılık|conditional probability/,
+    [
+      [
+        'Bir dağıtım ağında siparişlerin %30’u ekspres, %70’i standarttır. Gecikme olasılığı ekspres hatta %4, standart hatta %12’dir. Gecikmiş bir siparişin ekspres olma olasılığı nedir?',
+        '1/8',
+        ['3/10', '1/4', '1/25'],
+        'Gecikme bilgisi örnek uzayını hangi siparişlerle sınırlar?',
+        '1.000 siparişte her hattan geciken sipariş sayısını ayrı bul.',
+        '1.000 siparişte ekspres hattan 300 × 0,04 = 12, diğerinden 700 × 0,12 = 84 gecikme beklenir. Koşullu pay 12 / (12 + 84) = 1/8. Hatların başlangıç payları farklıdır.',
+      ],
+      [
+        'Talep yüksekken stok tükenme olasılığı %60, düşükken %10. Toplam stok tükenme olasılığı %30. Stok tükenmeyen bir dönemde talebin yüksek olma olasılığı kaçtır?',
+        '8/35',
+        ['2/5', '4/5', '4/25'],
+        'Önce tüm dönemler içinde yüksek talebin payını bul.',
+        'Stok tükenmemesi koşulunda payda tüm dönemlerin %70’idir.',
+        'Yüksek talebin payı p için 0,6p + 0,1(1 − p) = 0,3, dolayısıyla p = 0,4. Hem talebin yüksek olup hem stok kalma olasılığı 0,4 × 0,4 = 0,16. Aranan oran 0,16/0,70 = 8/35.',
+      ],
+    ],
+  ],
+  [
+    /yoğunluk fonksiyonu|olasılık yoğunluğu|sürekli rassal|sürekli rastgele|probability density/,
+    [
+      [
+        'Uçuş süresi T için yoğunluk 1 ≤ t ≤ 3 aralığında c(t − 1), dışında sıfır. İki saat sonunda uçuş sürüyorsa toplam sürenin 2,5 saati geçme olasılığı ve c sırasıyla nedir?',
+        '7/12 ve 1/2',
+        ['1/2 ve 1/2', '7/16 ve 1/2', '7/12 ve 1/3'],
+        'Toplam alanı 1 yapan c kaçtır?',
+        '2,5 saatten sonraki alanı 2 saatten sonraki alana böl.',
+        'Üçgenin alanı 2c = 1, dolayısıyla c = 1/2. Dağılım fonksiyonu (t − 1)²/4. İki kuyruk oranı (1 − 9/16) / (1 − 1/4) = 7/12. Koşulu ihmal etmek 7/16 verir.',
+      ],
+      [
+        'X’in yoğunluğu 0 ile 1 arasında c, 1 ile 3 arasında 2c ve diğer yerlerde sıfır. Birim başına ödeme 2X + 1 TL ise beklenen ödeme ve X’in medyanı nedir?',
+        '4,4 TL ve 1,75',
+        ['4 TL ve 1,5', '4,4 TL ve 1,5', '3,4 TL ve 1,75'],
+        'İki parçanın alanı neden aynı değil?',
+        'Her parçada orta noktayı o parçanın olasılığıyla çarp. Medyan için solda 0,5 alan bırak.',
+        'c + 4c = 1, bu yüzden iki olasılık 0,2 ve 0,8. E[X] = 0,2 × 0,5 + 0,8 × 2 = 1,7 ve ödeme 4,4 TL. Medyan 0,2 + 0,4(m − 1) = 0,5 eşitliğinden 1,75 olur.',
+      ],
+    ],
+  ],
+  [
+    /örneklem varyansı|standart sapma|varyans|standard deviation/,
+    [
+      [
+        'Beş ölçümün ortalaması 10, yansız örneklem varyansı 20 olarak hesaplanmış. Bir ölçüm 12 yerine 17 girilmiş. Kayıt düzeltilince yeni ortalama ve yansız varyans kaç olur?',
+        '9 ve 7,5',
+        ['9 ve 6', '9 ve 8,75', '11 ve 20'],
+        'İlk veri grubunun kareler toplamını bulabilir misin?',
+        'Düzeltilen iki toplamla yeni ortalama çevresindeki kareli sapmayı hesapla.',
+        'Eski kareler toplamı 4 × 20 + 5 × 10² = 580. Yeni toplam 50 − 17 + 12 = 45, yeni kareler toplamı 580 − 289 + 144 = 435. Varyans (435 − 5 × 9²)/4 = 7,5.',
+      ],
+      [
+        'İki bağımsız grubun her birinde 5 gözlem var. Ortalamalar 8 ve 12, her grupta yansız varyans 9. On gözlemi tek örneklem sayarsan yansız varyans nedir?',
+        '112/9',
+        ['9', '8', '112/10'],
+        'Grup ortalamaları arasındaki fark toplam yayılımı nasıl etkiler?',
+        'Her gözlemin genel ortalamadan sapmasını grup içi ve gruplar arası bileşenlere ayır.',
+        'Grup içi kareli sapma 2 × 4 × 9 = 72. Genel ortalama 10 olduğundan gruplar arası katkı 5 × 2² + 5 × 2² = 40. Yansız varyans (72 + 40)/9 = 112/9.',
+      ],
+    ],
+  ],
 ];
 
 const usable = (line: string) =>
@@ -371,24 +434,88 @@ export function asQuiz(q: GuideQuestion, topic: string, open = false): QuizQuest
   };
 }
 
-// Reject a definition or bare arithmetic even when a generator labels it "hard".
+export const advancedQuizRule =
+  'Her soruda dersteki bir ilkeyi yeni bir duruma uygulat. Sayısal sorularda en az iki bağlantılı işlem gerektir ve ara sonuçları çözümde göster. Sözel sorularda iki kanıtı karşılaştır veya değişen bir varsayımın etkisini sorgulat. Tek işlem, doğrudan tanım ve boşluk doldurma kullanma. Her çeldiriciyi farklı bir akıl yürütme hatasından türet.';
+
+const clean = (value: string) => value.normalize('NFC').toLocaleLowerCase('tr').replace(/\s+/g, ' ').trim();
+const numbers = (line: string) => line.match(/\d+(?:[.,]\d+)?/g) || [];
+
+// Inspect the task itself. A difficulty label, a padded introduction or a worked answer is insufficient.
+export function bareCalculation(stem: string) {
+  const s = clean(stem);
+  if (numbers(s).length > 2) return false;
+  return (
+    /(?:\d\s*[+\-−×÷*/]\s*\d|iki artı iki|iki kere iki)/.test(s) &&
+    /işlemi|sonuc|toplamı|farkı|kaç|nedir|hesapla|eşittir/.test(s) &&
+    !/türev|integral|denklem|esnekli|katsayı|varyans|eşitsizlik/.test(s)
+  );
+}
+
 export function requiresReasoning(stem: string, explanation: string) {
-  const text = stem.toLocaleLowerCase('tr').replace(/\s+/gu, ' ').trim();
+  const text = clean(stem).replace(/^örnek olay · /, '');
+  const why = clean(explanation);
   if (
     text.length < 66 ||
-    explanation.trim().length < 45 ||
-    /_{3,}|boşluğa|biçiminde açıklanan kavram|tanımlanan kavram|aşağıdakilerden hangisi.{1,45}tanımıdır/.test(
+    why.length < 45 ||
+    bareCalculation(text) ||
+    /_{3,}|boşluğa|biçiminde açıklanan kavram|tanımlanan kavram|tanımıdır|nasıl tanımlanır|tanımı nedir|ne demektir|kavramı nedir|hangi kavramı ifade/.test(
       text,
     )
   )
     return false;
-  const quantitative =
-    (text.match(/\d+(?:[.,]\d+)?/g) || []).length >= 3 &&
-    /oran|değiş|sonuç|etki|hesapla|yorum|karşılaş|azal|artı|artt|denge/.test(text);
-  return (
-    quantitative ||
-    /varsay|koşul|durumunda|olursa|değiştiğinde|senaryo|çıkarıla|çıkarım|karşılaştır|çeliş|gerekçel|geçersiz|değerlendir|savunul|açıklanabilir|sonucuna|nedensel|farklılaş|söylenemez|hangisi beklen|öngör/.test(
+  const numeric = numbers(text).length;
+  const linkedMath =
+    (why.match(/[=×÷*/+−→≈²]| - /g) || []).length >= 2 ||
+    /önce|dolayısıyla|ardından|böylece|buradan|olduğu için|bu nedenle|payda|payı|oranla|bölün|çarpıl/.test(
+      why,
+    );
+  const context =
+    /enflasyon|fiyat|katsay|gelir|tüketim|maliyet|oran|yatırım|piyasa|arz|talep|denge|vergi|ithalat|kazandı|takas|tahmin|regresyon|bileşik|esnekli|olasılı|ortalama|yoğunlu|varyans|medyan|endeks|fonksiyon|denklem|türev|integral|sermaye|üretim|artık|getiri|iskonto|faiz|kâr|hasılat|çıktı|beklenen/.test(
       text,
+    );
+  const multi =
+    /sırasıyla|birlikte|ve (?:yeni|toplam|reel|alıcı|net|c |x|yansız|sapma|özel|ithalat)|ilk yıl|ikinci|diğer|dışarı|ardından|artarken|olursa|iken|aynı anda|yüksekken|düşükken|her iki|koşul|düzeltil|yüksel|kaldığında|gözlem|nasıl değiş|karşılaştır|hangi durum/.test(
+      text,
+    );
+  if (context && linkedMath && (numeric >= 4 || (numeric >= 2 && multi))) return true;
+  if (numeric >= 2 && !linkedMath && /kaçtır|kaç (?:tl|birim)|hesapla|işleminin/.test(text)) return false;
+  const premise =
+    /varsay|koşul|durumunda|olursa|iken|rağmen|sabit|artarsa|azalırsa|değiştiğinde|farklı|karşın|birlikte|uygulandığında|politika|nedensel|geçerli|savın|çeliş/.test(
+      text,
+    );
+  const judgement =
+    /çıkarıla|çıkarım|karşılaştır|çeliş|gerekçel|geçersiz|değerlendir|savunul|açıklanabilir|sonucuna|nedensel|farklılaş|söylenemez|hangisi beklen|öngör|nasıl değiş|hangi sonuç|etkisi|destekler|karşı örnek|sonuçlan|neden/.test(
+      text,
+    );
+  const argument =
+    /çünkü|dolayısıyla|neden|gerektir|varsay|sonuç|etkile|fark|açıkla|geçerli|koşul|karşın|art[ıam]|azal|bağlı|değiş|göster|kanıt|olduğundan|için/.test(
+      why,
+    );
+  return premise && judgement && argument;
+}
+
+export function examCandidates<T extends QuizQuestion>(pool: T[], deduplicate = true): T[] {
+  const seen = new Set<string>();
+  return pool.filter((q) => {
+    if (
+      q.type === 'short_answer' ||
+      q.difficulty === 'easy' ||
+      typeof q.question !== 'string' ||
+      typeof q.explanation !== 'string' ||
+      !Array.isArray(q.options) ||
+      q.options.length !== 4 ||
+      !q.options.every((s) => typeof s === 'string' && s.trim()) ||
+      new Set(q.options.map(clean)).size !== 4 ||
+      !Number.isInteger(q.correctIndex) ||
+      !q.options[q.correctIndex!] ||
+      !requiresReasoning(q.question, q.explanation)
     )
-  );
+      return false;
+    const key = clean(q.question)
+      .replace(/^(?:örnek olay · |(?:soru )?\d+[.)]\s+)/, '')
+      .replace(/[.?!]+$/, '');
+    if (deduplicate && seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
 }

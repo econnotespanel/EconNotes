@@ -1,5 +1,5 @@
 import { subjectOf, withinPaperMix } from './studyInsights';
-import { asQuiz, caseQuestions, comparePassages, pairedQuestions } from './appliedPractice';
+import { advancedQuizRule, asQuiz, caseQuestions, comparePassages, pairedQuestions } from './appliedPractice';
 import { guideSentences } from './studyGuide';
 import { supabase } from '@/integrations/supabase/client';
 import { sanitizeSummaryContent, stripTechnicalMarkup } from '@/lib/academicTextSanitizer';
@@ -483,7 +483,7 @@ function buildStrictQuizPrompt(
 
   return `Görev: Yalnızca yüklenen ders notuna ve ortak kaynak analizine dayanarak tam ${count} adet özgün, akademik açıdan kusursuz ve doğrulanmış Türkçe üniversite sınav sorusu üret.
 ${formatRule}
-${difficultyRule}${multiRule}${priorityRule}${avoidRule}${nonceHint}${repairHint}
+${difficultyRule}${settings.difficulty === 'hard' ? '\n' + advancedQuizRule : ''}${multiRule}${priorityRule}${avoidRule}${nonceHint}${repairHint}
 ${settings.customPrompt?.trim() ? `Özel istek: ${settings.customPrompt.trim()}` : ''}${digestHint}
 
 KESİN AKADEMİK KALİTE VE DOĞRULAMA KURALLARI:
@@ -2420,7 +2420,7 @@ export async function generateMaterialWithOrchestration(
       deepResearch: settings.deepResearch,
       pedagogicalStyle: settings.pedagogicalStyle,
       customPrompt: settings.difficulty === 'hard'
-        ? ('Yeni bir vakada en az iki çıkarım veya varsayım değişimi gerektir. Çeldiricileri işlem veya yorum hatalarından türet. Çözümde ara adımları açıkla. ' + settings.customPrompt).slice(0,1800)
+        ? (advancedQuizRule + ' ' + settings.customPrompt).slice(0,1800)
         : settings.customPrompt || undefined,
       examFocus: settings.examFocus || undefined,
       avoidQuestions: avoidancePlan.avoidSummaries.slice(0, 22),

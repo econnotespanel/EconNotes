@@ -267,11 +267,7 @@ export function NeuralFlashcardWorkspace({
                   <Lightbulb className="h-3.5 w-3.5" />
                   {showHint ? 'İpucunu Gizle' : 'İpucu Göster'}
                 </Button>
-              ) : (
-                <span className="text-[11px] text-muted-foreground">
-                  SM-2 aralıklı tekrar ile senkronize
-                </span>
-              )}
+              ) : null}
               {(card.sourceSection || card.sourcePage) && (
                 <span className="inline-flex items-center gap-1 rounded-full border border-border/70 bg-muted/40 px-2 py-0.5 text-[10.5px] text-muted-foreground">
                   <BookOpen className="h-3 w-3 shrink-0" />
@@ -297,7 +293,7 @@ export function NeuralFlashcardWorkspace({
         </div>
       </div>
 
-      {/* Mastery & SM-2 Rating Controls */}
+      {/* Mastery & Rating Controls */}
       <div className="neural-card flex flex-wrap items-center justify-between gap-2 p-4">
         <div className="flex flex-wrap gap-2">
           <Button type="button" variant="outline" size="sm" onClick={() => handleSm2Rate(1)} className="text-xs">

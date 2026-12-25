@@ -267,8 +267,8 @@ export function NeuralHubView({
             },
             {
               step: '03',
-              title: 'Aktif Tekrar (SM-2)',
-              desc: 'Bilgi kartlarıyla unutma eğrisini kır; eksik kaldığın konuları hafızaya kilitle.',
+              title: 'Kartlarla Tekrar',
+              desc: 'Bugün tekrar etmen gereken kartlarla çalış.',
               actionLabel: dueCards.length > 0 ? `${dueCards.length} Kartı Tekrar Et` : 'Tekrar Planı',
               onClick: () => onGoTab('planner'),
             },

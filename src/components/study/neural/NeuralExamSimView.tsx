@@ -1,3 +1,4 @@
+import { examCandidates } from '@/lib/appliedPractice';
 import { useEffect, useMemo, useState } from 'react';
 import {
   Award,
@@ -69,7 +70,7 @@ export function NeuralExamSimView({
         }
       }
     }
-    return pool;
+    return examCandidates(pool, false);
   }, [materials]);
 
   const materialOptions = useMemo(() => {
@@ -78,6 +79,14 @@ export function NeuralExamSimView({
   }, [materials, availableQuestions]);
 
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const eligible = useMemo(
+    () => examCandidates(
+      selectedIds.length
+        ? availableQuestions.filter(q => selectedIds.includes(q.sourceMaterialId))
+        : availableQuestions,
+    ),
+    [availableQuestions, selectedIds],
+  );
   const [questionLimit, setQuestionLimit] = useState(10);
   const [minutesLimit, setMinutesLimit] = useState(15);
 
@@ -126,17 +135,16 @@ export function NeuralExamSimView({
   }, [running, remainingSec]);
 
   const handleStart = () => {
-    const filteredPool =
-      selectedIds.length > 0
-        ? availableQuestions.filter((q) => selectedIds.includes(q.sourceMaterialId))
-        : availableQuestions;
-
-    if (filteredPool.length === 0) {
-      toast.error('Sınav için en az 1 soru içeren özet veya quiz materyali gerekir.');
+    if (eligible.length === 0) {
+      toast.error('Seçtiğin notlardan önce bir ileri analiz denemesi oluştur.');
       return;
     }
 
-    const shuffled = [...filteredPool].sort(() => Math.random() - 0.5);
+    const shuffled = [...eligible];
+    for (let i = shuffled.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
+    }
     const chosen = shuffled.slice(0, Math.min(questionLimit, shuffled.length));
     setExamQuestions(chosen);
     setAnswers({});
@@ -157,24 +165,26 @@ export function NeuralExamSimView({
               Zamanlı Karma Sınav Simülatörü
             </h2>
             <p className="text-xs text-muted-foreground">
-              Kütüphanendeki quizlerden ve özet ara kontrol sorularından gerçek vize/final süreli karma sınav oluşturur.
+              Kayıtlı deneme ve özetlerinden uygulama ve yorum gerektiren dört seçenekli sorular seçilir.
             </p>
           </div>
           <Badge variant="outline" className="text-xs">
-            Havuzda {availableQuestions.length} Soru Hazır
+            Havuzda {eligible.length} Soru Hazır
           </Badge>
         </div>
 
         <div className="grid gap-4 sm:grid-cols-2">
           <div className="space-y-2 rounded-xl border border-border/60 bg-background/60 p-4">
             <Label className="text-xs font-bold">
-              Soru Sayısı: {Math.min(questionLimit, Math.max(1, availableQuestions.length))}
+              Soru Sayısı: {Math.min(questionLimit, eligible.length)}
             </Label>
             <Slider
-              min={3}
-              max={25}
+              min={1}
+              max={Math.max(2, Math.min(25, eligible.length))}
+              disabled={eligible.length < 2}
               step={1}
-              value={[questionLimit]}
+              aria-label="Soru sayısı"
+              value={[Math.max(1, Math.min(questionLimit, eligible.length))]}
               onValueChange={([v]) => setQuestionLimit(v)}
             />
           </div>
@@ -219,9 +229,12 @@ export function NeuralExamSimView({
           </div>
         )}
 
+        {!eligible.length && <p className="rounded-xl bg-muted p-4 text-sm" role="status">
+          Henüz uygun soru yok. Çalışma Defteri’nde notunu seçip “İleri analiz” düzeyinde bir deneme oluştur.
+        </p>}
         <Button
           type="button"
-          disabled={availableQuestions.length === 0}
+          disabled={eligible.length === 0}
           onClick={handleStart}
           className="gradient-cta h-11 gap-2 px-6 text-sm font-semibold"
         >

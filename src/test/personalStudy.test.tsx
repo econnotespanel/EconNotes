@@ -16,7 +16,7 @@ import {
   previousExams,
   insightKey,
 } from '@/lib/studyInsights';
-import { scalar, checkLine, probes, tracks, type Track, trackFor } from '@/lib/studyFoundations';
+import { assessProbe, scalar, checkLine, probes, tracks, type Track, trackFor } from '@/lib/studyFoundations';
 import LearningStudio from '@/components/study/personal/LearningStudio';
 import { followUps, oralTurns } from '@/components/study/personal/Interview';
 import { routedGradeOpenEnded } from '@/lib/neural/engineRouter';
@@ -210,10 +210,10 @@ describe('learning profile', () => {
     setup();
     click('Temelimi kontrol et');
     expect(screen.getByLabelText('Konu')).toHaveValue('probability');
-    for (const answer of ['0,8', '1/10', '1/2']) {
+    for (const answer of ['0,26', '1/10', '27/35']) {
       fireEvent.change(screen.getByLabelText('Sayısal yanıt'), { target: { value: answer } });
       click('Kontrol et');
-      click(answer === '1/2' ? 'Analizi gör' : 'Sonraki adım');
+      click(answer === '27/35' ? 'Analizi gör' : 'Sonraki adım');
     }
     expect(screen.getByText(/Önce normalleştirme/)).toBeInTheDocument();
     expect(historyFor('a')).toHaveLength(4);
@@ -232,16 +232,52 @@ describe('whiteboard arithmetic and three-step prerequisites', () => {
   it.each(['abc()', '1/0', '1 2', '0.5.4', '(2+1', 'alert(3)', ''])('rejects invalid expression %s', (s) => {
     expect(scalar(s)).toBeNull();
   });
+  it('distinguishes a mistake in the comparison base from an incorrect result', () => {
+    setup(true);
+    go('gaps');
+    fireEvent.change(screen.getByLabelText('Sayısal yanıt'), { target: { value: '7,5%' } });
+    click('Kontrol et');
+    expect(screen.getByRole('status')).toHaveTextContent('harcama payı eşit');
+    expect(screen.getByRole('status')).toHaveTextContent('100 TL');
+    expect(historyFor('a')).toHaveLength(1);
+    expect(assessProbe(probes('rates', 0)[0], '%10')?.right).toBe(true);
+    expect(assessProbe(probes('rates', 0)[0], '1%0')).toBeNull();
+    expect(assessProbe(probes('probability', 0)[2], '27/35')?.right).toBe(true);
+    expect(assessProbe(probes('probability', 0)[2], '0,6')?.correction).toContain('sabit yoğunluk');
+  });
+  it('checks the first scenario of every track against independent numerical answers', () => {
+    const expected: Record<Track, number[]> = {
+      rates: [10, 27.5, 8],
+      market: [6, 6, 60],
+      slopes: [2, -1, -7],
+      probability: [0.26, 1 / 8, 27 / 35],
+      variance: [95, 192, 33],
+      elasticity: [1 / 3, 110 / 190, 100 / 3],
+      multiplier: [0.72, 1 / 0.46, 14],
+      trade: [4, 12, 42],
+    };
+    for (const name of Object.keys(tracks) as Track[])
+      probes(name, 0).forEach((q, i) => {
+        expect(q.answer, name + ' ' + q.skill).toBeCloseTo(expected[name][i]);
+      });
+  });
   it('keeps generated probes finite and answerable', () => {
     for (const name of Object.keys(tracks) as Track[])
       for (let i = 0; i < 5; i++) {
         const run = probes(name, i);
         expect(run).toHaveLength(3);
         expect(run.every((p) => Number.isFinite(p.answer))).toBe(true);
+        for (const q of run) {
+          expect(assessProbe(q, q.answer.toFixed(3))?.right, q.skill).toBe(true);
+          expect(assessProbe(q, q.trap.toFixed(3)), q.skill).toEqual({
+            right: false,
+            correction: q.correction,
+          });
+        }
         expect(trackFor(tracks[name])).toBe(name);
       }
-    expect(probes('rates', 0)[2].answer).toBeCloseTo(20);
-    expect(probes('market', 1)[2].answer).toBe(22);
+    expect(probes('rates', 0)[2].answer).toBeCloseTo(8);
+    expect(probes('market', 1)[2].answer).toBe(135);
   });
 });
 describe('oral exam', () => {

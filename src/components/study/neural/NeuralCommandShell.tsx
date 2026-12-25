@@ -75,7 +75,7 @@ export function NeuralCommandShell({
     { id: 'exam', label: 'Sınav Simülatörü', shortLabel: 'Sınav', icon: Timer },
     {
       id: 'planner',
-      label: 'Sınav Planı & SM-2',
+      label: 'Sınav Planı',
       shortLabel: 'Plan',
       icon: CalendarClock,
       badge: dueCardsCount > 0 ? dueCardsCount : undefined,
