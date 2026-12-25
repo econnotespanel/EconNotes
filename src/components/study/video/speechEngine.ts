@@ -751,7 +751,7 @@ export interface PlaySceneSpeechOptions {
 }
 
 /** Ses sentezi ağ/WASM nedeniyle takılırsa oynatıcının sonsuza dek beklememesi için üst sınır. */
-const TURN_SYNTH_TIMEOUT_MS = 45000;
+const TURN_SYNTH_TIMEOUT_MS = 12000;
 
 /**
  * Tüm ders boyunca tek bir paylaşımlı <audio> öğesi kullanılır. Oynat tıklamasında
@@ -828,8 +828,8 @@ export function unlockStudioAudio(): void {
         } catch {
           // ignore
         }
+        audio.muted = false;
       }
-      audio.muted = false;
     };
     if (p && typeof p.then === 'function') p.then(restore).catch(restore);
     else restore();
@@ -1095,7 +1095,7 @@ export function playSceneConversationally(opts: PlaySceneSpeechOptions): () => v
     let chosenVoice = assignment.voice;
     if (!chosenVoice) {
       const fresh = discoverTurkishVoices().find(v => v.engine === 'browser');
-      chosenVoice = fresh?.voice || null;
+      chosenVoice = fresh?.voice || synth.getVoices().find(v => /^tr([-_]|$)/i.test(v.lang)) || null;
     }
 
     const joinedSpoken = turn.spokenSentences.join(' ');
