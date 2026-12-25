@@ -1,3 +1,4 @@
+import { examSettings, type ExamStyle } from '@/lib/studyInsights';
 import { restoreStudyMaterial, damagedStudyMaterial } from '@/lib/studySavedText';
 import { studyBody, INDEX_ONLY } from '@/lib/studyText';
 import { scopeStudySources, searchStudySources } from '@/lib/studyReading';
@@ -122,7 +123,12 @@ function normalizeTab(tab: NeuralTabId | null): NeuralTabId {
   return tab;
 }
 
+const LearningStudio = lazy(() => import('@/components/study/personal/LearningStudio'));
+
 export default function Study() {
+  const [personal, setPersonal] = useState(false);
+  const pendingPaper = useRef<ExamStyle>();
+  const [paperDraft, setPaperDraft] = useState<{ user: string; style: ExamStyle }>();
   const { user, profile, loading: authLoading } = useAuth();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
@@ -974,6 +980,7 @@ export default function Study() {
     targetType: MaterialType,
     options?: {
       request?: StudyRequest;
+      paper?: ExamStyle;
       overrideCourseAssignments?: Record<string, string>;
       allowMultiCourse?: boolean;
       isolateCourse?: string;
@@ -987,7 +994,7 @@ export default function Study() {
     }
 
     const request = options?.request;
-    const fromNotes = targetType === 'summary' || targetType === 'video';
+    const fromNotes = targetType === 'summary' || targetType === 'video' || !!options?.paper;
     const overrideCourseAssignments = options?.overrideCourseAssignments;
 
     const checkedSources = activeNotebook.sources
@@ -1085,6 +1092,7 @@ export default function Study() {
       return;
     }
     pendingRequest.current = request;
+    pendingPaper.current = options?.paper;
 
     // Gate 1: If any source's course is uncertain and not confirmed yet, ask the user instead of guessing!
     if (!overrideCourseAssignments && freshAnalysis.hasUnconfirmedCourses) {
@@ -1136,8 +1144,13 @@ export default function Study() {
       previousFlashcards: targetType === 'flashcards' ? priorFlashcards : undefined,
       videoScenarioPlan: targetType === 'video' ? options?.videoScenarioPlan : undefined,
     };
-    const nextSettings = request ? withStudyRequest(baseSettings, request) : baseSettings;
-    if (!request) setSettings(nextSettings);
+    const nextSettings = request
+      ? withStudyRequest(baseSettings, request)
+      : options?.paper
+        ? { ...baseSettings, ...examSettings(options.paper, bundle.combinedText) }
+        : baseSettings;
+    if (!request && !options?.paper) setSettings(nextSettings);
+    pendingPaper.current = undefined;
     pendingRequest.current = undefined;
 
     // Next-Gen 10-Stage Resilient Academic Summary Pipeline + Background Job Tracking
@@ -1275,7 +1288,7 @@ export default function Study() {
       handleUpdateSourceCourse(srcId, courseName);
     });
     if (target) {
-      void handleNotebookGenerateType(target, { request: pendingRequest.current, overrideCourseAssignments: assignments });
+      void handleNotebookGenerateType(target, { request: pendingRequest.current, paper: pendingPaper.current, overrideCourseAssignments: assignments });
     }
   };
 
@@ -1297,7 +1310,7 @@ export default function Study() {
       };
     });
     if (target) {
-      void handleNotebookGenerateType(target, { request: pendingRequest.current, isolateCourse: courseName });
+      void handleNotebookGenerateType(target, { request: pendingRequest.current, paper: pendingPaper.current, isolateCourse: courseName });
     }
   };
 
@@ -1305,7 +1318,7 @@ export default function Study() {
     const target = pendingMultiCourseType;
     setPendingMultiCourseType(null);
     if (target) {
-      void handleNotebookGenerateType(target, { request: pendingRequest.current, allowMultiCourse: true });
+      void handleNotebookGenerateType(target, { request: pendingRequest.current, paper: pendingPaper.current, allowMultiCourse: true });
     }
   };
 
@@ -1812,6 +1825,7 @@ export default function Study() {
           </Suspense>
         ) : activeMaterial ? (
           <NeuralWorkspaceFrame
+            viewer={user.id}
             key={activeMaterial.id}
             material={activeMaterial}
             onBack={() => setActiveMaterial(null)}
@@ -1856,6 +1870,7 @@ export default function Study() {
             >
               {resolvedTab === 'workspace' && activeNotebook && (
                 <NotebookStudioWorkspace
+                  onPersonal={() => setPersonal(true)}
                   entry={entry}
                   onEntryChange={(next) => {
                     if (next === 'chat') historyStart.current = activeNotebook.messages.length;
@@ -1964,6 +1979,28 @@ export default function Study() {
         )}
       </div>
 
+      {personal && activeNotebook && (
+        <Suspense fallback={<p role="status">Kişisel çalışma açılıyor…</p>}>
+          <LearningStudio
+            key={user.id + activeNotebook.id}
+            user={user.id}
+            sources={entry === 'choose' ? [] : activeNotebook.sources.filter(
+              s => activeNotebook.checkedSourceIds.includes(s.id) && !!s.text?.trim()
+            )}
+            progress={progress}
+            materials={materials}
+            localOnly={engine.prefs.routingPolicy === 'local_privacy'}
+            draft={paperDraft?.user === user.id ? paperDraft.style : undefined}
+            onDraft={style => setPaperDraft(style ? { user: user.id, style } : undefined)}
+            onClose={() => setPersonal(false)}
+            onExam={paper => {
+              setPersonal(false);
+              setPaperDraft(undefined);
+              void handleNotebookGenerateType('quiz', { paper });
+            }}
+          />
+        </Suspense>
+      )}
       <VideoScenarioPreviewDialog
         open={videoScenarioOpen}
         onOpenChange={setVideoScenarioOpen}

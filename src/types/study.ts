@@ -524,6 +524,7 @@ export interface StudioGenerationSettings {
   cardCount: number;
   difficulty: DifficultyLevel;
   quizFormat: QuizFormat;
+  paperMix?: { choices: number; topics: string[] };
   customPrompt: string;
   examFocus: string;
   faculty?: string;

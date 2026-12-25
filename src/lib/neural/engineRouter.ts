@@ -434,7 +434,8 @@ export async function routedGenerateMaterial(
   }
 
   // Optional strictly-local privacy synthesis when user forces local_privacy mode and model is ready
-  if (snap.prefs.routingPolicy === 'local_privacy' && snap.llmStatus === 'ready') {
+  // The optional GPU quiz prompt only supports multiple choice. Paper mixes use the local validated question bank.
+  if (!settings.paperMix && snap.prefs.routingPolicy === 'local_privacy' && snap.llmStatus === 'ready') {
     onProgress?.(20, 'Yerel gizlilik modunda sentezleniyor (buluta veri gönderilmiyor)...');
     try {
       const domain = classifyStudyDomain(bundle.combinedText, bundle.course, bundle.title);

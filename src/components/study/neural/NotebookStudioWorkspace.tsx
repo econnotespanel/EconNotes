@@ -122,6 +122,7 @@ function loadPanelLayout(): StudioPanelLayoutState {
 }
 
 interface NotebookStudioWorkspaceProps {
+  onPersonal?:()=>void;
   entry?: Entry;
   onEntryChange?: (next: Entry) => void;
   historyStart?: number;
@@ -185,7 +186,7 @@ interface NotebookStudioWorkspaceProps {
 }
 
 export function NotebookStudioWorkspace({
-  entry = 'advanced', onEntryChange, historyStart = 0,
+  entry = 'advanced', onPersonal, onEntryChange, historyStart = 0,
   userId,
   notebooks,
   activeNotebook,
@@ -492,7 +493,7 @@ export function NotebookStudioWorkspace({
     <div className="space-y-3">
       {guided ? (
         <>
-          <StudyStart assignCourse={onUpdateSourceCourse} entry={entry} onEntryChange={onEntryChange} sources={activeSources}
+          <StudyStart onPersonal={onPersonal} assignCourse={onUpdateSourceCourse} entry={entry} onEntryChange={onEntryChange} sources={activeSources}
             openSource={openAddSource} onImport={onAddSources} onRevise={onReviseSource} busy={chatBusy || isGenerating}>
             {chatView}
           </StudyStart>

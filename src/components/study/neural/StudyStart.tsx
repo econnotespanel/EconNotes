@@ -3,7 +3,7 @@ import { PageReview } from './PageReview';
 import { originalFile } from '@/lib/studyReview';
 import { CoursePlan, type AssignCourse } from './CoursePlan';
 import { NumberReview } from './NumberReview';
-import { ArrowRight, ClipboardPaste, FileUp, FolderOpen, Loader2, Sparkles, X } from 'lucide-react';
+import { ArrowRight, BarChart3, ClipboardPaste, FileUp, FolderOpen, Loader2, Sparkles, X } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { readStudyFiles } from '@/lib/studySourceProcessor';
 import { cn } from '@/lib/utils';
@@ -37,7 +37,8 @@ function StudyIllustration() {
   </svg>;
 }
 
-export function StudyStart({ entry, onEntryChange, sources, openSource, children, busy, onImport, onRevise, assignCourse }: {
+export function StudyStart({ onPersonal, entry, onEntryChange, sources, openSource, children, busy, onImport, onRevise, assignCourse }: {
+  onPersonal?:()=>void;
   assignCourse?: AssignCourse;
   onRevise?: (old: ExtractedSourceItem, revised: ExtractedSourceItem) => void;
   onImport?: (items: ExtractedSourceItem[]) => Promise<void> | void;
@@ -115,6 +116,9 @@ export function StudyStart({ entry, onEntryChange, sources, openSource, children
           Tüm araçlar <ArrowRight className="size-3.5"/>
         </Button>
       </div>
+      {!choosing && onPersonal && <button type="button" disabled={locked} onClick={onPersonal} className="flex min-h-11 w-full items-center justify-between gap-2 rounded-xl border border-primary/20 bg-primary/[.04] px-3 text-sm font-semibold text-primary">
+        Kişisel çalışma <ArrowRight className="size-4"/>
+      </button>}
       {choosing ? (
         <section className="mx-auto max-w-xl py-[3dvh] text-center sm:py-[5dvh]">
           <StudyIllustration />
@@ -181,6 +185,10 @@ export function StudyStart({ entry, onEntryChange, sources, openSource, children
             </div>
           </div>
           {onImport && <div className="mt-3"><ExternalStudy onImport={onImport} busy={locked} /></div>}
+          {onPersonal && <button type="button" disabled={locked} onClick={onPersonal} className="mt-3 flex w-full items-center gap-3 rounded-2xl border bg-card p-4 text-left text-sm font-semibold transition-colors hover:border-primary/60">
+            <BarChart3 className="size-5 shrink-0 text-primary"/><span className="flex-1">Kişisel çalışma<span className="block text-xs font-normal text-muted-foreground">Profil, geçmiş sınavlar, sözlü ve akıllı tahta</span></span>
+            <ArrowRight className="size-4 text-primary"/>
+          </button>}
           {canResume && <Button disabled={locked} className="mt-5 max-w-full" variant="ghost" onClick={() => onEntryChange?.('chat')}>
             <span className="truncate">Seçili notla devam et · {names}</span>
           </Button>}

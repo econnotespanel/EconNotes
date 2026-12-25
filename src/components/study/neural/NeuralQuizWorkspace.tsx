@@ -1,7 +1,8 @@
+import { coachPrompt, historyFor, quizEvidence, remember } from '@/lib/studyInsights';
 import { StepHints } from '@/components/study/StepHints';
 import { questionFocus, type Focus } from '@/lib/studyCoachFocus';
 import type { CoachMode } from '@/types/study';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Award,
   CheckCircle2,
@@ -24,6 +25,7 @@ import type { OpenEndedGradeResult, QuizQuestion, StudyMaterial } from '@/types/
 import { toast } from 'sonner';
 
 interface NeuralQuizWorkspaceProps {
+  viewer?: string;
   material: StudyMaterial;
   onRecordProgress: (score: number, total: number) => Promise<void> | void;
   onAskCoach: (prompt: string, mode?: CoachMode) => void;
@@ -31,6 +33,7 @@ interface NeuralQuizWorkspaceProps {
 }
 
 export function NeuralQuizWorkspace({
+  viewer,
   material,
   onRecordProgress,
   onAskCoach, onFocusChange,
@@ -49,6 +52,15 @@ export function NeuralQuizWorkspace({
   const [finished, setFinished] = useState(false);
   const [onlyWrongFilter, setOnlyWrongFilter] = useState(false);
   const [elapsedSec, setElapsedSec] = useState(0);
+  const times = useRef<number[]>([]);
+  const submitted = useRef(false);
+  useEffect(() => {
+    if (finished || selectedMc[currentIdx] !== undefined || openGrades[currentIdx]) return;
+    const time = window.setInterval(() => {
+      if (!document.hidden) times.current[currentIdx] = (times.current[currentIdx] || 0) + 1;
+    }, 1000);
+    return () => window.clearInterval(time);
+  }, [currentIdx, finished, selectedMc, openGrades, material.id]);
 
   useEffect(() => {
     setCurrentIdx(0);
@@ -58,6 +70,8 @@ export function NeuralQuizWorkspace({
     setFinished(false);
     setOnlyWrongFilter(false);
     setElapsedSec(0);
+    submitted.current = false;
+    times.current = [];
   }, [material.id]);
 
   useEffect(() => {
@@ -123,6 +137,12 @@ export function NeuralQuizWorkspace({
   };
 
   const handleFinish = async () => {
+    if (submitted.current) return;
+    submitted.current = true;
+    if (viewer) {
+      const evidence = quizEvidence(questions, selectedMc, openGrades, times.current, material.course);
+      if (evidence.length && !remember(viewer, evidence)) toast.warning('Konu sonuçları bu tarayıcıda saklanamadı.');
+    }
     setFinished(true);
     const totalScore = computeTotalCorrect();
     await onRecordProgress(totalScore, questions.length);
@@ -221,6 +241,8 @@ export function NeuralQuizWorkspace({
                 setOpenGrades({});
                 setCurrentIdx(0);
                 setElapsedSec(0);
+                submitted.current = false;
+                times.current = [];
               }}
               className="gap-1.5 text-xs"
             >
@@ -453,7 +475,7 @@ export function NeuralQuizWorkspace({
             size="sm"
             onClick={() =>
               onAskCoach(
-                showInstantFeedback ? 'Bu soruda doğru çözümü adım adım göster. Seçimimde varsa hatayı ve kontrol yöntemini açıkla.' : 'Doğru seçeneği söyleme. Bu sorunun ilk adımına götüren bir ipucu ver.',
+                coachPrompt(historyFor(viewer || ''), q, showInstantFeedback, material.course),
                 showInstantFeedback ? 'step_by_step' : 'socratic',
               )
             }

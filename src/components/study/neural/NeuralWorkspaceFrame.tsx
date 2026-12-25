@@ -16,6 +16,7 @@ import {
 } from './studioDesign';
 
 interface NeuralWorkspaceFrameProps {
+  viewer?:string;
   onReplaceNote?: () => void;
   material: StudyMaterial;
   onBack: () => void;
@@ -36,6 +37,7 @@ interface NeuralWorkspaceFrameProps {
 }
 
 export function NeuralWorkspaceFrame({
+  viewer,
   material,
   onReplaceNote,
   onBack,
@@ -202,7 +204,7 @@ export function NeuralWorkspaceFrame({
             />
           )}
           {material.material_type === 'quiz' && (
-            <NeuralQuizWorkspace onFocusChange={setFocus}
+            <NeuralQuizWorkspace viewer={viewer} onFocusChange={setFocus}
               material={material}
               onRecordProgress={onRecordProgress}
               onAskCoach={handleAskCoach}

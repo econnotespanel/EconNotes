@@ -1,3 +1,4 @@
+import { subjectOf, withinPaperMix } from './studyInsights';
 import { asQuiz, caseQuestions, comparePassages, pairedQuestions } from './appliedPractice';
 import { guideSentences } from './studyGuide';
 import { supabase } from '@/integrations/supabase/client';
@@ -447,7 +448,9 @@ function buildStrictQuizPrompt(
     settings.quizFormat === 'open_ended'
       ? 'Tüm sorular klasik / açık uçlu (short_answer) olsun; her biri için net örnek cevap (sampleAnswer) ve puanlama rubriği yaz.'
       : settings.quizFormat === 'mixed'
-      ? 'Soruların yaklaşık %75i 4 şıklı çoktan seçmeli (multiple_choice), %25i açık uçlu (short_answer) olsun.'
+      ? settings.paperMix
+        ? 'Soru türlerini özel istekteki test ve açık uçlu sayılarına göre dağıt. Testlerde dört seçenek, açık uçlularda örnek cevap ve rubrik ver.'
+        : 'Soruların yaklaşık %75i 4 şıklı çoktan seçmeli (multiple_choice), %25i açık uçlu (short_answer) olsun.'
       : 'Tüm sorular TAM OLARAK 4 şıklı çoktan seçmeli (multiple_choice) olsun.';
   const difficultyRule = `ZORLUK DAĞILIMI (BİLİŞSEL DÜZEYE GÖRE, KELİME SAYISINA GÖRE DEĞİL):
 - ${quota.easy} adet "easy" (Temel bilgi ve kavrama — doğrudan tanım, sınıflandırma, ilke tanıma)
@@ -2200,18 +2203,25 @@ export async function generateMaterialWithOrchestration(
       generationNonce,
     });
 
-    const supplement = (accepted: QuizQuestion[]) => {
+    const supplement = (candidates: QuizQuestion[]) => {
+      const mix = settings.paperMix;
+      const accepted = mix ? withinPaperMix(candidates, requestedCount, mix.choices) : candidates;
       if (settings.difficulty !== 'hard' || accepted.length >= requestedCount || bundle.isMultiCourse || bundle.audio || settings.examFocus?.trim()) return accepted;
       const topics = bundle.sources.map(s => ({id:s.id,title:s.name,ref:s.name,evidence:guideSentences(s.text)}));
       const prior = new Set(historyEntries.map(h=>h.stemNormalized));
       const additions = caseQuestions(topics);
       if (settings.quizFormat !== 'open_ended') additions.push(...pairedQuestions(topics));
       if (settings.quizFormat !== 'multiple_choice') additions.push(...comparePassages(topics));
+      if (mix?.topics.length) {
+        const relevant = (item: typeof additions[number]) => Number(mix.topics.includes(subjectOf(item.evidence || item.prompt) || ''));
+        additions.sort((a, b) => relevant(b) - relevant(a));
+      }
       const result = accepted.slice();
       for (const item of additions) {
+        const written = result.filter(q => q.type === 'short_answer').length;
         const open = settings.quizFormat === 'open_ended' || item.format === 'written' ||
-          (settings.quizFormat === 'mixed' && result.length % 4 === 3);
-        if (open && settings.quizFormat === 'mixed' && result.filter(q => q.type === 'short_answer').length >= Math.ceil(requestedCount/4)) continue;
+          (settings.quizFormat === 'mixed' && (mix ? result.length - written >= mix.choices : result.length % 4 === 3));
+        if (open && settings.quizFormat === 'mixed' && written >= (mix ? requestedCount - mix.choices : Math.ceil(requestedCount/4))) continue;
         const q = asQuiz(item, resolvedCourse, open);
         const sig = questionToHistoryEntry(q,bundle.sourceFingerprint || '',resolvedCourse);
         if (prior.has(sig.stemNormalized) || result.some(o=>o.question===q.question)) continue;
@@ -2348,6 +2358,7 @@ export async function generateMaterialWithOrchestration(
 
       if (accepted.length === 0) return null;
       accepted = supplement(accepted);
+      if (!accepted.length) return null;
 
       recordValidatedQuestionsToHistory({
         userId: settings.userId,
@@ -2413,7 +2424,7 @@ export async function generateMaterialWithOrchestration(
         : settings.customPrompt || undefined,
       examFocus: settings.examFocus || undefined,
       avoidQuestions: avoidancePlan.avoidSummaries.slice(0, 22),
-      priorityTopics: avoidancePlan.priorityTopics.slice(0, 10),
+      priorityTopics: [...(settings.paperMix?.topics || []), ...avoidancePlan.priorityTopics].slice(0, 10),
       generationNonce,
       sourceFingerprint: bundle.sourceFingerprint,
       images: bundle.images.length > 0 ? bundle.images : undefined,
