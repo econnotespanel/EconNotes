@@ -3,6 +3,8 @@
 // doğrudan ders notuna sadık, masaüstü ve mobilde rahatça okunabilir editoryal slayt motoru.
 
 import type { DiagramNode, Speaker, StudioScene, VisualTheme } from './sceneModel';
+import { numberTr, parseLinearLesson } from './linearLesson';
+import { drawIllustration, illustrationFor } from './lessonIllustration';
 import type { Viseme } from './speechEngine';
 
 export const STAGE_W = 1920;
@@ -22,6 +24,7 @@ export interface StageFrame {
   activeSpeaker: Speaker;
   playing: boolean;
   poster: boolean;
+  reduceMotion?: boolean;
   now: number;
   courseLabel: string;
   showSubtitles: boolean;
@@ -271,15 +274,6 @@ function sanitizeCardCopy(text: string): string {
     .trim();
 }
 
-function hasGenuineNumericValues(nodes: DiagramNode[], narration: string): boolean {
-  const numericInNarration = /%\s*\d|\d+\s*%|\b\d+([.,]\d+)?\s*(milyar|milyon|bin|kat|puan|tl|usd|mg|ml|kg|km|hz|watt|volt)\b/i.test(
-    narration,
-  );
-  const vals = nodes.map((n) => n.value).filter((v): v is number => typeof v === 'number' && Number.isFinite(v));
-  const hasExplicitVariety = vals.length >= 2 && new Set(vals).size >= 2;
-  return numericInNarration && hasExplicitVariety;
-}
-
 // ============================================================================
 // ÜST BAR, BAŞLIK VE CANLI KONUŞMACI GÖSTERGESİ
 // ============================================================================
@@ -340,7 +334,7 @@ function drawTopBar(
   // Canlı ses dalgası çubukları
   const waveBaseX = spkX + 20;
   for (let i = 0; i < 4; i++) {
-    const activeWave = f.playing && !f.inBreathPause;
+    const activeWave = f.playing && !f.inBreathPause && !f.reduceMotion;
     const amp = activeWave
       ? 6 + Math.abs(Math.sin(f.now / 160 + i * 1.15)) * (10 + f.mouthOpen * 10)
       : 5;
@@ -804,220 +798,6 @@ function drawTableStage(
   ctx.restore();
 }
 
-/**
- * 5) İktisat Denge Eğrisi — YALNIZCA visualTheme === 'economics' iken çizilir!
- * Diğer tüm fakülteler (Tıp, Mühendislik, Spor, Eğitim, Ziraat vb.) için temiz adım/ilişki kartları gösterilir.
- */
-function drawEconomicsCurveStage(
-  ctx: CanvasRenderingContext2D,
-  area: Area,
-  nodes: DiagramNode[],
-  activeIdx: number,
-  palette: ThemePalette,
-  dark: boolean,
-): void {
-  const leftW = Math.round(area.w * 0.44);
-  const gap = 34;
-  const rightX = area.x + leftW + gap;
-  const rightW = area.w - leftW - gap;
-  const stageH = Math.min(area.h, 520);
-  const startY = area.y + Math.max(0, (area.h - stageH) / 2);
-
-  // Sol: Temiz, yüksek okunabilirlikli Arz/Talep veya Ms/Md Denge Grafiği
-  ctx.save();
-  rr(ctx, area.x, startY, leftW, stageH, 22);
-  ctx.fillStyle = dark ? '#111b31' : '#ffffff';
-  ctx.strokeStyle = dark ? 'rgba(148, 163, 184, 0.24)' : '#cbd5e1';
-  ctx.lineWidth = 1.5;
-  ctx.fill();
-  ctx.stroke();
-
-  const gx = area.x + 92;
-  const gy = startY + 56;
-  const gw = leftW - 144;
-  const gh = stageH - 134;
-
-  // Hafif ızgara
-  ctx.strokeStyle = dark ? 'rgba(148, 163, 184, 0.1)' : '#f1f5f9';
-  ctx.lineWidth = 1;
-  for (let i = 1; i <= 4; i++) {
-    const yy = gy + (gh / 5) * i;
-    ctx.beginPath();
-    ctx.moveTo(gx, yy);
-    ctx.lineTo(gx + gw, yy);
-    ctx.stroke();
-  }
-
-  // Eksenler
-  ctx.strokeStyle = dark ? '#e2e8f0' : '#0f172a';
-  ctx.lineWidth = 3;
-  ctx.beginPath();
-  ctx.moveTo(gx, gy);
-  ctx.lineTo(gx, gy + gh);
-  ctx.lineTo(gx + gw, gy + gh);
-  ctx.stroke();
-
-  // Eksen Etiketleri (Büyük ve net!)
-  ctx.font = font(700, 20);
-  ctx.fillStyle = dark ? '#cbd5e1' : '#334155';
-  ctx.textBaseline = 'middle';
-  ctx.fillText('Fiyat / Faiz (P, i)', gx - 16, gy - 24);
-  ctx.textAlign = 'right';
-  ctx.fillText('Miktar / Hasıla (Q, Y)', gx + gw, gy + gh + 36);
-  ctx.textAlign = 'left';
-
-  // Talep Eğrisi (D / Md)
-  ctx.strokeStyle = '#2563eb';
-  ctx.lineWidth = 5;
-  ctx.beginPath();
-  ctx.moveTo(gx + 34, gy + 30);
-  ctx.quadraticCurveTo(gx + gw * 0.48, gy + gh * 0.56, gx + gw - 26, gy + gh - 30);
-  ctx.stroke();
-  ctx.font = font(800, 21);
-  ctx.fillStyle = '#2563eb';
-  ctx.fillText('D / Md', gx + gw - 90, gy + gh - 52);
-
-  // Arz Eğrisi (S / Ms)
-  ctx.strokeStyle = '#059669';
-  ctx.lineWidth = 5;
-  ctx.beginPath();
-  ctx.moveTo(gx + 34, gy + gh - 34);
-  ctx.quadraticCurveTo(gx + gw * 0.5, gy + gh * 0.48, gx + gw - 26, gy + 30);
-  ctx.stroke();
-  ctx.fillStyle = '#059669';
-  ctx.fillText('S / Ms', gx + gw - 88, gy + 24);
-
-  // Denge Noktası E*
-  const ex = gx + gw * 0.5;
-  const ey = gy + gh * 0.5;
-  ctx.setLineDash([7, 7]);
-  ctx.strokeStyle = dark ? '#94a3b8' : '#64748b';
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.moveTo(gx, ey);
-  ctx.lineTo(ex, ey);
-  ctx.lineTo(ex, gy + gh);
-  ctx.stroke();
-  ctx.setLineDash([]);
-
-  ctx.beginPath();
-  ctx.arc(ex, ey, 12, 0, Math.PI * 2);
-  ctx.fillStyle = '#f59e0b';
-  ctx.fill();
-  ctx.lineWidth = 3;
-  ctx.strokeStyle = '#ffffff';
-  ctx.stroke();
-
-  ctx.font = font(800, 22);
-  ctx.fillStyle = dark ? '#fde68a' : '#b45309';
-  ctx.fillText('E* (Denge)', ex + 18, ey - 10);
-  ctx.restore();
-
-  // Sağ: İlişkili 3 Okunabilir Açıklama Kartı
-  const items = nodes.slice(0, 3);
-  const rowGap = 18;
-  const rowH = Math.floor((stageH - rowGap * Math.max(0, items.length - 1)) / Math.max(1, items.length));
-
-  items.forEach((nd, i) => {
-    const ry = startY + i * (rowH + rowGap);
-    const isAct = i === activeIdx;
-    const accent = i === 0 ? palette.accent : CARD_ACCENTS[i % CARD_ACCENTS.length];
-
-    ctx.save();
-    rr(ctx, rightX, ry, rightW, rowH, 18);
-    ctx.fillStyle = dark ? (isAct ? '#172542' : '#111b31') : '#ffffff';
-    ctx.lineWidth = isAct ? 3 : 1.5;
-    ctx.strokeStyle = isAct ? accent : dark ? 'rgba(148, 163, 184, 0.22)' : '#dbe3ee';
-    ctx.fill();
-    ctx.stroke();
-
-    rr(ctx, rightX, ry, 8, rowH, [18, 0, 0, 18]);
-    ctx.fillStyle = accent;
-    ctx.fill();
-
-    ctx.font = font(800, 24);
-    ctx.fillStyle = dark ? '#f8fafc' : '#0f172a';
-    ctx.textBaseline = 'top';
-    ctx.fillText(sanitizeCardCopy(nd.label).slice(0, 46), rightX + 28, ry + 18);
-
-    ctx.font = font(500, 20.5);
-    ctx.fillStyle = dark ? '#cbd5e1' : '#334155';
-    drawWrappedText(
-      ctx,
-      sanitizeCardCopy(nd.subtext),
-      rightX + 28,
-      ry + 54,
-      rightW - 52,
-      28,
-      Math.max(2, Math.floor((rowH - 66) / 28)),
-    );
-    ctx.restore();
-  });
-}
-
-/**
- * 6) Yatay Analitik Çubuk Grafik ('chart') — Yalnızca gerçek sayısal verili ders notlarında çizilir,
- * aksi halde uydurma yüzde göstermek yerine net kavram kartları gösterir!
- */
-function drawAnalyticalChartStage(
-  ctx: CanvasRenderingContext2D,
-  area: Area,
-  nodes: DiagramNode[],
-  narration: string,
-  activeIdx: number,
-  palette: ThemePalette,
-  dark: boolean,
-): void {
-  if (!hasGenuineNumericValues(nodes, narration)) {
-    drawConceptCardsStage(ctx, area, nodes, activeIdx, palette, dark);
-    return;
-  }
-
-  const items = nodes.slice(0, 4);
-  const rowGap = 20;
-  const rowH = Math.min(120, Math.floor((area.h - rowGap * Math.max(0, items.length - 1)) / Math.max(1, items.length)));
-  const totalH = items.length * rowH + Math.max(0, items.length - 1) * rowGap;
-  const startY = area.y + Math.max(0, (area.h - totalH) / 2);
-
-  items.forEach((nd, i) => {
-    const ry = startY + i * (rowH + rowGap);
-    const isAct = i === activeIdx;
-    const val = Math.max(15, Math.min(100, Math.round(nd.value ?? 75)));
-    const accent = i === 0 ? palette.accent : CARD_ACCENTS[i % CARD_ACCENTS.length];
-
-    ctx.save();
-    rr(ctx, area.x, ry, area.w, rowH, 18);
-    ctx.fillStyle = dark ? (isAct ? '#172542' : '#111b31') : '#ffffff';
-    ctx.lineWidth = isAct ? 3 : 1.5;
-    ctx.strokeStyle = isAct ? accent : dark ? 'rgba(148, 163, 184, 0.22)' : '#dbe3ee';
-    ctx.fill();
-    ctx.stroke();
-
-    ctx.font = font(800, 23);
-    ctx.fillStyle = dark ? '#f8fafc' : '#0f172a';
-    ctx.textBaseline = 'top';
-    ctx.fillText(sanitizeCardCopy(nd.label).slice(0, 46), area.x + 28, ry + 16);
-
-    ctx.font = font(500, 19.5);
-    ctx.fillStyle = dark ? '#cbd5e1' : '#475569';
-    drawWrappedText(ctx, sanitizeCardCopy(nd.subtext), area.x + 28, ry + 50, area.w * 0.56, 26, 2);
-
-    // Sağ tarafta temiz ölçek çubuğu
-    const barX = area.x + area.w * 0.62;
-    const barW = area.w * 0.34;
-    const barY = ry + Math.round(rowH / 2) - 12;
-
-    rr(ctx, barX, barY, barW, 24, 12);
-    ctx.fillStyle = dark ? 'rgba(148, 163, 184, 0.16)' : '#e2e8f0';
-    ctx.fill();
-
-    rr(ctx, barX, barY, Math.max(24, (barW * val) / 100), 24, 12);
-    ctx.fillStyle = accent;
-    ctx.fill();
-    ctx.restore();
-  });
-}
-
 // ============================================================================
 // SINAV NOTU BANDI + BÜYÜK OKUNABİLİR ALTYAZI + POSTER KAPLAMASI
 // ============================================================================
@@ -1096,19 +876,35 @@ function drawSubtitleBar(ctx: CanvasRenderingContext2D, f: StageFrame): void {
   ctx.textBaseline = 'middle';
   ctx.fillText(spkName, boxX + 40, boxY + 38);
 
-  // Altyazı Metni
+  // Page through long sentences without losing the ending. The current word
+  // is highlighted using display offsets, never the normalized TTS length.
   ctx.font = font(600, fontSize);
-  ctx.fillStyle = '#f8fafc';
   ctx.textBaseline = 'top';
-  drawWrappedText(
-    ctx,
-    sentence,
-    boxX + 24 + chipW + 22,
-    boxY + 22,
-    boxW - chipW - 72,
-    lineH,
-    2,
-  );
+  const left = boxX + 46 + chipW;
+  const width = boxW - chipW - 72;
+  const lines: { start: number; text: string }[] = [];
+  for (const match of sentence.matchAll(/\S+/g)) {
+    const last = lines[lines.length - 1];
+    if (!last || ctx.measureText(last.text + ' ' + match[0]).width > width) {
+      lines.push({ start: match.index!, text: match[0] });
+    } else last.text += ' ' + match[0];
+  }
+  const active = Math.max(0, lines.filter(line => line.start <= f.charInSentence).length - 1);
+  const page = 2 * Math.floor(active / 2);
+  const visible = lines.slice(page, page + 2);
+  visible.forEach((line, i) => {
+    const top = boxY + (boxH - visible.length * lineH) / 2 + i * lineH + 4;
+    ctx.fillStyle = '#f8fafc';
+    ctx.fillText(line.text, left, top, width);
+    if (i + page !== active || f.reduceMotion || f.poster) return;
+    const col = Math.floor(f.charInSentence) - line.start;
+    for (const word of line.text.matchAll(/\S+/g)) {
+      if (word.index! > col || word.index! + word[0].length <= col) continue;
+      ctx.fillStyle = spkColor;
+      const offset = ctx.measureText(line.text.slice(0, word.index)).width;
+      ctx.fillText(word[0], left + offset, top, width - offset);
+    }
+  });
   ctx.restore();
 }
 
@@ -1136,66 +932,106 @@ function drawOverallProgressBar(
 function drawGuideSlide(ctx: CanvasRenderingContext2D, f: StageFrame, dark: boolean) {
   const scene = f.scene;
   const active = Math.min(Math.max(0, f.sentenceIndex), scene.sentences.length - 1);
-  const start = Math.floor(active / 3) * 3;
-  const lines = scene.sentences.slice(start, start + 3);
   const ink = dark ? '#f2f6ff' : '#122141';
   const muted = dark ? '#aec2db' : '#506785';
   const blue = dark ? '#8acbff' : '#184eb5';
-  const tint = dark ? '#102c51' : '#e3eeff';
-  const paper = dark ? '#142139' : '#ffffff';
-  const x = 92, width = STAGE_W - 2 * x;
+  const line = scene.sentences[active] || '';
+  const t = f.reduceMotion || f.poster ? 1 : clamp(f.charInSentence / Math.max(1, line.length));
   ctx.save();
-  ctx.textBaseline = 'top';
+  ctx.textBaseline = 'middle';
   ctx.fillStyle = blue;
-  ctx.font = font(800, 35);
-  ctx.fillText('EconNotes', x, 54);
+  ctx.font = font(800, 36);
+  ctx.fillText('EconNotes', 76, 72);
   ctx.font = font(600, 27);
   ctx.fillStyle = muted;
-  ctx.fillText(f.courseLabel, 348, 62, 1000);
+  ctx.fillText(f.courseLabel, 358, 73, 970);
   ctx.textAlign = 'right';
-  ctx.fillText('Bölüm ' + (f.sceneIndex + 1) + ' / ' + f.sceneCount, STAGE_W - x, 62);
+  ctx.fillText('Bölüm ' + (f.sceneIndex + 1) + ' / ' + f.sceneCount, 1844, 73);
   ctx.textAlign = 'left';
   ctx.fillStyle = ink;
-  ctx.font = font(800, scene.title.length > 48 ? 48 : 60);
-  ctx.fillText(scene.title, x, 135, width);
-  ctx.font = font(500, 26);
+  ctx.font = font(800, scene.title.length > 48 ? 48 : 62);
+  ctx.fillText(scene.title, 76, 169, 1768);
   ctx.fillStyle = muted;
-  ctx.fillText(scene.sourceLabel || '', x, 222, width - 250);
-  const gap = 18;
-  const available = (f.showSubtitles ? 887 : 1004) - 297;
-  const comparison = scene.diagram.type === 'comparison' && lines.length === 2;
-  const cardHeight = comparison ? available : (available - (lines.length - 1) * gap) / lines.length;
-  const cardWidth = comparison ? (width - gap) / 2 : width;
-  lines.forEach((sentence, i) => {
-    const selected = start + i === active;
-    const formula = /[=≤≥≈]/.test(sentence);
-    const top = 297 + (comparison ? 0 : i * (cardHeight + gap));
-    const left = x + (comparison ? i * (cardWidth + gap) : 0);
-    rr(ctx, left, top, cardWidth, cardHeight, 24);
-    ctx.fillStyle = selected ? tint : paper;
-    ctx.fill();
-    if (selected) {
-      ctx.lineWidth = 3;
-      ctx.strokeStyle = blue;
-      ctx.stroke();
-    }
-    const center = top + cardHeight / 2;
+  ctx.font = font(500, 25);
+  ctx.fillText(scene.sourceLabel || scene.diagram.title, 78, 237, 1750);
+
+  const height = f.showSubtitles ? 600 : 715;
+  const middle = 290 + height/2;
+  const board = ctx.createLinearGradient(76,290,986,890);
+  board.addColorStop(0, '#142f52');
+  board.addColorStop(1, '#09172c');
+  rr(ctx, 76, 290, 914, height, 32);
+  ctx.fillStyle = board;
+  ctx.fill();
+  ctx.save();
+  ctx.translate(93, middle - 280);
+  drawIllustration(ctx, scene, active, t);
+  ctx.restore();
+
+  const left = 1058;
+  const width = 770;
+  const compare = scene.diagram.type === 'comparison' && scene.sentences.length === 2;
+  const shown = compare ? scene.sentences : [line];
+  const rowHeight = (height - 100) / shown.length;
+  shown.forEach((sentence, i) => {
+    const selected = !compare || active === i;
+    const row = 308 + rowHeight*i;
     ctx.fillStyle = selected ? blue : muted;
-    ctx.font = font(700, 28);
-    ctx.fillText(String(start + i + 1).padStart(2, '0'), left + 34, center - 16);
-    const textWidth = cardWidth - 154;
-    let size = formula && sentence.length < 46 ? 57 : (lines.length === 1 ? 52 : 39);
-    let wrapped: string[];
+    ctx.font = font(700, 25);
+    const tag = compare ? 'KARŞILAŞTIRMA' : /[=≤≥≈]/.test(sentence) ? 'BAĞINTI' : 'DERS NOTU';
+    ctx.fillText(tag + '    /    ' + ((compare ? i : active)+1) + ' · ' + scene.sentences.length, left, row + 24);
+    let size = compare ? 35 : 50;
+    let parts: string[] = [];
     do {
-      ctx.font = font(formula || selected ? 700 : 500, size);
-      wrapped = wrapText(ctx, sentence, textWidth, 12);
-      if (wrapped.length * (size + 12) < cardHeight - 20 || size <= 27) break;
+      ctx.font = font(selected ? 700 : 500, size);
+      // Do not trim a mathematical token to fit a line.
+      parts = [];
+      for (const word of sentence.split(/\s+/)) {
+        const k = parts.length-1;
+        if (k < 0 || ctx.measureText(parts[k] + ' ' + word).width > width) parts.push(word);
+        else parts[k] += ' ' + word;
+      }
+      if (parts.length * (size+12) <= rowHeight-70 || size <= 24) break;
       size -= 2;
     } while (size > 0);
-    ctx.fillStyle = formula && selected ? blue : ink;
-    const y = center - wrapped.length * (size + 12) / 2 + 5;
-    wrapped.forEach((line, row) => ctx.fillText(line, left + 108, y + row * (size + 12), textWidth));
+    ctx.fillStyle = selected ? ink : muted;
+    const dy = Math.min(size+12, (rowHeight-65)/Math.max(1,parts.length));
+    parts.forEach((part,j) => ctx.fillText(part,left,row+68+(j+0.5)*dy,width));
   });
+  const model = !compare && parseLinearLesson(line);
+  if (model) {
+    const { x, y, a, b } = model;
+    const steps = [
+      [x + ' = 20', y + ' = ' + numberTr(a + 20*b)],
+      [x + ' = 50', y + ' = ' + numberTr(a + 50*b)],
+      ['Δ' + x + ' = 30', 'Δ' + y + ' = ' + numberTr(30*b)],
+    ];
+    ctx.font = font(700, 25);
+    ctx.fillStyle = muted;
+    ctx.fillText('UYGULAMA ÖRNEĞİ', left, 522);
+    steps.forEach(([input, output], i) => {
+      const yPos = 589 + i*75;
+      const reveal = clamp((t - [0.24, 0.61, 0.80][i]) * 6);
+      ctx.globalAlpha = 0.3 + reveal*0.7;
+      ctx.fillStyle = i === 2 ? blue : ink;
+      ctx.font = font(600, 37);
+      ctx.fillText(input, left, yPos, 280);
+      ctx.fillText('→', left+302, yPos);
+      ctx.fillText(output, left+416, yPos, 350);
+    });
+    ctx.globalAlpha = 1;
+  }
+  const slots = Math.min(12,scene.sentences.length);
+  const first = Math.floor(active/slots)*slots;
+  const stride = width / slots;
+  for (let i=0; i<slots && i+first<scene.sentences.length; i++) {
+    const y = height+228;
+    const length = stride-9;
+    ctx.fillStyle = dark ? '#2c405a' : '#d8e2f1';
+    ctx.fillRect(left+i*stride, y, length, 8);
+    ctx.fillStyle = blue;
+    ctx.fillRect(left+i*stride, y, length * (i+first === active ? (f.poster ? 0 : t) : i+first < active ? 1 : 0), 8);
+  }
   ctx.restore();
   drawSubtitleBar(ctx, f);
   drawOverallProgressBar(ctx, f.overall, { ...THEME_PALETTES.society, accent: blue }, dark);
@@ -1219,7 +1055,12 @@ export function renderStage(ctx: CanvasRenderingContext2D, f: StageFrame): void 
   ctx.fillRect(0, 0, STAGE_W, STAGE_H);
   ctx.restore();
 
-  if (f.scene.sourceLabel !== undefined) return drawGuideSlide(ctx, f, dark);
+  const type = f.scene.diagram.type;
+  if (f.scene.sentences.length && (f.scene.sourceLabel !== undefined || type === 'chart' || type === 'curve' ||
+      (type === 'visual' && illustrationFor(f.scene, f.sentenceIndex).kind !== 'book'))) {
+    drawGuideSlide(ctx, f, dark);
+    return;
+  }
 
   // 2) Üst Bilgi Çubuğu ve Bölüm Başlığı
   drawTopBar(ctx, f, palette, dark);
@@ -1249,14 +1090,6 @@ export function renderStage(ctx: CanvasRenderingContext2D, f: StageFrame): void 
     drawComparisonStage(ctx, stageArea, nodes, activeIdx, palette, dark);
   } else if (diagramType === 'timeline' || diagramType === 'scenario') {
     drawStepFlowStage(ctx, stageArea, nodes, activeIdx, palette, dark);
-  } else if (diagramType === 'curve') {
-    if (f.scene.diagram.visualTheme === 'economics') {
-      drawEconomicsCurveStage(ctx, stageArea, nodes, activeIdx, palette, dark);
-    } else {
-      drawStepFlowStage(ctx, stageArea, nodes, activeIdx, palette, dark);
-    }
-  } else if (diagramType === 'chart') {
-    drawAnalyticalChartStage(ctx, stageArea, nodes, f.scene.narration, activeIdx, palette, dark);
   } else {
     drawConceptCardsStage(ctx, stageArea, nodes, activeIdx, palette, dark);
   }

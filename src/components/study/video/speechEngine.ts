@@ -1,17 +1,11 @@
-// EconNotes Stüdyo Ses Motoru v4 (Akıcı Türkçe Diyalog Blokları + 22.05 kHz VITS Neural HD):
-// - Arka plan uğultusu/müziği/osilatörü %100 kaldırılmıştır (saf, berrak stüdyo sessizliği).
-// - Eski tarayıcı varsayılan seslerine (Google Türkçe / Tolga / SAPI5) otomatik düşüş kaldırılmıştır;
-//   Dr. Deniz (Eren · Akıcı Akademik Neural HD) ve Barış (Fahrettin · Akıcı Stüdyo Neural HD)
-//   varsayılan olarak iki farklı, akıcı 22.05 kHz Derin Sinir Ağı Türkçe Stüdyo sesiyle konuşur.
-// - Cümle cümle kesik okuma yerine konuşmacı bazlı akıcı paragraf/diyalog bloğu sentezi yapılır;
-//   örneklem-hassasiyetli (sample-accurate) zaman damgalarıyla altyazı ve akıllı tahta %100 senkron kalır.
-
+// EconNotes Türkçe ders seslendirmesi. Yalnızca kullanıcı sessiz modu seçerse
+// zamanlayıcıyla ilerle. Ses kurulamazsa oynatıcıya yeniden deneme fırsatı ver.
+import { parseLinearLesson, numberTr } from './linearLesson';
 import { supabase } from '@/integrations/supabase/client';
 import type { Speaker, StudioScene } from './sceneModel';
 import {
   VITS_TURKISH_VOICES,
   synthesizeVitsTurkishTurn,
-  warmupVitsVoice,
   type SynthesizedSpeechClip,
   type VitsTurkishVoiceId,
 } from './vitsTurkishEngine';
@@ -105,6 +99,12 @@ const ROMAN_ORDINAL_TR: Record<string, string> = {
 export function normalizeForTurkishSpeech(raw: string): string {
   let t = (raw || '').trim();
   if (!t) return '';
+  const model = parseLinearLesson(t);
+  if (model) {
+    const { a, b, x, y } = model;
+    const say = (v: number) => numberTr(v).replace('-', 'eksi ').replace(',0', ' virgül sıfır ').replace(',', ' virgül ');
+    return y + ' eşittir ' + say(a) + (b < 0 ? ' eksi ' : ' artı ') + say(Math.abs(b)) + ' çarpı ' + x + '.';
+  }
 
   // Sahne başı numaralandırma rozetlerini ("01 · Bağlam ve Durum") doğal konuşmaya çevir
   t = t.replace(/\b0?(\d)\s*·\s*/g, (_, d) => {
@@ -267,11 +267,11 @@ export function visemeFromTurkishChar(ch: string): { viseme: Viseme; open: numbe
 }
 
 export function waitForBrowserVoicesReady(timeoutMs = 500): Promise<void> {
-  if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
+  if (typeof window === 'undefined' || !window.speechSynthesis) {
     return Promise.resolve();
   }
   const existing = window.speechSynthesis.getVoices() || [];
-  if (existing.some(v => /natural|neural|online|yelda|cem/i.test(v.name))) {
+  if (existing.some(v => /^tr([-_]|$)/i.test(v.lang))) {
     return Promise.resolve();
   }
   return new Promise<void>(resolve => {
@@ -291,10 +291,7 @@ export function waitForBrowserVoicesReady(timeoutMs = 500): Promise<void> {
   });
 }
 
-/**
- * 22.05 kHz VITS Derin Sinir Ağı Türkçe Stüdyo seslerini en üst öncelikle sunar;
- * eski robotik SAPI5 (Tolga/Desktop/eSpeak) seslerini kesin olarak eler.
- */
+// Keep local Turkish voices accessible even when online voices fail.
 export function discoverTurkishVoices(): VoiceOption[] {
   const vitsOptions: VoiceOption[] = VITS_TURKISH_VOICES.map(v => ({
     id: v.optionId,
@@ -310,22 +307,18 @@ export function discoverTurkishVoices(): VoiceOption[] {
     lengthScale: v.defaultLengthScale,
   }));
 
-  if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
+  if (typeof window === 'undefined' || !window.speechSynthesis) {
     return vitsOptions;
   }
 
   const all = window.speechSynthesis.getVoices() || [];
   const trVoices = all.filter(
-    v =>
-      (/^tr([-_]|$)/i.test(v.lang) ||
-        /turkish|türkçe|emel|ahmet|yelda|cem|filiz/i.test(v.name)) &&
-      // Eski robotik masaüstü SAPI5 / eSpeak ve tekdüze eski Google TTS seslerini varsayılan dışı tut
-      !/tolga|espeak|desktop|sapi/i.test(v.name),
+    v => /^tr([-_]|$)/i.test(v.lang),
   );
 
   const browserOptions: VoiceOption[] = trVoices.map(v => {
     const n = v.name.toLowerCase();
-    let score = 62;
+    let score = /tolga|espeak|desktop|sapi/i.test(n) ? 45 : 62;
     let quality: VoiceOption['quality'] = 'standard';
 
     if (/natural|neural|online/.test(n)) {
@@ -475,29 +468,6 @@ export function selectVoicesForSpeakers(
 }
 
 /**
- * Her iki sunucunun 22.05 kHz VITS Neural Türkçe modellerini arka planda önceden ısıtır.
- */
-export function preloadAssignedNeuralVoices(assignments: Record<Speaker, SpeakerVoiceAssignment>): void {
-  if (typeof window === 'undefined') return;
-  const ordered: VitsTurkishVoiceId[] = [];
-  if (assignments.Deniz.engine === 'vits-neural' && assignments.Deniz.vitsVoiceId) {
-    ordered.push(assignments.Deniz.vitsVoiceId);
-  }
-  if (
-    assignments.Barış.engine === 'vits-neural' &&
-    assignments.Barış.vitsVoiceId &&
-    !ordered.includes(assignments.Barış.vitsVoiceId)
-  ) {
-    ordered.push(assignments.Barış.vitsVoiceId);
-  }
-  // Önce açılış konuşmacısını (Deniz), ardından Barış'ı sırayla ısıt ki ilk sahne en hızlı başlasın
-  ordered.reduce<Promise<void>>(
-    (chain, id) => chain.then(() => warmupVitsVoice(id).catch(() => {})),
-    Promise.resolve(),
-  );
-}
-
-/**
  * Sahnedeki cümleleri aynı konuşmacının ardışık sözlerinden oluşan akıcı diyalog bloklarına (Turn) ayırır.
  * Böylece her noktadan sonra ses kesilmez; doğal ve akışkan paragraf tonlaması korunur.
  */
@@ -561,10 +531,10 @@ function base64ToBlobUrl(b64: string, mimeType: string): string {
 }
 
 async function fetchStudioNeuralTts(spokenText: string, speaker: Speaker): Promise<string | null> {
-  if (cloudTtsState === 'unavailable') return null;
   const cacheKey = `${speaker}::${spokenText}`;
   const cached = cloudAudioBlobCache.get(cacheKey);
   if (cached) return cached;
+  if (cloudTtsState === 'unavailable') return null;
 
   const existing = cloudInflight.get(cacheKey);
   if (existing) return existing;
@@ -575,7 +545,7 @@ async function fetchStudioNeuralTts(spokenText: string, speaker: Speaker): Promi
         body: { mode: 'tts', text: spokenText, speaker },
       });
 
-      if (error || !data || data.fallback || typeof data.audioBase64 !== 'string') {
+      if (error || !data || data.fallback || typeof data.audioBase64 !== 'string' || !data.audioBase64.trim()) {
         // Sunucu açıkça fallback döndürdüyse doğrudan yerel 22.05kHz VITS Neural motoruna kilitlen
         // Tek bir hata yüzünden kalıcı olarak robotik sese düşme; art arda 4 hatadan sonra bırak.
         cloudTtsFailures += 1;
@@ -586,6 +556,13 @@ async function fetchStudioNeuralTts(spokenText: string, speaker: Speaker): Promi
       cloudTtsState = 'available';
       cloudTtsFailures = 0;
       const url = base64ToBlobUrl(data.audioBase64, data.mimeType || 'audio/mpeg');
+      if (cloudAudioBlobCache.size >= 64) {
+        const firstKey = cloudAudioBlobCache.keys().next().value;
+        if (firstKey) {
+          URL.revokeObjectURL(cloudAudioBlobCache.get(firstKey)!);
+          cloudAudioBlobCache.delete(firstKey);
+        }
+      }
       cloudAudioBlobCache.set(cacheKey, url);
       return url;
     } catch {
@@ -607,100 +584,48 @@ async function synthesizeTurnAudio(
   preferCloudNeural: boolean,
 ): Promise<SynthesizedSpeechClip | null> {
   const assign = assignments[turn.speaker] || assignments.Deniz;
+  if (assign.engine === 'browser') return null;
   const joinedSpoken = turn.spokenSentences.join(' ');
 
-  if (preferCloudNeural && turn.speaker === 'Deniz' && cloudTtsState !== 'unavailable') {
-    const cloudUrl = await fetchStudioNeuralTts(joinedSpoken, turn.speaker);
-    if (cloudUrl) {
-      return {
-        blobUrl: cloudUrl,
-        durationSec: Math.max(1.5, joinedSpoken.length / 13.5),
-        envelope: [],
-        sentenceEndSec: [],
-      };
-    }
-  }
+  const local = () => assign.vitsVoiceId
+    ? synthesizeVitsTurkishTurn(turn.spokenSentences, assign.vitsVoiceId, assign.lengthScale)
+    : Promise.resolve(null);
+  if (!preferCloudNeural || turn.speaker !== 'Deniz') return local();
 
-  if (assign.engine === 'vits-neural' && assign.vitsVoiceId) {
-    return await synthesizeVitsTurkishTurn(
-      turn.spokenSentences,
-      assign.vitsVoiceId,
-      assign.lengthScale,
-    );
-  }
-
-  return null;
-}
-
-/**
- * Oynat düğmesine basıldığında ilk konuşma bloğunu (ve arka planda ikinci bloğu) önceden hazırlar;
- * böylece ders 00:00'dan itibaren %100 akıcı Neural Türkçe sesle, kesintisiz başlar.
- */
-export async function prepareSceneFirstTurn(
-  scene: StudioScene,
-  assignments: Record<Speaker, SpeakerVoiceAssignment>,
-  preferCloudNeural = true,
-  startSentenceIndex = 0,
-): Promise<void> {
-  if (typeof window === 'undefined') return;
-  const turns = buildSceneSpeakerTurns(scene, startSentenceIndex);
-  if (turns.length === 0) return;
-
-  const firstAssign = assignments[turns[0].speaker] || assignments.Deniz;
-  if (firstAssign.engine === 'browser' && (!preferCloudNeural || cloudTtsState === 'unavailable')) {
-    await waitForBrowserVoicesReady(400);
-    return;
-  }
-
-  await withTimeout(synthesizeTurnAudio(turns[0], assignments, preferCloudNeural), 9500);
-  // İkinci konuşmacı bloğunu da beklemeden arka planda ısıt
-  if (turns[1]) {
-    synthesizeTurnAudio(turns[1], assignments, preferCloudNeural).catch(() => {});
-  }
-}
-
-/**
- * Stüdyo açılır açılmaz ilk sahnenin ilk konuşma bloğunu arka plan worker'ında sessizce hazırlar;
- * kullanıcı Oynat düğmesine bastığında video beklemeden anında başlar.
- */
-export function prewarmSceneAudio(
-  scene: StudioScene | undefined,
-  assignments: Record<Speaker, SpeakerVoiceAssignment>,
-  preferCloudNeural = true,
-): void {
-  if (typeof window === 'undefined' || !scene) return;
-  const turns = buildSceneSpeakerTurns(scene, 0);
-  if (turns[0]) {
-    synthesizeTurnAudio(turns[0], assignments, preferCloudNeural)
-      .then(() => {
-        if (turns[1]) {
-          return synthesizeTurnAudio(turns[1], assignments, preferCloudNeural);
-        }
-      })
-      .catch(() => {});
-  }
+  const cloud = fetchStudioNeuralTts(joinedSpoken, turn.speaker).then(blobUrl =>
+    blobUrl ? { blobUrl, durationSec: Math.max(1.5, joinedSpoken.length / 13.5),
+      envelope: [], sentenceEndSec: [] } : null);
+  const quick = await withTimeout(cloud, 3500);
+  if (quick) return quick;
+  // A slow cloud response can still win while the local model is loading.
+  const localClip = local();
+  return (await Promise.race([cloud, localClip])) || (await localClip) || cloud;
 }
 
 /**
  * Ses ayarları menüsünden seçilen anlatıcı sesini anında test etmek için kısa önizleme oynatır.
  */
 let activePreviewAudio: HTMLAudioElement | null = null;
+let previewId = 0;
+let previewUtterance: SpeechSynthesisUtterance | undefined;
+export function stopVoicePreview() {
+  previewId++;
+  activePreviewAudio?.pause();
+  activePreviewAudio = null;
+  if (previewUtterance) {
+    previewUtterance = undefined;
+    window.speechSynthesis?.cancel();
+  }
+}
+
 export async function previewSpeakerVoice(
   assignment: SpeakerVoiceAssignment,
   speaker: Speaker,
   volume = 1.0,
 ): Promise<void> {
   if (typeof window === 'undefined') return;
-  if (activePreviewAudio) {
-    try {
-      activePreviewAudio.pause();
-      activePreviewAudio.src = '';
-    } catch {
-      // ignore
-    }
-    activePreviewAudio = null;
-  }
-  window.speechSynthesis?.cancel();
+  stopVoicePreview();
+  const id = previewId;
 
   const sampleText =
     speaker === 'Deniz'
@@ -708,29 +633,36 @@ export async function previewSpeakerVoice(
       : 'Hocam, bu mekanizmanın pratikteki etkisini somut bir vaka senaryosu üzerinden birlikte karşılaştırabilir miyiz?';
 
   if (assignment.engine === 'vits-neural' && assignment.vitsVoiceId) {
-    const clip = await synthesizeVitsTurkishTurn(
+    const clip = await withTimeout(synthesizeVitsTurkishTurn(
       [normalizeForTurkishSpeech(sampleText)],
       assignment.vitsVoiceId,
       assignment.lengthScale,
-    );
+    ), 8000);
+    if (previewId !== id) return;
     if (clip) {
       const audio = new Audio(clip.blobUrl);
       activePreviewAudio = audio;
       audio.volume = Math.max(0.1, Math.min(1, volume));
-      await audio.play().catch(() => {});
+      await audio.play();
       return;
     }
   }
 
-  if ('speechSynthesis' in window) {
+  if (assignment.voice && window.speechSynthesis) {
     const utter = new SpeechSynthesisUtterance(sampleText);
     utter.lang = assignment.voice?.lang || 'tr-TR';
     if (assignment.voice) utter.voice = assignment.voice;
     utter.pitch = assignment.pitch;
     utter.rate = assignment.baseRate;
     utter.volume = Math.max(0.1, Math.min(1, volume));
-    window.speechSynthesis.speak(utter);
+    previewUtterance = utter;
+    return new Promise<void>((resolve, reject) => {
+      utter.onend = () => { if (id === previewId) previewUtterance = undefined; resolve(); };
+      utter.onerror = () => id === previewId ? reject(new Error('Ses başlatılamadı')) : resolve();
+      window.speechSynthesis.speak(utter);
+    });
   }
+  throw new Error('Ses hazırlanamadı');
 }
 
 export interface PlaySceneSpeechOptions {
@@ -738,9 +670,14 @@ export interface PlaySceneSpeechOptions {
   assignments: Record<Speaker, SpeakerVoiceAssignment>;
   playbackSpeed: number;
   volume: number;
+  getVolume?: () => number;
   muted: boolean;
   preferCloudNeural?: boolean;
   startSentenceIndex?: number;
+  startChar?: number;
+  localOnly?: boolean;
+  onAudioUnavailable: () => void;
+  onVoiceSource?: (source: 'clip' | 'browser' | 'muted') => void;
   onSpeakerChange?: (speaker: Speaker) => void;
   onBoundaryProgress: (sentenceIndex: number, charInSentence: number, boundaryHit: boolean) => void;
   onAudioEnergy?: (mouthOpen: number, viseme: Viseme) => void;
@@ -757,7 +694,7 @@ const TURN_SYNTH_TIMEOUT_MS = 12000;
  * Tüm ders boyunca tek bir paylaşımlı <audio> öğesi kullanılır. Oynat tıklamasında
  * kilidi açıldığı için (Safari/iOS dahil) ses hazırlığı uzun sürse bile otomatik oynatma engeline takılmaz.
  */
-const SILENT_WAV = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEARKwAAIhYAQACABAAZGF0YQAAAAA=';
+const SILENT_WAV = 'data:audio/wav;base64,UklGRnQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YVAAAACAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgA==';
 let sharedStudioAudio: HTMLAudioElement | null = null;
 
 function getStudioAudio(): HTMLAudioElement {
@@ -794,7 +731,7 @@ export function connectRecordingAudio(stream: MediaStream): (() => void) | undef
 }
 
 function detachStudioAudio(audio: HTMLAudioElement) {
-  audio.onplay = null;
+  audio.onplaying = null;
   audio.onended = null;
   audio.onerror = null;
   try {
@@ -818,7 +755,7 @@ export function unlockStudioAudio(): void {
   if (audio.src && audio.src !== SILENT_WAV && !audio.paused) return;
   try {
     detachStudioAudio(audio);
-    audio.muted = true;
+    audio.muted = false;
     audio.src = SILENT_WAV;
     const p = audio.play();
     const restore = () => {
@@ -891,31 +828,44 @@ export function playSceneConversationally(opts: PlaySceneSpeechOptions): () => v
   }
 
   const turns = buildSceneSpeakerTurns(scene, startSentenceIndex);
-  if (turns.length === 0) {
-    return () => {};
+  if (!turns.length) {
+    const done = window.setTimeout(onComplete, 0);
+    return () => window.clearTimeout(done);
   }
+  // Resume from a complete word. Keep offsets in display text even when speech
+  // expands a token (e.g. GSYH) into multiple words.
+  const first = turns[0];
+  const line = first.displaySentences[0];
+  let skip = Math.min(line.length - 1, Math.max(0, Math.floor(opts.startChar || 0)));
+  while (skip > 0 && !/\s/.test(line[skip - 1])) skip--;
+  if (skip && line.slice(skip).trim()) {
+    first.displaySentences[0] = line.slice(skip);
+    first.spokenSentences[0] = normalizeForTurkishSpeech(line.slice(skip));
+  } else skip = 0;
+  const report = (idx: number, char: number, boundary: boolean) =>
+    onBoundaryProgress(idx, char + (idx === first.sentenceIndices[0] ? skip : 0), boundary);
 
   let cancelled = false;
   let pauseTimer: number | null = null;
-  let keepAliveTimer: number | null = null;
+  let cancelPending: (() => void) | undefined;
   let activeAudio: HTMLAudioElement | null = null;
   let rafEnergyId: number | null = null;
 
-  const silent = muted || volume <= 0.01;
-  const synth = !silent && 'speechSynthesis' in window ? window.speechSynthesis : null;
-  synth?.cancel();
-
-  if (synth) {
-    keepAliveTimer = window.setInterval(() => {
-      if (!cancelled && synth.speaking && !synth.paused) {
-        synth.resume();
-      }
-    }, 8000);
-  }
+  const silent = muted || volume <= 0;
+  const synth = !silent && typeof SpeechSynthesisUtterance !== 'undefined' ? window.speechSynthesis : null;
+  const browserFallback = new Set<Speaker>();
+  const browserVoices = () => discoverTurkishVoices()
+    .filter(v => v.voice && (!opts.localOnly || v.voice.localService))
+    .map(v => v.voice!);
+  const unavailable = () => {
+    if (cancelled) return;
+    onBuffering?.(false);
+    opts.onAudioUnavailable();
+  };
 
   const prefetchTurn = (tIdx: number) => {
-    if (cancelled || tIdx >= turns.length) return;
-    synthesizeTurnAudio(turns[tIdx], assignments, preferCloudNeural).catch(() => {});
+    if (cancelled || tIdx >= turns.length || browserFallback.has(turns[tIdx].speaker)) return;
+    synthesizeTurnAudio(turns[tIdx], assignments, preferCloudNeural && !opts.localOnly).catch(() => {});
   };
 
   const scheduleNextTurn = (tIdx: number) => {
@@ -925,7 +875,7 @@ export function playSceneConversationally(opts: PlaySceneSpeechOptions): () => v
     const lastSIdx = finishedTurn.sentenceIndices[lastPos];
     const lastDisplay = finishedTurn.displaySentences[lastPos] || '';
 
-    onBoundaryProgress(lastSIdx, lastDisplay.length, true);
+    report(lastSIdx, lastDisplay.length, true);
     onAudioEnergy?.(0.02, 'rest');
 
     if (tIdx + 1 >= turns.length) {
@@ -963,7 +913,7 @@ export function playSceneConversationally(opts: PlaySceneSpeechOptions): () => v
     activeAudio = audio;
     const speakerBoost = turn.speaker === 'Barış' ? 1.08 : 1;
     audio.playbackRate = Math.max(0.7, Math.min(1.75, playbackSpeed * speakerBoost));
-    audio.volume = Math.max(0, Math.min(1, volume));
+    audio.volume = Math.max(0, Math.min(1, opts.getVolume?.() ?? volume));
 
     // Eğer bulut sesi nedeniyle sentenceEndSec boşsa karakter ağırlıklı zaman sınırları üret
     const totalDispChars = Math.max(
@@ -1015,8 +965,8 @@ export function playSceneConversationally(opts: PlaySceneSpeechOptions): () => v
         0,
         Math.min(1, (cur - segStartSec) / Math.max(0.12, segEndSec - segStartSec)),
       );
-      const charPos = Math.min(dispSent.length, Math.floor(localRatio * dispSent.length));
-      onBoundaryProgress(activeSIdx, charPos, true);
+      const charPos = Math.min(dispSent.length, localRatio * dispSent.length);
+      report(activeSIdx, charPos, true);
 
       const ch = dispSent.charAt(charPos);
       const v = visemeFromTurkishChar(ch);
@@ -1034,6 +984,7 @@ export function playSceneConversationally(opts: PlaySceneSpeechOptions): () => v
     };
 
     const cleanupAudio = () => {
+      detachStudioAudio(audio);
       if (rafEnergyId !== null) {
         cancelAnimationFrame(rafEnergyId);
         rafEnergyId = null;
@@ -1042,26 +993,37 @@ export function playSceneConversationally(opts: PlaySceneSpeechOptions): () => v
     };
 
     return new Promise<boolean>(resolve => {
-      audio.onplay = () => {
-        rafEnergyId = requestAnimationFrame(syncLoop);
-      };
-      audio.onended = () => {
+      let settled = false;
+      const finish = (ok: boolean) => {
+        if (settled) return;
+        settled = true;
+        window.clearInterval(watch);
+        cancelPending = undefined;
         cleanupAudio();
-        scheduleNextTurn(tIdx);
-        resolve(true);
+        if (ok && !cancelled) scheduleNextTurn(tIdx);
+        resolve(ok);
       };
-      audio.onerror = () => {
-        cleanupAudio();
-        resolve(false);
+      let lastTime = 0;
+      // A play() promise can remain pending, or playback may stall mid-clip.
+      const watch = window.setInterval(() => {
+        if (lastTime === audio.currentTime) finish(false);
+        lastTime = audio.currentTime;
+      }, 4000);
+      cancelPending = () => finish(false);
+      audio.onplaying = () => {
+        if (settled || cancelled) return;
+        if (rafEnergyId === null) prefetchTurn(tIdx + 1);
+        opts.onVoiceSource?.('clip');
+        onBuffering?.(false);
+        if (rafEnergyId === null) rafEnergyId = requestAnimationFrame(syncLoop);
       };
-      audio.play().catch(() => {
-        cleanupAudio();
-        resolve(false);
-      });
+      audio.onended = () => finish(true);
+      audio.onerror = () => finish(false);
+      try { audio.play().catch(() => finish(false)); } catch { finish(false); }
     });
   };
 
-  // Muted playback and devices without a speech engine still need timed captions and completion.
+  // Timed captions are only used when explicitly muted.
   const readSilently = (turn: SpeakerTurn, tIdx: number) => {
     const start = performance.now();
     const lengths = turn.displaySentences.map(s => Math.max(1.6, s.length / 13.4));
@@ -1071,7 +1033,7 @@ export function playSceneConversationally(opts: PlaySceneSpeechOptions): () => v
       for (let j = 0; j < lengths.length; j++) {
         if (elapsed < lengths[j]) {
           const ratio = elapsed / lengths[j];
-          onBoundaryProgress(turn.sentenceIndices[j], Math.floor(ratio * turn.displaySentences[j].length), false);
+          report(turn.sentenceIndices[j], ratio * turn.displaySentences[j].length, false);
           rafEnergyId = requestAnimationFrame(tick);
           return;
         }
@@ -1084,29 +1046,20 @@ export function playSceneConversationally(opts: PlaySceneSpeechOptions): () => v
 
   const speakTurnViaBrowserFallback = async (turn: SpeakerTurn, tIdx: number) => {
     if (cancelled) return;
-    if (!synth) {
-      readSilently(turn, tIdx);
-      return;
-    }
-    await waitForBrowserVoicesReady(350);
+    if (!synth) return unavailable();
+    if (!synth.getVoices().length) await waitForBrowserVoicesReady(350);
     if (cancelled) return;
 
     const assignment = assignments[turn.speaker] || assignments.Deniz;
-    let chosenVoice = assignment.voice;
-    if (!chosenVoice) {
-      const fresh = discoverTurkishVoices().find(v => v.engine === 'browser');
-      chosenVoice = fresh?.voice || synth.getVoices().find(v => /^tr([-_]|$)/i.test(v.lang)) || null;
-    }
+    const available = browserVoices();
+    const selected = assignment.voice;
+    const primary = selected && (!opts.localOnly || selected.localService) ? selected : available[0];
+    // Try one distinct backup, preferring an installed voice if a network voice failed.
+    const backup = available.find(v => v.localService && v !== primary) || available.find(v => v !== primary);
+    const candidates = primary ? [primary, ...(backup ? [backup] : [])] : [];
+    if (!candidates.length && (opts.localOnly || synth.getVoices().length)) return unavailable();
 
     const joinedSpoken = turn.spokenSentences.join(' ');
-    const utter = new SpeechSynthesisUtterance(joinedSpoken);
-    utter.lang = chosenVoice?.lang || 'tr-TR';
-    if (chosenVoice) utter.voice = chosenVoice;
-    utter.pitch = assignment.pitch;
-    const speakerBoost = turn.speaker === 'Barış' ? 1.08 : 1;
-    utter.rate = Math.max(0.75, Math.min(1.75, assignment.baseRate * playbackSpeed * speakerBoost));
-    utter.volume = Math.max(0, Math.min(1, volume));
-
     // Birleşik metin üzerindeki karakter sınırlarını ilgili sahne cümlelerine eşle
     const spokenBounds: Array<{ start: number; end: number; sIdx: number; dispLen: number }> = [];
     let cursor = 0;
@@ -1121,28 +1074,74 @@ export function playSceneConversationally(opts: PlaySceneSpeechOptions): () => v
       cursor += len + 1;
     }
 
-    utter.onboundary = (ev: SpeechSynthesisEvent) => {
-      if (cancelled || typeof ev.charIndex !== 'number') return;
-      const c = ev.charIndex;
-      const seg =
-        spokenBounds.find(b => c >= b.start && c <= b.end) ||
-        spokenBounds[spokenBounds.length - 1];
-      if (seg) {
-        const ratio = (c - seg.start) / Math.max(1, seg.end - seg.start);
-        onBoundaryProgress(seg.sIdx, Math.min(seg.dispLen, Math.round(ratio * seg.dispLen)), true);
-      }
+    const attempt = (index: number) => {
+      if (cancelled) return;
+      const voice = candidates[index];
+      const utter = new SpeechSynthesisUtterance(joinedSpoken);
+      utter.lang = voice?.lang || 'tr-TR';
+      if (voice) utter.voice = voice;
+      utter.pitch = assignment.pitch;
+      utter.rate = Math.max(0.75, Math.min(1.75, assignment.baseRate * playbackSpeed));
+      utter.volume = Math.max(0, Math.min(1, opts.getVolume?.() ?? volume));
+      let settled = false;
+      let started = false;
+      let timer: number;
+      let anchor = 0;
+      let since = 0;
+      const finish = (ok: boolean) => {
+        if (settled) return;
+        settled = true;
+        window.clearTimeout(timer);
+        cancelPending = undefined;
+        if (rafEnergyId !== null) cancelAnimationFrame(rafEnergyId);
+        rafEnergyId = null;
+        if (!ok) synth.cancel();
+        if (cancelled) return;
+        if (ok) scheduleNextTurn(tIdx);
+        else if (candidates[index + 1] && !started) attempt(index + 1);
+        else unavailable();
+      };
+      cancelPending = () => finish(false);
+      const update = (pos: number, exact: boolean) => {
+        const seg = spokenBounds.find(b => pos <= b.end) || spokenBounds[spokenBounds.length - 1];
+        const ratio = Math.max(0, Math.min(1, (pos - seg.start) / Math.max(1, seg.end - seg.start)));
+        report(seg.sIdx, ratio * seg.dispLen, exact);
+      };
+      // Some browser voices send no word events. Interpolate until the next
+      // real boundary, but never complete a turn based on the estimate alone.
+      const tick = () => {
+        if (settled || cancelled) return;
+        update(Math.min(joinedSpoken.length - 1, anchor + (performance.now() - since) * 0.0134 * utter.rate), false);
+        rafEnergyId = requestAnimationFrame(tick);
+      };
+      const start = () => {
+        if (started || settled || cancelled) return;
+        started = true;
+        window.clearTimeout(timer);
+        timer = window.setTimeout(() => finish(false), 8000 + joinedSpoken.length * 220 / utter.rate);
+        browserFallback.add(turn.speaker);
+        opts.onVoiceSource?.('browser');
+        onBuffering?.(false);
+        since = performance.now();
+        tick();
+      };
+      utter.onstart = start;
+      utter.onboundary = ev => {
+        if (settled || cancelled || !Number.isFinite(ev.charIndex)) return;
+        start();
+        anchor = ev.charIndex;
+        since = performance.now();
+        update(anchor, true);
+      };
+      utter.onend = () => finish(started);
+      utter.onerror = () => finish(false);
+      timer = window.setTimeout(() => finish(false), 4000);
+      try {
+        if (synth.paused) synth.resume();
+        synth.speak(utter);
+      } catch { finish(false); }
     };
-
-    let settled = false;
-    const finish = (failed: boolean) => {
-      if (settled || cancelled) return;
-      settled = true;
-      if (failed) readSilently(turn, tIdx);
-      else scheduleNextTurn(tIdx);
-    };
-    utter.onend = () => finish(false);
-    utter.onerror = () => finish(true);
-    try { synth.speak(utter); } catch { finish(true); }
+    attempt(0);
   };
 
   const speakTurnAt = async (tIdx: number) => {
@@ -1156,32 +1155,26 @@ export function playSceneConversationally(opts: PlaySceneSpeechOptions): () => v
     const turn = turns[tIdx];
     onSpeakerChange?.(turn.speaker);
     onBreathPause(false);
-    onBoundaryProgress(turn.sentenceIndices[0], 0, false);
+    report(turn.sentenceIndices[0], 0, false);
 
     if (silent) {
+      opts.onVoiceSource?.('muted');
       readSilently(turn, tIdx);
       return;
     }
 
-    // Sıradaki 2 konuşmacı bloğunu şimdiden arka planda sentezle (sıfır bekleme ile söz geçişi)
-    prefetchTurn(tIdx + 1);
-    prefetchTurn(tIdx + 2);
-
     onBuffering?.(true);
-    const clip = await withTimeout(
-      synthesizeTurnAudio(turn, assignments, preferCloudNeural).catch(() => null),
-      TURN_SYNTH_TIMEOUT_MS,
-    );
-    if (cancelled) return;
-    onBuffering?.(false);
-
-    if (clip) {
-      const ok = await playTurnClipWithSync(clip, turn, tIdx);
-      if (ok) return;
+    if (assignments[turn.speaker].engine !== 'browser' && !browserFallback.has(turn.speaker)) {
+      // Prioritize the current turn over speculative inference.
+      const pending = synthesizeTurnAudio(turn, assignments, preferCloudNeural && !opts.localOnly);
+      const clip = await withTimeout(pending, synth && browserVoices().length ? 4000 : TURN_SYNTH_TIMEOUT_MS);
+      if (cancelled) return;
+      if (clip && (!clip.envelope.length || clip.envelope.some(x => x > 0.001))) {
+        const ok = await playTurnClipWithSync(clip, turn, tIdx).catch(() => false);
+        if (ok || cancelled) return;
+      }
     }
-
-    // Yalnızca kullanıcı tarayıcı sesi seçtiyse veya WASM engellendiyse tarayıcı sesine düş
-    await speakTurnViaBrowserFallback(turn, tIdx);
+    await speakTurnViaBrowserFallback(turn, tIdx).catch(unavailable);
   };
 
   speakTurnAt(0);
@@ -1189,7 +1182,7 @@ export function playSceneConversationally(opts: PlaySceneSpeechOptions): () => v
   return () => {
     cancelled = true;
     if (pauseTimer !== null) window.clearTimeout(pauseTimer);
-    if (keepAliveTimer !== null) window.clearInterval(keepAliveTimer);
+    cancelPending?.();
     if (rafEnergyId !== null) cancelAnimationFrame(rafEnergyId);
     if (activeAudio) {
       try {
@@ -1198,11 +1191,6 @@ export function playSceneConversationally(opts: PlaySceneSpeechOptions): () => v
         // ignore
       }
       activeAudio = null;
-    }
-    try {
-      synth?.cancel();
-    } catch {
-      // ignore
     }
   };
 }

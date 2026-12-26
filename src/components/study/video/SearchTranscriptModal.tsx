@@ -67,7 +67,7 @@ export const SearchTranscriptModal: React.FC<SearchTranscriptModalProps> = ({
         if (sent.toLocaleLowerCase('tr-TR').includes(q)) {
           const charOffset = sc.sentenceOffsets[sIdx] || 0;
           const ratio = sc.totalChars > 0 ? charOffset / sc.totalChars : 0;
-          const timeSec = Math.floor(ratio * sc.durationSec);
+          const timeSec = ratio * sc.durationSec + 0.001;
           const speaker = sc.sentenceSpeakers?.[sIdx] || sc.speaker;
 
           results.push({

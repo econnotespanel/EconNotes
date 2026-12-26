@@ -1,3 +1,4 @@
+import { linearCheck } from './linearLesson';
 // EconNotes Video Dersi Sahne ve Akademik Müfredat Motoru v3:
 // Hem yeni çok-modlu şemayı hem de kayıtlı materyalleri %100 ders notuna sadık, en az 5.5 - 8 dakikalık,
 // tekrarsız, derinlikli üniversite semineri kalitesinde Dr. Deniz & Barış diyaloğuna ve
@@ -33,7 +34,7 @@ export interface DiagramNode {
   label: string;
   subtext: string;
   badge?: string;
-  /** Grafik sahneleri için 15..98 arası göreli etki / ağırlık skoru */
+  /** Yalnızca kaynakta açıkça belirtilmiş değer */
   value?: number;
 }
 
@@ -649,16 +650,6 @@ function chooseDistinctDiagramType(
 
 const DEFAULT_BADGES = ['Kurucu Eksen', 'İşleyiş Mekanizması', 'Yapısal Etki', 'Akademik Odak', 'Uzun Vadeli Sonuç'];
 
-function deterministicValue(seedText: string, idx: number): number {
-  let hash = 0;
-  for (let i = 0; i < seedText.length; i++) {
-    hash = (hash * 31 + seedText.charCodeAt(i)) | 0;
-  }
-  const base = [90, 78, 86, 70, 82][idx % 5];
-  const jitter = Math.abs(hash % 9) - 4;
-  return Math.max(42, Math.min(96, base + jitter));
-}
-
 function sanitizeNode(n: any, idx: number): DiagramNode {
   const rawLabel = cleanLabel(n?.label);
   const sub = cleanText(n?.subtext);
@@ -674,7 +665,7 @@ function sanitizeNode(n: any, idx: number): DiagramNode {
     return {
       ...extracted,
       badge,
-      value: rawVal !== undefined ? Math.max(18, Math.min(98, Math.round(rawVal))) : deterministicValue(extracted.label, idx),
+      value: rawVal,
     };
   }
 
@@ -683,7 +674,7 @@ function sanitizeNode(n: any, idx: number): DiagramNode {
     label: finalLabel,
     subtext: sub,
     badge,
-    value: rawVal !== undefined ? Math.max(18, Math.min(98, Math.round(rawVal))) : deterministicValue(finalLabel, idx),
+    value: rawVal,
   };
 }
 
@@ -842,7 +833,6 @@ function buildDiagram(
       nodes.push({
         ...ex,
         badge: DEFAULT_BADGES[nodes.length % DEFAULT_BADGES.length],
-        value: deterministicValue(ex.label, nodes.length),
       });
     });
   }
@@ -855,7 +845,6 @@ function buildDiagram(
       nodes.push({
         ...ex,
         badge: DEFAULT_BADGES[nodes.length % DEFAULT_BADGES.length],
-        value: deterministicValue(ex.label, nodes.length),
       });
     });
   }
@@ -1304,7 +1293,6 @@ function ensureRichFiveMinuteCurriculum(
         label: shortLabel(t.term, 5, 40),
         subtext: t.definition,
         badge: DEFAULT_BADGES[i % DEFAULT_BADGES.length],
-        value: deterministicValue(t.term, i),
       }),
     );
     allNodes.forEach(n => pushCandidate(n));
@@ -1313,7 +1301,6 @@ function ensureRichFiveMinuteCurriculum(
       pushCandidate({
         ...ex,
         badge: DEFAULT_BADGES[i % DEFAULT_BADGES.length],
-        value: deterministicValue(ex.label, i + 3),
       });
     });
 
@@ -1329,7 +1316,6 @@ function ensureRichFiveMinuteCurriculum(
           label: shortLabel(ct, 4, 38) || `Bölüm ${i + 1}`,
           subtext: ensureSentenceEnd(summarySentence),
           badge: badges?.[i % badges.length] || DEFAULT_BADGES[i % DEFAULT_BADGES.length],
-          value: deterministicValue(ct, i + 5),
         });
       });
     }
@@ -1342,18 +1328,16 @@ function ensureRichFiveMinuteCurriculum(
     if (candidates.length === 0) {
       const base = extractNodeFromSentence(outline || title, 0);
       return [
-        { ...base, badge: badges?.[0] || 'Ana Eksen', value: 89 },
+        { ...base, badge: badges?.[0] || 'Ana Eksen' },
         {
           label: shortLabel(title, 5, 40) || 'Kuramsal Çerçeve',
           subtext: outline || `${title} konusunun temel kurumsal ve analitik ilkeleri.`,
           badge: badges?.[1] || 'Kapsam',
-          value: 78,
         },
         {
           label: 'Mekanizma ve Araçlar',
           subtext: 'Temel kavramların aktarım kanalları ve piyasa/kurum üzerindeki etkileri.',
           badge: badges?.[2] || 'İşleyiş',
-          value: 72,
         },
       ];
     }
@@ -1558,38 +1542,14 @@ function ensureRichFiveMinuteCurriculum(
     });
   }
 
-  // 4) GEÇ-1: Yapısal Ağırlık ve Etki Düzeyi Grafiği ('chart')
+  // Compare only what the source supports, without assigning relative weights.
   if (isGraphDiagramAllowed(corpusText) && (!hasTypeAnywhere('chart') || totalSecWithExtras() < MIN_LESSON_DURATION_SEC)) {
-    const cNodes = pickDistinctNodes(3, 4, ['Birincil Belirleyici', 'Yapısal Kaldıraç', 'İstikrar Unsuru', 'Tamamlayıcı Etki']).map(
-      (n, idx) => ({
-        ...n,
-        value: [93, 84, 79, 69][idx % 4],
-      }),
-    );
+    const cNodes = pickDistinctNodes(3, 4);
     const c0 = cNodes[0];
-    const c1 = cNodes[1] || cNodes[0];
-    const c2 = cNodes[2] || cNodes[0];
-    const cl0 = spokenNodeName(c0, 'birincil belirleyici');
-    const cl1 = spokenNodeName(c1, 'yapısal kaldıraç');
-    const cl2 = spokenNodeName(c2, 'istikrar unsuru');
-
     const { sentences, speakers } = turnsToDialogueArrays([
-      {
-        speaker: 'Deniz',
-        text: `Konuyu ezberden kurtarmanın en etkili yolu faktörlerin göreli ağırlığını ve etki hiyerarşisini görmektir arkadaşlar.`,
-      },
-      {
-        speaker: 'Barış',
-        text: `Çok haklısınız Deniz hocam; tahtadaki analitik grafikte sütunlar ve eğilim çizgisi bize hangi faktörün birincil olduğunu gösteriyor?`,
-      },
-      {
-        speaker: 'Deniz',
-        text: `Grafiğin zirvesindeki tepe noktası bize yolu açıkça gösteriyor Barış. En yüksek etki açık ara ${cl0} unsurunda toplanmış durumda! Çünkü ${lowerFirstIfNotProper(stripTrailingPeriod(c0.subtext))}. Sistemin ana lokomotifi işte tam burasıdır.`,
-      },
-      {
-        speaker: 'Barış',
-        text: `Hemen ardından gelen ${cl1} ve ${cl2} unsurları da bu ana ekseni güçlendiren destek kolonları gibi. Ana etken ile yan etkenleri böyle ayırt etmek sınavlarda doğrudan net kazandırır!`,
-      },
+      { speaker: 'Deniz', text: cNodes.slice(0, 2).map(n => ensureSentenceEnd(formatNodeTakeaway(n))).join(' ') },
+      { speaker: 'Barış', text: 'Hocam, bu bilgilerden hangi etkenin daha güçlü olduğunu çıkarabilir miyiz?' },
+      { speaker: 'Deniz', text: 'Etki büyüklüklerini sıralamak için aynı ölçekte karşılaştırılabilir verilere ihtiyacımız var. Bir kavramın önce anlatılması, etkisinin daha büyük olduğunu göstermez.' },
     ]);
 
     extraScenes.push({
@@ -1597,19 +1557,17 @@ function ensureRichFiveMinuteCurriculum(
       scene: finalizeSceneObject({
         id: 'scene-structural-chart',
         index: 0,
-        title: 'Analitik Etki Hiyerarşisi ve Eğilim Grafiği',
+        title: 'Etkileri karşılaştırmak için hangi veriler gerekir?',
         sentences,
         speakers,
         keyTakeaways: cNodes.slice(0, 3).map(formatNodeTakeaway),
         keyTerms: toSceneTerms(cNodes, 3),
-        examTip:
-          allFacts[2] ||
-          `Öncüllü sorularda "temel/birincil etken" sorulduğunda ${cl0} eksenindeki ana belirleyiciye odaklanılmalıdır.`,
-        visualCue: 'Faktörlerin göreli ağırlığını ve eğilim eğrisini gösteren analitik grafik',
+        examTip: 'Karşılaştırma yapmadan önce ölçü birimini ve dönemi kontrol et.',
+        visualCue: 'Kavramların karşılaştırılması',
         diagram: {
           type: 'chart',
           visualTheme,
-          title: 'Yapısal Belirleyicilik ve Etki Eğrisi',
+          title: 'Etkiyi ölçmek',
           rootBadge,
           nodes: cNodes,
           metric: allFacts[2] || c0.subtext,
@@ -1742,7 +1700,6 @@ function ensureRichFiveMinuteCurriculum(
           label: shortLabel(t.term, 5, 42),
           subtext: t.definition,
           badge: `Olası Soru ${i + 1}`,
-          value: deterministicValue(t.term, i),
         }));
 
       extraScenes.push({
@@ -1860,6 +1817,36 @@ function ensureRichFiveMinuteCurriculum(
   }));
 }
 
+// Only form a paired question when the chapter explicitly states both
+// directions. Do not derive causal links from unrelated sentences.
+function compareClaims(scene: StudioScene, sceneIndex: number): ExamQuestion | undefined {
+  const opposites: Record<string, string> = {
+    artar: 'azalır', azalır: 'artar', yükselir: 'düşer', düşer: 'yükselir',
+    pozitiftir: 'negatiftir', negatiftir: 'pozitiftir',
+    bağımsızdır: 'bağımlıdır', bağımlıdır: 'bağımsızdır',
+  };
+  const facts = scene.sentences.filter(s => s.length >= 20 && s.length <= 125 &&
+    !/[?;:=…]/.test(s) && / (artar|azalır|yükselir|düşer|pozitiftir|negatiftir|bağımsızdır|bağımlıdır)\.$/.test(s));
+  const first = facts[0];
+  if (!first) return;
+  const tokens = (s: string) => s.toLocaleLowerCase('tr-TR').split(/\s+/).slice(0,-1).filter(w => w.length > 4);
+  const shared = new Set(tokens(first));
+  const second = facts.find(s => s !== first && tokens(s).some(w => shared.has(w)));
+  if (!second) return;
+  const flip = (s: string) => s.replace(/ (\p{L}+)\.$/u, (_, word) => ' ' + opposites[word] + '.');
+  if (scene.narration.includes(flip(first)) || scene.narration.includes(flip(second))) return;
+  const correctIndex = sceneIndex % 4;
+  const one = correctIndex === 0 || correctIndex === 2;
+  const two = correctIndex === 1 || correctIndex === 2;
+  return {
+    sceneIndex, correctIndex,
+    question: '“' + scene.title + '” bölümüne göre hangi ifadeler doğrudur? I. ' +
+      (one ? first : flip(first)) + ' II. ' + (two ? second : flip(second)),
+    options: ['Yalnız I', 'Yalnız II', 'I ve II', 'Hiçbiri'],
+    explanation: first + ' ' + second + (scene.sourceLabel ? ' · ' + scene.sourceLabel : ''),
+  };
+}
+
 export function buildStudioContent(
   content: any,
   fallbackTitle: string,
@@ -1895,7 +1882,37 @@ export function buildStudioContent(
     }).filter((scene): scene is StudioScene => scene !== null);
     if (scenes.length) {
       const pairs = scenes.flatMap((scene, sceneIndex) => scene.keyTerms.map(term => ({ ...term, sceneIndex })));
-      const questions: ExamQuestion[] = Array.isArray(c.examQuestions) ? c.examQuestions : [];
+      const questions: ExamQuestion[] = [];
+      const seen = new Set<string>();
+      const add = (q: ExamQuestion) => {
+        if (!seen.has(q.question) && questions.length < 8) {
+          seen.add(q.question);
+          questions.push(q);
+        }
+      };
+      scenes.forEach((scene, sceneIndex) => {
+        const check = scene.sentences.map(line => linearCheck(line, sceneIndex)).find(Boolean);
+        const question = check || compareClaims(scene, sceneIndex);
+        if (question) add(question);
+      });
+      for (const q of Array.isArray(c.examQuestions) ? c.examQuestions : []) {
+        // Older local guides filled a random word with unrelated chapter vocabulary.
+        if (!q || typeof q.question !== 'string' || !q.question.trim()
+            || !Array.isArray(q.options) || q.options.length < 3 || q.options.length > 5
+            || !q.options.every((o: unknown) => typeof o === 'string' && o.trim())
+            || new Set(q.options.map((o: string) => o.trim().toLocaleLowerCase('tr-TR'))).size !== q.options.length
+            || !Number.isInteger(q.correctIndex) || q.correctIndex < 0 || q.correctIndex >= q.options.length
+            || !Number.isInteger(q.sceneIndex) || !scenes[q.sceneIndex]) continue;
+        const chapter = scenes[q.sceneIndex].narration.toLocaleLowerCase('tr-TR');
+        if (/_{3,}/.test(q.question)) {
+          if (questions.some(item => item.sceneIndex === q.sceneIndex)) continue;
+          const restored = q.question.replace(/_{3,}/, q.options[q.correctIndex]).toLocaleLowerCase('tr-TR');
+          if (!chapter.includes(restored) || !q.options.every((o: string) => chapter.includes(o.toLocaleLowerCase('tr-TR')))) continue;
+          add({ ...q, explanation: restored });
+        } else {
+          add({ ...q, explanation: cleanText(q.explanation) || q.options[q.correctIndex] });
+        }
+      }
       return {
         scenes, title, outline, searches: [], matchingPairs: pairs, examQuestions: questions,
         keyFacts: Array.isArray(c.keyFacts) ? c.keyFacts : [],
