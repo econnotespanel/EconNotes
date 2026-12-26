@@ -1,6 +1,7 @@
 import { lazy, Suspense, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { ChevronLeft, ArrowUpRight } from 'lucide-react';
+import { finalLink } from '@/lib/finals';
 import Layout from '@/components/Layout';
 import { useAuth } from '@/contexts/AuthContext';
 import { useStudyDay } from '@/hooks/useStudyDay';
@@ -206,43 +207,51 @@ function Daily({ user }: { user: string }) {
   const retry = params.get('tekrar') || '';
   const tab = params.get('bolum');
   const quiz = !!(note || retry);
+  const origin = params.get('final');
+  const back = origin && data.plans.some((p) => p.course === origin) ? finalLink(origin) : '';
   const active = quiz ? '' : dayTabs.find((t) => t.id === tab)?.id || 'plan';
   return (
-    <div className="mx-auto max-w-4xl space-y-5 px-3 py-6 sm:px-6">
-      <Link
-        to={quiz ? (retry ? tabLink('hatalar') : '/notes') : '/'}
-        className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
-      >
-        <ChevronLeft className="size-4" />
-        {quiz ? (retry ? 'Hata Defterim' : 'Ders notları') : 'Ana sayfa'}
-      </Link>
-      <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">
-        {quiz ? 'Akıllı Prova' : 'Çalışma günlüğüm'}
-      </h1>
-      {!quiz && (
-        <nav
-          aria-label="Günlük bölümleri"
-          className="grid grid-cols-3 gap-1 rounded-2xl border bg-muted/60 p-1"
+    <div className={'mx-auto space-y-5 pb-6 ' + (quiz ? 'max-w-4xl' : 'max-w-6xl')}>
+      {quiz && (
+        <Link
+          to={back || (retry ? tabLink('hatalar') : '/notes')}
+          className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
         >
-          {dayTabs.map(({ label, id }, idx) => {
-            const Icon = tabIcons[idx];
-            return (
-              <Link
-                key={id}
-                aria-current={id === active ? 'page' : undefined}
-                to={tabLink(id)}
-                className={
-                  'flex min-h-12 flex-col items-center justify-center gap-1 rounded-xl p-2 text-center text-xs font-semibold sm:flex-row sm:gap-2 sm:text-sm ' +
-                  (id === active ? 'bg-card text-blue-700 shadow-sm dark:text-blue-300' : 'hover:bg-card/70')
-                }
-              >
-                <Icon className="size-4" />
-                {label}
-              </Link>
-            );
-          })}
-        </nav>
+          <ChevronLeft className="size-4" />
+          {back ? 'Final Merkezi' : retry ? 'Hata Defterim' : 'Ders notları'}
+        </Link>
       )}
+      <div className="flex flex-wrap items-center justify-between gap-4 pt-1 sm:pt-3">
+        <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">
+          {quiz ? 'Akıllı Prova' : 'Final Merkezi'}
+        </h1>
+        {!quiz && (
+          <nav
+            aria-label="Günlük bölümleri"
+            className="grid w-full grid-cols-3 gap-1 rounded-2xl border bg-muted/60 p-1 sm:w-auto"
+          >
+            {dayTabs.map(({ label, id }, idx) => {
+              const Icon = tabIcons[idx];
+              return (
+                <Link
+                  key={id}
+                  aria-current={id === active ? 'page' : undefined}
+                  to={tabLink(id)}
+                  className={
+                    'flex min-h-10 flex-col items-center justify-center gap-1 rounded-xl p-2 text-center text-xs font-semibold sm:flex-row sm:gap-2 sm:px-3 sm:text-[13px] ' +
+                    (id === active
+                      ? 'bg-card text-blue-700 shadow-sm dark:text-blue-300'
+                      : 'hover:bg-card/70')
+                  }
+                >
+                  <Icon className="size-4" />
+                  {id === 'plan' ? 'Sınav planı' : label}
+                </Link>
+              );
+            })}
+          </nav>
+        )}
+      </div>
       {!saved && (
         <p role="alert" className="text-sm text-destructive">
           Tarayıcı kaydı kullanılamıyor. İlerlemen bu sayfa kapatıldığında kaybolabilir.
@@ -250,7 +259,13 @@ function Daily({ user }: { user: string }) {
       )}
       {quiz ? (
         <Suspense fallback={<p role="status">Prova yükleniyor…</p>}>
-          <QuickRecall key={JSON.stringify([note, retry])} user={user} note={note} retry={retry} />
+          <QuickRecall
+            key={JSON.stringify([note, retry])}
+            user={user}
+            note={note}
+            retry={retry}
+            returnTo={back}
+          />
         </Suspense>
       ) : active === 'hatalar' ? (
         <Mistakes data={data} day={day} />

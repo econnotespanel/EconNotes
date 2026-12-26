@@ -9,7 +9,7 @@ import { gradeRecall, presentCard, recallAnswer, type RecallCard } from '@/lib/s
 import { loadDailySource } from '@/lib/dailySource';
 
 type Session = { source: Source; questions: ReturnType<typeof chooseCards> };
-type Props = { user: string; note: string; retry: string };
+type Props = { user: string; note: string; retry: string; returnTo?: string };
 const action = 'min-h-11 rounded-xl bg-blue-700 px-5 font-bold text-white hover:bg-blue-800';
 
 function Question({
@@ -152,7 +152,7 @@ function Question({
   );
 }
 
-export default function QuickRecall({ user, note, retry }: Props) {
+export default function QuickRecall({ user, note, retry, returnTo }: Props) {
   const [session, setSession] = useState<Session>();
   const [step, setStep] = useState(0);
   const [score, setScore] = useState(0);
@@ -316,7 +316,7 @@ export default function QuickRecall({ user, note, retry }: Props) {
           </p>
           <div className="flex flex-wrap items-center gap-3 pt-2">
             <Button asChild className={action}>
-              <Link to="/">Bugünlük tamam</Link>
+              <Link to={returnTo || '/'}>{returnTo ? 'Planıma dön' : 'Bugünlük tamam'}</Link>
             </Button>
             <Link
               className="text-sm font-semibold underline"

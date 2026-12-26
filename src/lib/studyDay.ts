@@ -17,6 +17,7 @@ export interface Plan {
   course: string;
   start: string;
   exam: string;
+  examTime?: string;
   minutes: number;
   notes: { id: string; title: string }[];
 }
@@ -69,7 +70,7 @@ export const validNote = (n: LessonNote) => !!n.file_url && n.status === 'approv
 
 export const home = '/study/gunluk';
 export const dayTabs = [
-  { id: 'plan', label: 'Sınav Modu' },
+  { id: 'plan', label: 'Final Merkezi' },
   { id: 'hatalar', label: 'Hata Defterim' },
   { id: 'hafta', label: 'Haftalık gelişim' },
 ] as const;
@@ -85,6 +86,13 @@ function dateOk(d: string) {
     addDays(d, 0) === d
   );
 }
+const validTime = (time: string) => typeof time === 'string' && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(time);
+
+// Use the same Turkey-local time on every device. An untimed plan lasts all day.
+export const examInstant = (plan: Plan) =>
+  plan.examTime ? Date.parse(plan.exam + 'T' + plan.examTime + ':00+03:00') : null;
+export const examSortKey = (plan: Plan) => plan.exam + (plan.examTime || '24:00');
+
 function planOk(p: Plan) {
   return (
     !!p &&
@@ -92,6 +100,7 @@ function planOk(p: Plan) {
     p.course.trim().length > 0 &&
     dateOk(p.start) &&
     dateOk(p.exam) &&
+    (p.examTime === undefined || validTime(p.examTime)) &&
     p.start <= p.exam &&
     Number.isInteger(p.minutes) &&
     p.minutes >= 5 &&
@@ -108,6 +117,7 @@ export function makePlan(
   minutes: number,
   start: string,
   history: Trace[] = [],
+  examTime?: string,
 ): Plan {
   const misses = new Map<string, number>();
   for (const a of history) {
@@ -124,7 +134,8 @@ export function makePlan(
         a.title.localeCompare(b.title, 'tr', { numeric: true }) ||
         a.id.localeCompare(b.id),
     );
-  const plan = { course, exam, minutes, start, notes: items };
+  const plan = { course, exam, minutes, start, notes: items, ...(examTime ? { examTime } : {}) };
+  if (examTime && !validTime(examTime)) throw new Error('Sınav saatini kontrol et.');
   if (!items.length) throw new Error('Bu ders için erişilebilir dosyası olan bir not seç.');
   if (!dateOk(exam) || exam < start) throw new Error('Bugünü veya sonraki bir sınav tarihini seç.');
   if (!planOk(plan)) throw new Error('Günlük süre 5 ile 240 dakika arasında tam sayı olmalı.');
@@ -204,10 +215,10 @@ export function record(data: Journal, src: Source, key: string, position: number
   }
 }
 
-export function nextStudy(data: Journal, day: string, recent?: LessonNote) {
+export function nextStudy(data: Journal, day: string, recent?: LessonNote, now = Date.now()) {
   const tasks = data.plans
-    .filter((p) => p.exam >= day)
-    .sort((a, b) => a.exam.localeCompare(b.exam))
+    .filter((p) => p.exam >= day && (examInstant(p) ?? Infinity) > now)
+    .sort((a, b) => examSortKey(a).localeCompare(examSortKey(b)))
     .flatMap((plan) => tasksFor(plan, day).map((task) => ({ task, plan })));
   const remaining = tasks.filter(({ task }) => !data.done[day]?.includes(task.id));
   const due = data.answers

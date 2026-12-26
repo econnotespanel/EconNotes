@@ -15,6 +15,8 @@ import {
   Info,
   X,
   Compass,
+  PanelLeft,
+  PanelTop,
 } from 'lucide-react';
 import { useOnboarding } from '@/contexts/OnboardingContext';
 import { useNavigate } from 'react-router-dom';
@@ -50,7 +52,12 @@ import { SUPPORT_MESSAGE_PREFIX } from '@/lib/support';
 import { ANNOUNCEMENTS_UPDATED_EVENT } from '@/lib/deviceNotifications';
 import { testLocalNotification, useDevicePush } from '@/hooks/useDevicePush';
 
-const Header = ({ dock }: { dock: boolean }) => {
+const Header = ({ dock, children, onToggleNavigation }: {
+  dock: boolean;
+  children?: React.ReactNode;
+  onToggleNavigation?: () => void;
+}) => {
+  const horizontal = !!children;
   const { user, profile, signOut, isAdmin } = useAuth();
   const { canResumeTour, startTour, resumeTour } = useOnboarding();
   const { theme, toggleTheme } = useTheme();
@@ -81,7 +88,7 @@ const Header = ({ dock }: { dock: boolean }) => {
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
-        if (window.innerWidth < 768) {
+        if (!searchInputRef.current?.getClientRects().length) {
           setMobileSearchOpen(true);
           window.setTimeout(() => mobileSearchInputRef.current?.focus(), 60);
         } else {
@@ -93,6 +100,18 @@ const Header = ({ dock }: { dock: boolean }) => {
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
+
+  useEffect(() => {
+    if (!mobileSearchOpen) return;
+    const close = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setMobileSearchOpen(false);
+        document.getElementById('econ-search-toggle')?.focus();
+      }
+    };
+    window.addEventListener('keydown', close);
+    return () => window.removeEventListener('keydown', close);
+  }, [mobileSearchOpen]);
 
   const fetchUnread = useCallback(async () => {
     if (!user) return;
@@ -177,13 +196,14 @@ const Header = ({ dock }: { dock: boolean }) => {
         }}
       >
         <div className="mx-auto flex h-[56px] sm:h-[68px] w-full max-w-[1440px] items-center justify-between gap-2 px-3 sm:px-6 lg:px-8">
-          {/* Mobile Brand Logo (desktop displays logo at top of left sidebar) */}
+
           <button
             type="button"
+            aria-label="EconNotes ana sayfa"
             onClick={() => navigate('/')}
-            className={cn('flex min-w-0 shrink-0 items-center gap-1.5 rounded-xl py-1 focus:outline-none', !dock && 'md:hidden')}
+            className={cn('flex min-w-0 shrink-0 items-center gap-1.5 rounded-xl py-1 focus:outline-none', !dock && !horizontal && 'md:hidden', horizontal && 'md:mr-1 xl:mr-4')}
           >
-            <EconLogo className="h-[19px] max-w-[96px] w-auto sm:h-6 sm:max-w-none" />
+            <EconLogo className="h-[19px] max-w-[96px] w-auto sm:h-6 sm:max-w-none md:max-lg:max-w-[104px]" />
             {isNovember10 && (
               <span className="inline-flex items-center gap-1 border-l border-border/80 pl-1.5">
                 <AtaturkPortrait className="h-5 w-auto" />
@@ -192,10 +212,12 @@ const Header = ({ dock }: { dock: boolean }) => {
             )}
           </button>
 
-          {/* Desktop & Tablet Pill Search Bar */}
+          {children}
+          {/* Keep the search form on the same line only when it can fit. */}
           <form
             onSubmit={handleSearchSubmit}
-            className="relative hidden flex-1 max-w-[540px] items-center md:flex"
+            className={cn("relative hidden min-w-0 flex-1 items-center",
+              horizontal ? "ml-auto max-w-[280px] xl:flex" : "max-w-[540px] md:flex")}
             role="search"
             aria-label="Ders, not veya konu ara"
           >
@@ -204,30 +226,33 @@ const Header = ({ dock }: { dock: boolean }) => {
               strokeWidth={1.9}
             />
             <input
+              aria-label="Ders, not veya konu ara"
               ref={searchInputRef}
               type="search"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Ders, not veya konu ara..."
-              className="h-11 w-full rounded-full border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-[#0d182d] pl-11 pr-16 text-[13.5px] text-foreground placeholder:text-slate-400 dark:placeholder:text-slate-500 shadow-[0_2px_10px_rgba(15,23,42,0.03)] transition-all focus:border-blue-500/60 focus:outline-none focus:ring-2 focus:ring-blue-500/15"
+              placeholder={horizontal ? "Not ara…" : "Ders, not veya konu ara..."}
+              className="h-10 min-w-0 w-full rounded-full border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-[#0d182d] pl-11 pr-16 text-[13.5px] text-foreground placeholder:text-slate-400 dark:placeholder:text-slate-500 shadow-[0_2px_10px_rgba(15,23,42,0.03)] transition-all focus:border-blue-500/60 focus:outline-none focus:ring-2 focus:ring-blue-500/15"
             />
             <span className="pointer-events-none absolute right-3.5 inline-flex items-center gap-0.5 rounded-lg border border-slate-200/90 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/90 px-2 py-0.5 font-mono text-[11px] font-medium text-slate-400 dark:text-slate-400">
-              ⌘ K
+              {typeof navigator !== 'undefined' && /Mac|iPad|iPhone/.test(navigator.platform) ? '⌘ K' : 'Ctrl K'}
             </span>
           </form>
 
           {/* Right Utility Controls — Strictly Sized to Fit 360px+ Screens Without Clipping */}
-          <div className="flex shrink-0 items-center gap-1 sm:gap-2.5">
+          <div className={cn("flex shrink-0 items-center gap-1", horizontal ? "ml-auto lg:gap-1.5 xl:ml-2" : "sm:gap-2.5")}>
             {/* Mobile Search Toggle */}
             <button
               type="button"
-              aria-label="Ara"
+              id="econ-search-toggle"
+              aria-expanded={mobileSearchOpen}
+              aria-label={mobileSearchOpen ? "Aramayı kapat" : "Ara"}
               title="Ders, not veya konu ara"
               onClick={() => {
                 setMobileSearchOpen((v) => !v);
                 window.setTimeout(() => mobileSearchInputRef.current?.focus(), 60);
               }}
-              className="flex h-8 w-8 sm:h-10 sm:w-10 shrink-0 items-center justify-center rounded-full text-slate-600 transition-colors hover:bg-slate-200/70 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white md:hidden"
+              className={cn("flex h-8 w-8 sm:h-10 sm:w-10 shrink-0 items-center justify-center rounded-full text-muted-foreground hover:bg-muted", horizontal ? "xl:hidden" : "md:hidden")}
             >
               {mobileSearchOpen ? <X className="h-[17px] w-[17px]" /> : <Search className="h-[17px] w-[17px]" />}
             </button>
@@ -236,6 +261,7 @@ const Header = ({ dock }: { dock: boolean }) => {
             <button
               type="button"
               data-tour="header-points"
+              aria-label={formattedPoints + " Puan"}
               onClick={() => navigate('/points')}
               title={`${formattedPoints} Puan${points?.current_streak ? ` • ${points.current_streak} günlük seri` : ''}`}
               className={cn(
@@ -251,9 +277,9 @@ const Header = ({ dock }: { dock: boolean }) => {
                   isNovember10 ? 'fill-current' : 'fill-amber-300 text-amber-300',
                 )}
               />
-              <span className="tabular-nums">
+              <span className={cn("max-w-24 truncate tabular-nums", isNovember10 ? "hidden sm:inline" : "hidden min-[350px]:inline max-sm:max-w-[52px]")}>
                 {formattedPoints}
-                <span className="hidden min-[410px]:inline"> Puan</span>
+                <span className={cn('hidden', horizontal ? 'xl:inline' : 'min-[410px]:inline')}> Puan</span>
               </span>
             </button>
 
@@ -421,6 +447,12 @@ const Header = ({ dock }: { dock: boolean }) => {
                     <User className="h-4 w-4 shrink-0 text-slate-500 dark:text-slate-400" />
                     <span>Profilim</span>
                   </DropdownMenuItem>
+                  {!dock && onToggleNavigation && (
+                    <DropdownMenuItem onSelect={onToggleNavigation} className="h-10 cursor-pointer gap-2.5 rounded-full px-3 text-[13px] focus:bg-muted focus:text-foreground">
+                      {horizontal ? <PanelLeft className="size-4" /> : <PanelTop className="size-4" />}
+                      {horizontal ? 'Menüyü sola al' : 'Menüyü üste al'}
+                    </DropdownMenuItem>
+                  )}
                   {isAdmin && (
                     <DropdownMenuItem
                       onClick={() => navigate('/admin')}
@@ -465,17 +497,18 @@ const Header = ({ dock }: { dock: boolean }) => {
         {mobileSearchOpen && (
           <form
             onSubmit={handleSearchSubmit}
-            className="border-t border-slate-200/70 dark:border-slate-800/80 px-3.5 py-2.5 md:hidden"
+            className={cn("border-t border-border px-3.5 py-2.5", horizontal ? "xl:hidden" : "md:hidden")}
             role="search"
           >
             <div className="relative flex items-center">
               <Search className="pointer-events-none absolute left-3.5 h-4 w-4 text-slate-400" />
               <input
+                aria-label="Ders, not veya konu ara"
                 ref={mobileSearchInputRef}
                 type="search"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Ders, not veya konu ara..."
+                placeholder={horizontal ? "Not ara…" : "Ders, not veya konu ara..."}
                 className="h-10 w-full rounded-full border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-[#0d182d] pl-10 pr-4 text-sm text-foreground placeholder:text-slate-400 focus:border-blue-500/60 focus:outline-none"
               />
             </div>

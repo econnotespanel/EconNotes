@@ -1,3 +1,5 @@
+import { useState } from 'react';
+import { useAuth } from '@/contexts/AuthContext';
 import { useDockNavigation } from '@/hooks/useDockNavigation';
 import Header from '@/components/Header';
 import Sidebar from '@/components/Sidebar';
@@ -9,6 +11,14 @@ import { useLocation } from 'react-router-dom';
 import MondayWheelPopup from '@/components/MondayWheelPopup';
 import { useSiteConfig, getSeasonalTheme } from '@/contexts/SiteConfigContext';
 import { cn } from '@/lib/utils';
+
+function readNavigation(key: string) {
+  try {
+    return { key, top: localStorage.getItem(key) !== 'rail' };
+  } catch {
+    return { key, top: true };
+  }
+}
 
 const Layout = ({
   children,
@@ -22,6 +32,16 @@ const Layout = ({
   focusMode?: boolean;
 }) => {
   const dock = useDockNavigation();
+  const { user } = useAuth();
+  const preferenceKey = 'econnotes:desktop-navigation:' + (user?.id ?? 'guest');
+  const [preference, setPreference] = useState(() => readNavigation(preferenceKey));
+  const horizontal = !dock && (preference.key === preferenceKey ? preference : readNavigation(preferenceKey)).top;
+  const toggleNavigation = () => {
+    setPreference({ key: preferenceKey, top: !horizontal });
+    try {
+      localStorage.setItem(preferenceKey, horizontal ? 'rail' : 'top');
+    } catch { /* Navigation remains usable with browser storage blocked. */ }
+  };
   const { config } = useSiteConfig();
   const { pathname } = useLocation();
   const seasonalTheme = getSeasonalTheme(config.theme.seasonalMode || 'default');
@@ -47,7 +67,7 @@ const Layout = ({
   }
 
   return (
-    <div data-navigation={dock ? 'dock' : 'rail'} className="econ-app-shell min-h-[100dvh] bg-background relative overflow-x-clip selection:bg-primary/20">
+    <div data-navigation={dock ? 'dock' : horizontal ? 'top' : 'rail'} className="econ-app-shell min-h-[100dvh] bg-background relative overflow-x-clip selection:bg-primary/20">
       {/* Subtle Light/Dark Ambient Canvas Backdrop */}
       <div className="econ-app-ambient pointer-events-none fixed inset-0 z-0 overflow-hidden" aria-hidden="true">
         <div
@@ -74,12 +94,12 @@ const Layout = ({
       {/* The dashboard renders the wheel beside its other activities. */}
       {pathname !== '/' && <MondayWheelPopup />}
 
-      {/* Full-Height Left Navigation Sidebar (Desktop) & Slide-Over Drawer (Mobile) */}
-      <Sidebar dock={dock} />
+      {!horizontal && <Sidebar dock={dock} />}
 
-      {/* Right Main Column: Header + Content + Footer */}
-      <div className={cn('econ-app-column relative z-10 flex min-h-[100dvh] flex-col', !dock && 'md:pl-[17.25rem]')}>
-        <Header dock={dock} />
+      <div className={cn('econ-app-column relative z-10 flex min-h-[100dvh] flex-col', !dock && !horizontal && 'md:pl-[17.25rem]')}>
+        <Header dock={dock} onToggleNavigation={toggleNavigation}>
+          {horizontal && <Sidebar dock={false} horizontal />}
+        </Header>
 
         <main
           className={cn(

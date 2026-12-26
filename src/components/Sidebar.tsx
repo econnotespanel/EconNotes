@@ -2,7 +2,7 @@ import './mobileGlass.css';
 import WinterSnow from './WinterSnow';
 import { WinterGarland } from './WinterFrame';
 import { useAuth } from '@/contexts/AuthContext';
-import { useNavigate, useLocation } from 'react-router-dom';
+import { Link, useNavigate, useLocation } from 'react-router-dom';
 import {
   Dialog,
   DialogContent,
@@ -12,6 +12,8 @@ import {
 } from '@/components/ui/dialog';
 import {
   Home,
+  CalendarDays,
+  ChevronDown,
   CirclePlay,
   FileText,
   Megaphone,
@@ -30,6 +32,10 @@ import {
   Gift,
   BookOpen,
 } from 'lucide-react';
+import {
+  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
+import { home as journalPath } from '@/lib/studyDay';
 import { Button } from '@/components/ui/button';
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { cn } from '@/lib/utils';
@@ -52,7 +58,124 @@ type LinkItem = {
   tagLabel?: string;
 };
 
-const Sidebar = ({ dock }: { dock: boolean }) => {
+function currentPath(path: string, pathname: string) {
+  if (path === '/study' && (pathname === journalPath || pathname.startsWith(journalPath + '/'))) return false;
+  return pathname === path || pathname.startsWith(path + '/');
+}
+
+function TopNavigation({ items, onPro }: { items: LinkItem[]; onPro: () => void }) {
+  const { pathname, hash } = useLocation();
+  const primary = ['/', '/notes', '/study', journalPath];
+  const shortcuts = items.filter((item) => primary.includes(item.path));
+  const other = items.filter((item) => !primary.includes(item.path));
+  const unread = other.reduce((sum, item) => sum + (item.badge || 0), 0);
+  const active =
+    other.some((item) => currentPath(item.path, pathname)) ||
+    (pathname === '/profile' && hash === '#ayarlar');
+  const linkStyle =
+    'relative inline-flex h-10 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl px-2 text-[13px] font-semibold tracking-[-.015em] transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring lg:px-3';
+  const selected =
+    'bg-primary/10 text-primary after:absolute after:inset-x-3 after:-bottom-3.5 after:h-[3px] after:rounded-t-full after:bg-primary';
+  const actionStyle =
+    'min-h-10 cursor-pointer gap-3 rounded-xl px-3 text-[13px] font-medium focus:bg-muted focus:text-foreground aria-[current=page]:bg-primary/10 aria-[current=page]:text-primary';
+  return (
+    <nav aria-label="Ana menü" className="flex shrink-0 items-center gap-0.5 lg:gap-1">
+      {shortcuts.map(({ label, path, icon: Icon, tourId }) => (
+        <Link
+          key={path}
+          to={path}
+          data-tour={tourId}
+          aria-label={label}
+          title={label}
+          aria-current={currentPath(path, pathname) ? 'page' : undefined}
+          className={cn(
+            linkStyle,
+            currentPath(path, pathname) ? selected : 'text-muted-foreground hover:text-foreground',
+          )}
+        >
+          <Icon aria-hidden className={cn('size-[17px] shrink-0', path !== '/' && 'hidden lg:block')} />
+          {path === '/' ? (
+            <span className="hidden xl:inline">{label}</span>
+          ) : path === '/study' ? (
+            <>
+              <span className="hidden min-[1380px]:inline">Çalışma Stüdyosu</span>
+              <span className="min-[1380px]:hidden">Stüdyo</span>
+            </>
+          ) : path === journalPath ? (
+            <span>
+              Final<span className="hidden lg:inline"> Merkezi</span>
+            </span>
+          ) : (
+            label
+          )}
+        </Link>
+      ))}
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <button
+            type="button"
+            data-tour="sidebar-nav-comms"
+            className={cn(
+              linkStyle,
+              'data-[state=open]:bg-muted',
+              active ? selected : 'text-muted-foreground hover:text-foreground',
+            )}
+          >
+            Diğer <ChevronDown aria-hidden className="size-3.5" />
+            {unread > 0 && (
+              <span className="absolute right-0 top-1 size-2 rounded-full bg-rose-500">
+                <span className="sr-only">{unread} okunmamış</span>
+              </span>
+            )}
+          </button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent
+          align="end"
+          sideOffset={12}
+          className="z-[72] max-h-[var(--radix-dropdown-menu-content-available-height)] w-64 overflow-y-auto rounded-2xl bg-card p-2 shadow-xl"
+        >
+          {other.map(({ path, label, icon: Icon, badge, tourId }) => (
+            <DropdownMenuItem key={path} asChild className={actionStyle}>
+              <Link
+                to={path}
+                data-tour={tourId}
+                aria-current={currentPath(path, pathname) ? 'page' : undefined}
+              >
+                <Icon className="size-4 text-muted-foreground" />
+                {label}
+                {!!badge && (
+                  <span className="ml-auto rounded-full bg-rose-500 px-1.5 text-[11px] text-white">
+                    {badge > 99 ? '99+' : badge}
+                  </span>
+                )}
+              </Link>
+            </DropdownMenuItem>
+          ))}
+          <DropdownMenuSeparator />
+          <DropdownMenuItem
+            className={actionStyle}
+            onSelect={() => window.dispatchEvent(new Event('econnotes:play-intro'))}
+          >
+            <CirclePlay className="size-4" />
+            Tanıtım videosu
+          </DropdownMenuItem>
+          <DropdownMenuItem className={actionStyle} onSelect={onPro}>
+            <Crown className="size-4 text-amber-500" />
+            EconNotes Pro
+          </DropdownMenuItem>
+          <DropdownMenuItem className={actionStyle} asChild>
+            <Link to="/profile#ayarlar">
+              <Settings className="size-4" />
+              Ayarlar<span className="ml-auto text-xs text-muted-foreground">{APP_VERSION}</span>
+            </Link>
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </nav>
+  );
+}
+
+const Sidebar = ({ dock, horizontal = false }: { dock: boolean; horizontal?: boolean }) => {
   const { isAdmin, user } = useAuth();
   const { isPageEnabled, config } = useSiteConfig();
   const seasonalTheme = getSeasonalTheme(config.theme.seasonalMode || 'default');
@@ -198,6 +321,7 @@ const Sidebar = ({ dock }: { dock: boolean }) => {
 
   const tools: LinkItem[] = [
     { label: 'Çalışma Stüdyosu', icon: GraduationCap, path: '/study', tourId: 'sidebar-nav-study', isNew: true },
+    { label: 'Final Merkezi', icon: CalendarDays, path: journalPath },
     { label: 'KPSS Merkezi', icon: Target, path: '/kpss', tagLabel: 'EconKPSS' },
     { label: 'Canlı Ders', icon: Video, path: '/live-class' },
     { label: 'Akademik Asistan', icon: Bot, path: '/assistant' },
@@ -208,14 +332,11 @@ const Sidebar = ({ dock }: { dock: boolean }) => {
     { label: 'Destek Merkezi', icon: LifeBuoy, path: '/support', tourId: 'sidebar-nav-support', isBeta: true, badge: unreadSupport },
   ];
 
-  const visible = (items: LinkItem[]) => items.filter((l) => isAdmin || isPageEnabled(l.path));
+  const visible = (items: LinkItem[]) => items.filter((l) => isAdmin || isPageEnabled(l.path === journalPath ? '/study' : l.path));
 
   const renderItem = (link: LinkItem, isFirst = false) => {
     const Icon = link.icon;
-    const active =
-      link.path === '/'
-        ? location.pathname === '/'
-        : location.pathname === link.path || location.pathname.startsWith(link.path + '/');
+    const active = currentPath(link.path, location.pathname);
 
     return (
       <button
@@ -349,6 +470,9 @@ const Sidebar = ({ dock }: { dock: boolean }) => {
 
   return (
     <>
+      {horizontal ? (
+        <TopNavigation items={visible([...primary, ...tools, ...account])} onPro={() => setProModalOpen(true)} />
+      ) : <>
       {/* Mobile Backdrop — sits cleanly above bottom nav so drawer is completely independent */}
       <div
         aria-hidden="true"
@@ -416,7 +540,7 @@ const Sidebar = ({ dock }: { dock: boolean }) => {
 
         {/* Scrollable Navigation Sections */}
         <div className="econ-menu-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pt-5 pb-4 [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden">
-          <nav className="flex flex-col" aria-label="Sol navigasyon">
+          <nav className="flex flex-col" aria-label="Bölümler">
             <Section title="Panel" items={visible(primary)} showHeading={false} isFirstSection />
             <Section title="Araçlar" items={visible(tools)} />
             <Section title="Hesap" items={visible(account)} />
@@ -481,6 +605,7 @@ const Sidebar = ({ dock }: { dock: boolean }) => {
           </div>
         </div>
       </aside>
+      </>}
 
       {/* EconNotes Pro / Avantajlar Modal */}
       <Dialog open={proModalOpen} onOpenChange={setProModalOpen}>
