@@ -1,3 +1,4 @@
+import { drawIllustration, illustrationFor } from './lessonIllustration';
 import {
   artworkNames,
   exampleState,
@@ -797,6 +798,17 @@ export function renderArtwork(c: C, f: FigureFrame, kind: Motif, p: number, t: n
   c.save();
   c.lineJoin = 'round';
   c.lineCap = 'round';
+  // Keep the interactive charts. Give otherwise generic scenes a diagram
+  // based on the sentence being spoken, including money markets and rates.
+  if (kind === 'book' || kind === 'history') {
+    const visual = illustrationFor(f.scene, f.sentenceIndex);
+    if (['money', 'bank', 'years', 'ratio', 'formula', 'linear', 'market', 'normal'].includes(visual.kind)) {
+      c.translate(24, 27);
+      drawIllustration(c, f.scene, f.sentenceIndex, f.poster || f.reduceMotion ? 1 : t);
+      c.restore();
+      return;
+    }
+  }
   const entries = direction(f.scene).entries;
   if (!f.poster && entries.length >= 2) {
     c.save();
@@ -951,7 +963,7 @@ function subtitle(c: C, f: StageFrame, line: string) {
     const y = top + j * (size + 9);
     text(c, r, 960, y, size, '#D3DCF1', 600, 'center', 1730);
     const local = f.charInSentence - offset;
-    if (local >= 0 && local < r.length && c.measureText(r).width < 1710) {
+    if (!f.reduceMotion && local >= 0 && local < r.length && c.measureText(r).width < 1710) {
       const here = [...r.matchAll(/\S+/g)].find((m) => m.index! <= local && m.index! + m[0].length > local);
       if (here) {
         const left = 960 - c.measureText(r).width / 2 + c.measureText(r.slice(0, here.index)).width;

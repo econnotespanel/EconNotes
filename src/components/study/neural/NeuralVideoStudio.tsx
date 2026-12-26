@@ -66,7 +66,6 @@ import {
   connectRecordingAudio,
   discoverTurkishVoices,
   playSceneConversationally,
-  preloadAssignedNeuralVoices,
   previewSpeakerVoice,
   stopVoicePreview,
   selectVoicesForSpeakers,
@@ -107,7 +106,7 @@ export interface NeuralVideoStudioProps {
   onReport?: () => void;
 }
 
-type StudioLayoutMode = 'standard' | 'whiteboard' | 'focus';
+type StudioLayoutMode = import('../video/renderStage').StageLayoutMode;
 type DrawerTab = 'text' | 'chapters' | 'notes' | 'voices';
 type ActiveOverlay = null | 'wrapup' | 'lab' | 'map' | 'srs' | 'search' | 'a11y';
 
@@ -123,6 +122,7 @@ const SPEED_OPTIONS = [0.85, 1, 1.15, 1.25, 1.5, 1.75];
 
 const LAYOUT_OPTIONS: Array<{ id: StudioLayoutMode; label: string }> = [
   { id: 'standard', label: 'Görsel ders' },
+  { id: 'worked', label: 'Çözümlü tahta' },
   { id: 'whiteboard', label: 'Koyu Tahta' },
   { id: 'focus', label: 'Odak' },
 ];
@@ -182,7 +182,7 @@ const VideoPlayer: React.FC<NeuralVideoStudioProps & { studio: StudioContent }> 
   const [activeSceneIndex, setActiveSceneIndex] = useState(resume.index);
   const [seekVersion, setSeekVersion] = useState(0);
   const [scrubbing, setScrubbing] = useState(false);
-  const [captionsOnly, setCaptionsOnly] = useState(false);
+  const [voiceFailed, setVoiceFailed] = useState(false);
   const [completedScenes, setCompletedScenes] = useState<Set<number>>(() => {
     try {
       const raw = localStorage.getItem(`econnotes_completed_scenes_${material.id}`);
@@ -210,7 +210,8 @@ const VideoPlayer: React.FC<NeuralVideoStudioProps & { studio: StudioContent }> 
   const [preferredDenizVoice, setPreferredDenizVoice] = useState(
     guide?.guideVoice === 'warm' ? WARM_NARRATOR : '',
   );
-  const warnedVoice = useRef(false);
+  const usingBrowserVoice = useRef(false);
+  const cancelledRecording = useRef(false);
   const [preferredBarisVoice, setPreferredBarisVoice] = useState('');
   const [vitsStatus, setVitsStatus] = useState<VitsEngineStatus>({
     state: 'idle',
@@ -390,11 +391,6 @@ const VideoPlayer: React.FC<NeuralVideoStudioProps & { studio: StudioContent }> 
     }
   }, [a11y]);
 
-  useEffect(() => {
-    if (a11y.lowDataMode || preferredDenizVoice === WARM_NARRATOR) return;
-    preloadAssignedNeuralVoices(voiceAssignments);
-  }, [voiceAssignments, a11y.lowDataMode, preferredDenizVoice]);
-
   const stopSpeech = useCallback(() => {
     if (stopSpeechRef.current) {
       try {
@@ -420,6 +416,7 @@ const VideoPlayer: React.FC<NeuralVideoStudioProps & { studio: StudioContent }> 
       finished.current = false;
       savedScene.current = clamped;
       sceneClockRef.current = clampedTime;
+      setVoiceFailed(false);
       setSeekVersion(current => current + 1);
       setIsPlaying(autoPlay);
       setActiveSceneIndex(clamped);
@@ -452,7 +449,8 @@ const VideoPlayer: React.FC<NeuralVideoStudioProps & { studio: StudioContent }> 
     lastCharRef.current = pos.charInSentence;
     setLiveSpeaker(activeScene.sentenceSpeakers[pos.sentenceIndex] || activeScene.speaker);
 
-    setCaptionsOnly(false);
+    setVoiceFailed(false);
+    usingBrowserVoice.current = false;
     const stopFn = playSceneConversationally({
       scene: activeScene,
       nextScene: a11y.lowDataMode ? undefined : scenes[activeSceneIndex + 1],
@@ -464,16 +462,27 @@ const VideoPlayer: React.FC<NeuralVideoStudioProps & { studio: StudioContent }> 
       preferCloudNeural: !a11y.lowDataMode && !offline,
       startSentenceIndex: pos.sentenceIndex,
       startChar: pos.charInSentence,
+      pauseOnVoiceFailure: true,
       onVoiceUnavailable: () => {
         if (cancelled) return;
-        setCaptionsOnly(true);
+        setVoiceFailed(true);
+        setIsPlaying(false);
         setShowSubtitles(true);
-        if (warnedVoice.current) return;
-        warnedVoice.current = true;
-        toast.info('Seçilen ses kullanılamıyor. Altyazılar açık. Ses & Mod bölümünden farklı bir anlatıcı seçebilirsin.');
+        const recorder = mediaRecorderRef.current;
+        if (recorder?.state === 'recording') recorder.pause();
+      },
+      onBrowserSpeech: () => {
+        if (cancelled) return;
+        usingBrowserVoice.current = true;
+        const recorder = mediaRecorderRef.current;
+        if (recorder && recorder.state !== 'inactive') {
+          cancelledRecording.current = true;
+          recorder.stop();
+          toast.error('Tarayıcı sesi WebM dosyasına eklenemedi. Sesli kayıt için bir stüdyo sesi seç.');
+        }
       },
       onSpeakerChange: (spk) => {
-        if (!cancelled) setLiveSpeaker(spk);
+        if (!cancelled) { usingBrowserVoice.current = false; setLiveSpeaker(spk); }
       },
       onBoundaryProgress: (sentIdx, charIdx) => {
         if (cancelled) return;
@@ -778,11 +787,17 @@ const VideoPlayer: React.FC<NeuralVideoStudioProps & { studio: StudioContent }> 
       return;
     }
 
+    if (!silent && running && usingBrowserVoice.current) {
+      toast.info('Tarayıcı sesi kaydedilemiyor. Sesli kayıt için bir stüdyo sesi seç.');
+      return;
+    }
     if (!MediaRecorder.isTypeSupported('video/webm')) {
       toast.info('Bu tarayıcı WebM kaydını desteklemiyor.');
       return;
     }
-    if (!window.confirm('WebM kaydı oynatma sırasında oluşturulur. Stüdyo sesleri desteklenen cihazlarda kayda eklenir. Tarayıcı seslendirmesi kaydedilemez. Altyazılar açıkken kaydetmeni öneririz.')) return;
+    if (!window.confirm(silent ? 'Ses kapalı. WebM kaydına sessiz devam edilsin mi?'
+      : 'WebM kaydına stüdyo sesi eklenecek. Tarayıcı sesine geçilirse kayıt iptal edilir. Başlatılsın mı?')) return;
+    unlockStudioAudio();
     let release: (() => void) | undefined;
     try {
       const stream = canvas.captureStream(30);
@@ -791,6 +806,12 @@ const VideoPlayer: React.FC<NeuralVideoStudioProps & { studio: StudioContent }> 
         disconnect?.();
         stream.getTracks().forEach(tr => tr.stop());
       };
+      if (!disconnect && !silent) {
+        release();
+        toast.error('Ses kanalı açılamadı. Dersi başlatıp tekrar dene.');
+        return;
+      }
+      cancelledRecording.current = false;
       const preferred = disconnect ? 'video/webm;codecs=vp9,opus' : 'video/webm;codecs=vp9';
       const mimeType = MediaRecorder.isTypeSupported(preferred) ? preferred : 'video/webm';
       const recorder = new MediaRecorder(stream, { mimeType, videoBitsPerSecond: 6_000_000 });
@@ -806,6 +827,7 @@ const VideoPlayer: React.FC<NeuralVideoStudioProps & { studio: StudioContent }> 
         release?.();
         const blob = new Blob(recordedChunksRef.current, { type: 'video/webm' });
         recordedChunksRef.current = [];
+        if (cancelledRecording.current) return;
         if (blob.size < 1024) {
           toast.error('Kaydedilecek görüntü bulunamadı. Videoyu birkaç saniye oynatıp tekrar dene.');
           return;
@@ -968,6 +990,11 @@ const VideoPlayer: React.FC<NeuralVideoStudioProps & { studio: StudioContent }> 
 
         {/* Üst Hızlı Akademik Araçlar */}
         <div className="flex shrink-0 items-center gap-1">
+          <Button type="button" size="sm" variant="ghost" aria-label="Çözümlü tahta" aria-pressed={layoutMode === 'worked'}
+            title="Çözümlü tahta" onClick={() => setLayoutMode(mode => mode === 'worked' ? 'standard' : 'worked')}
+            className="h-9 gap-1.5 rounded-lg border border-cyan-300/20 px-2 text-cyan-200 hover:bg-cyan-300/10 aria-pressed:bg-cyan-300/20">
+            <Layout className="h-4 w-4" /><span className="hidden text-xs sm:inline">Çözümlü tahta</span>
+          </Button>
           <Button type="button" size="icon" variant="ghost" aria-label="Anlatıcı sesi ve ayarlar"
             onClick={openVoiceSettings} className="h-9 w-auto gap-2 px-2 text-blue-200 hover:bg-white/10">
             <Headphones /><span className="hidden sm:inline text-xs">Anlatıcı</span>
@@ -1185,10 +1212,13 @@ const VideoPlayer: React.FC<NeuralVideoStudioProps & { studio: StudioContent }> 
               <button onClick={() => jumpToScene(0)} className="underline underline-offset-4">Baştan oynat</button>
             </div>
           )}
-          {captionsOnly && !silent && (
-            <button type="button" onClick={openVoiceSettings} className="shrink-0 py-2 text-xs text-amber-200">
-              Ses kullanılamıyor · Altyazıyla devam ediliyor · Ses seç
-            </button>
+          {voiceFailed && !silent && (
+            <div role="alert" className="mt-2 flex w-full shrink-0 flex-wrap items-center justify-center gap-x-3 gap-y-1 rounded-xl border border-amber-300/20 bg-amber-300/5 px-3 py-2 text-xs text-amber-100">
+              <span>Ses başlatılamadı. Ders duraklatıldı.</span>
+              <button type="button" onClick={togglePlay} className="rounded-lg bg-amber-200 px-3 py-2 font-semibold text-slate-950">Tekrar dene</button>
+              <button type="button" onClick={openVoiceSettings} className="py-2 underline">Ses seç</button>
+              <button type="button" onClick={() => { setIsMuted(true); setShowSubtitles(true); togglePlay(); }} className="py-2 underline">Altyazıyla devam et</button>
+            </div>
           )}
           </div>
           <div className="hidden h-full min-h-0 w-full flex-1 max-lg:flex landscape:max-lg:max-w-[39%]">{(!drawerOpen || drawerTab !== 'text') && transcript}</div>
@@ -1328,7 +1358,7 @@ const VideoPlayer: React.FC<NeuralVideoStudioProps & { studio: StudioContent }> 
                     <select
                       aria-label="Anlatıcı sesi"
                       value={preferredDenizVoice}
-                      onChange={(e) => { stopVoicePreview(); warnedVoice.current = false; setPreferredDenizVoice(e.target.value); }}
+                      onChange={(e) => { stopVoicePreview(); setPreferredDenizVoice(e.target.value); }}
                       className="w-full rounded-lg border border-white/15 bg-[#0a1226] px-2.5 py-2 text-xs text-white"
                     >
                       <option value={WARM_NARRATOR}>Deniz · Sıcak ve canlı</option>
@@ -1403,7 +1433,7 @@ const VideoPlayer: React.FC<NeuralVideoStudioProps & { studio: StudioContent }> 
                       <Layout className="h-3.5 w-3.5 text-emerald-400" />
                       Sahne Düzeni
                     </p>
-                    <div className="grid grid-cols-3 gap-1.5">
+                    <div className="grid grid-cols-2 gap-1.5">
                       {LAYOUT_OPTIONS.map((opt) => (
                         <button
                           key={opt.id}
@@ -1595,7 +1625,7 @@ const VideoPlayer: React.FC<NeuralVideoStudioProps & { studio: StudioContent }> 
               variant="ghost"
               onClick={() =>
                 setLayoutMode((m) =>
-                  m === 'standard' ? 'whiteboard' : m === 'whiteboard' ? 'focus' : 'standard',
+                  LAYOUT_OPTIONS[(LAYOUT_OPTIONS.findIndex(o => o.id === m) + 1) % LAYOUT_OPTIONS.length].id,
                 )
               }
               title="Sahne Düzenini Değiştir"

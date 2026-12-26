@@ -258,7 +258,7 @@ export function visemeFromTurkishChar(ch: string): { viseme: Viseme; open: numbe
 }
 
 export function waitForBrowserVoicesReady(timeoutMs = 500): Promise<void> {
-  if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
+  if (typeof window === 'undefined' || !window.speechSynthesis?.getVoices) {
     return Promise.resolve();
   }
   const existing = window.speechSynthesis.getVoices() || [];
@@ -284,7 +284,7 @@ export function waitForBrowserVoicesReady(timeoutMs = 500): Promise<void> {
 
 /**
  * 22.05 kHz VITS Derin Sinir Ağı Türkçe Stüdyo seslerini en üst öncelikle sunar;
- * eski robotik SAPI5 (Tolga/Desktop/eSpeak) seslerini kesin olarak eler.
+ * masaüstü seslerini çevrimdışı kullanım için yedekte tutar.
  */
 export function discoverTurkishVoices(): VoiceOption[] {
   const vitsOptions: VoiceOption[] = VITS_TURKISH_VOICES.map(v => ({
@@ -301,17 +301,13 @@ export function discoverTurkishVoices(): VoiceOption[] {
     lengthScale: v.defaultLengthScale,
   }));
 
-  if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
+  if (typeof window === 'undefined' || !window.speechSynthesis?.getVoices) {
     return vitsOptions;
   }
 
   const all = window.speechSynthesis.getVoices() || [];
-  const trVoices = all.filter(
-    v =>
-      (/^tr([-_]|$)/i.test(v.lang) ||
-        /turkish|türkçe|emel|ahmet|yelda|cem|filiz/i.test(v.name)) &&
-      // Eski robotik masaüstü SAPI5 / eSpeak ve tekdüze eski Google TTS seslerini varsayılan dışı tut
-      !/tolga|espeak|desktop|sapi/i.test(v.name),
+  const trVoices = all.filter(v =>
+    /^tr([-_]|$)/i.test(v.lang) || /turkish|türkçe|emel|ahmet|yelda|cem|filiz/i.test(v.name),
   );
 
   const browserOptions: VoiceOption[] = trVoices.map(v => {
@@ -330,6 +326,7 @@ export function discoverTurkishVoices(): VoiceOption[] {
       quality = 'cloud';
     }
 
+    if (/tolga|espeak|desktop|sapi/i.test(n)) score = 25;
     let gender: VoiceOption['gender'] = 'neutral';
     if (/emel|yelda|filiz|zeynep|seda|ayşe|female|kadın|google türkçe/.test(n)) {
       gender = 'female';
@@ -411,7 +408,9 @@ export function selectVoicesForSpeakers(
   preferredBarisId?: string,
   localOnly = false,
 ): Record<Speaker, SpeakerVoiceAssignment> {
-  const pool = options.length > 0 ? options : discoverTurkishVoices();
+  const pool = (options.length ? options : discoverTurkishVoices()).filter(
+    option => !localOnly || option.engine !== 'browser' || option.voice?.localService,
+  );
 
   const manualDeniz = preferredDenizId ? pool.find(o => o.id === preferredDenizId) : undefined;
   const manualBaris = preferredBarisId ? pool.find(o => o.id === preferredBarisId) : undefined;
@@ -603,7 +602,7 @@ async function fetchStudioNeuralTts(spokenText: string, speaker: Speaker, warm =
         warmRetryAt = Date.now() + 5 * 60_000;
         return null;
       }
-      if (error || !data || data.fallback || typeof data.audioBase64 !== 'string') {
+      if (error || !data || data.fallback || typeof data.audioBase64 !== 'string' || !data.audioBase64.trim()) {
         if (data?.fallback || ++cloudTtsFailures >= 2) cloudRetryAt = Date.now() + 60000;
         return null;
       }
@@ -652,6 +651,11 @@ async function synthesizeTurnAudio(
     }
   }
 
+  // Warm narration can run on machines without a system Turkish voice.
+  // Do not start a model download in offline / data-saving mode.
+  if (assign.narration === 'warm' && !assign.voice && !assign.localOnly && preferCloudNeural) {
+    return synthesizeVitsTurkishTurn(turn.spokenSentences, 'tr_TR-eren-fluid');
+  }
   if (assign.engine === 'vits-neural' && assign.vitsVoiceId) {
     return await synthesizeVitsTurkishTurn(
       turn.spokenSentences,
@@ -723,7 +727,7 @@ export async function previewSpeakerVoice(
     }
   }
 
-  if ('speechSynthesis' in window && (!assignment.localOnly || assignment.voice?.localService)) {
+  if (window.speechSynthesis && typeof SpeechSynthesisUtterance !== 'undefined' && (!assignment.localOnly || assignment.voice?.localService)) {
     browserPreview = true;
     const utter = new SpeechSynthesisUtterance(sampleText);
     utter.lang = assignment.voice?.lang || 'tr-TR';
@@ -747,6 +751,9 @@ export interface PlaySceneSpeechOptions {
   startChar?: number;
   currentVolume?: () => number;
   onVoiceUnavailable?: () => void;
+  // A studio player can pause for a decision. Caption-only clients keep their default.
+  pauseOnVoiceFailure?: boolean;
+  onBrowserSpeech?: () => void;
   onSpeakerChange?: (speaker: Speaker) => void;
   onBoundaryProgress: (sentenceIndex: number, charInSentence: number, boundaryHit: boolean) => void;
   onAudioEnergy?: (mouthOpen: number, viseme: Viseme) => void;
@@ -1157,23 +1164,28 @@ export function playSceneConversationally(opts: PlaySceneSpeechOptions): () => v
     tick();
   };
 
+  const captionsOnly = (turn: SpeakerTurn, tIdx: number) => {
+    if (cancelled) return;
+    browserUnavailable = true;
+    opts.onVoiceUnavailable?.();
+    if (!opts.pauseOnVoiceFailure && !cancelled) readSilently(turn, tIdx);
+  };
+
   const speakTurnViaBrowserFallback = async (turn: SpeakerTurn, tIdx: number) => {
     if (cancelled) return;
-    const captionsOnly = () => {
-      browserUnavailable = true;
-      opts.onVoiceUnavailable?.();
-      readSilently(turn, tIdx);
-    };
-    if (!synth || browserUnavailable || typeof SpeechSynthesisUtterance === 'undefined') return captionsOnly();
+    if (!synth || browserUnavailable || typeof SpeechSynthesisUtterance === 'undefined') return captionsOnly(turn, tIdx);
     await waitForBrowserVoicesReady(350);
     if (cancelled) return;
 
     const assignment = assignments[turn.speaker] || assignments.Deniz;
-    const candidates = assignment.voice ? [] : discoverTurkishVoices().filter(v => v.engine === 'browser'
-      && (!assignment.localOnly || v.voice?.localService));
-    const chosenVoice = assignment.voice || (assignment.narration === 'warm'
-      ? candidates.find(v => v.gender === 'female')?.voice : undefined) || candidates[0]?.voice;
-    if (!chosenVoice && (assignment.narration === 'warm' || assignment.localOnly)) return captionsOnly();
+    const candidates = discoverTurkishVoices().filter(v => v.engine === 'browser' && v.voice
+      && (!assignment.localOnly || v.voice.localService));
+    const primary = (assignment.voice && (!assignment.localOnly || assignment.voice.localService)
+      ? assignment.voice : null) || (assignment.narration === 'warm'
+        ? candidates.find(v => v.gender === 'female')?.voice : undefined) || candidates[0]?.voice;
+    if (!primary && (assignment.localOnly || synth.getVoices().length)) return captionsOnly(turn, tIdx);
+    const other = candidates.filter(v => v.voice !== primary && (!primary?.voiceURI || v.voice?.voiceURI !== primary.voiceURI));
+    const backup = (other.find(v => v.voice?.localService) || other[0])?.voice;
 
     // SpeechSynthesis cannot seek. Start at the containing word and keep the
     // original sentence coordinates for highlighting and subsequent seeks.
@@ -1182,67 +1194,73 @@ export function playSceneConversationally(opts: PlaySceneSpeechOptions): () => v
     const parts = turn.spokenSentences.slice(from);
     if (skip) parts[0] = normalizeForTurkishSpeech(turn.displaySentences[from].slice(skip));
     const joinedSpoken = parts.join(' ');
-    const utter = new SpeechSynthesisUtterance(joinedSpoken);
-    utter.lang = chosenVoice?.lang || 'tr-TR';
-    if (chosenVoice) utter.voice = chosenVoice;
-    utter.pitch = assignment.pitch;
-    const phrasing = lessonPhrasing(turn.displaySentences.slice(from).join(' '));
-    utter.rate = Math.max(0.65, Math.min(2, assignment.baseRate * playbackSpeed * phrasing.rate));
-    utter.volume = volumeNow();
+    const attempt = (chosenVoice?: SpeechSynthesisVoice) => {
+      if (cancelled) return;
+      const utter = new SpeechSynthesisUtterance(joinedSpoken);
+      utter.lang = chosenVoice?.lang || 'tr-TR';
+      if (chosenVoice) utter.voice = chosenVoice;
+      utter.pitch = assignment.pitch;
+      const phrasing = lessonPhrasing(turn.displaySentences.slice(from).join(' '));
+      utter.rate = Math.max(0.65, Math.min(2, assignment.baseRate * playbackSpeed * phrasing.rate));
+      utter.volume = volumeNow();
 
-    let cursor = 0;
-    const bounds = parts.map((part, i) => {
-      const begin = cursor;
-      cursor += part.length + 1;
-      return { begin, length: part.length, index: turn.sentenceIndices[from + i],
-        offset: i ? 0 : skip, display: turn.displaySentences[from + i].length };
-    });
-    let settled = false;
-    let started = false;
-    let anchor = 0;
-    let anchorTime = 0;
-    const emit = (position: number, boundary: boolean) => {
-      const seg = bounds.find(b => position <= b.begin + b.length) || bounds[bounds.length - 1];
-      const ratio = Math.min(1, Math.max(0, (position - seg.begin) / Math.max(1, seg.length)));
-      onBoundaryProgress(seg.index, seg.offset + ratio * (seg.display - seg.offset), boundary);
-    };
-    const finish = (failed: boolean) => {
-      if (settled || cancelled) return;
-      settled = true;
-      window.clearTimeout(watchdog);
-      if (rafEnergyId !== null) cancelAnimationFrame(rafEnergyId);
-      rafEnergyId = null;
-      if (failed) {
-        synth.cancel();
-        captionsOnly();
-      } else scheduleNextTurn(tIdx);
-    };
-    // Some mobile engines never emit word boundaries, or fail without onerror.
-    const start = () => {
-      if (cancelled || settled || started) return;
-      started = true;
-      anchorTime = performance.now();
-      armWatchdog(() => finish(true), 5500 + joinedSpoken.length * 180 / utter.rate);
-      const interpolate = () => {
-        if (cancelled || settled) return;
-        const estimated = anchor + (performance.now() - anchorTime) * 0.0134 * utter.rate;
-        emit(Math.min(joinedSpoken.length - 1, estimated), false);
-        rafEnergyId = requestAnimationFrame(interpolate);
+      let cursor = 0;
+      const bounds = parts.map((part, i) => {
+        const begin = cursor;
+        cursor += part.length + 1;
+        return { begin, length: part.length, index: turn.sentenceIndices[from + i],
+          offset: i ? 0 : skip, display: turn.displaySentences[from + i].length };
+      });
+      let settled = false;
+      let started = false;
+      let anchor = 0;
+      let anchorTime = 0;
+      const emit = (position: number, boundary: boolean) => {
+        const seg = bounds.find(b => position <= b.begin + b.length) || bounds[bounds.length - 1];
+        const ratio = Math.min(1, Math.max(0, (position - seg.begin) / Math.max(1, seg.length)));
+        onBoundaryProgress(seg.index, seg.offset + ratio * (seg.display - seg.offset), boundary);
       };
-      interpolate();
+      const finish = (failed: boolean) => {
+        if (settled || cancelled) return;
+        settled = true;
+        window.clearTimeout(watchdog);
+        if (rafEnergyId !== null) cancelAnimationFrame(rafEnergyId);
+        rafEnergyId = null;
+        if (failed) {
+          synth.cancel();
+          if (!started && backup && chosenVoice !== backup) attempt(backup);
+          else captionsOnly(turn, tIdx);
+        } else scheduleNextTurn(tIdx);
+      };
+      // Some mobile engines never emit word boundaries, or fail without onerror.
+      const start = () => {
+        if (cancelled || settled || started) return;
+        started = true;
+        opts.onBrowserSpeech?.();
+        anchorTime = performance.now();
+        armWatchdog(() => finish(true), 5500 + joinedSpoken.length * 180 / utter.rate);
+        const interpolate = () => {
+          if (cancelled || settled) return;
+          const estimated = anchor + (performance.now() - anchorTime) * 0.0134 * utter.rate;
+          emit(Math.min(joinedSpoken.length - 1, estimated), false);
+          rafEnergyId = requestAnimationFrame(interpolate);
+        };
+        interpolate();
+      };
+      utter.onstart = start;
+      utter.onboundary = ev => {
+        if (cancelled || settled || !Number.isFinite(ev.charIndex)) return;
+        start();
+        anchor = ev.charIndex;
+        anchorTime = performance.now();
+        emit(anchor, true);
+      };
+      utter.onend = () => finish(!started);
+      utter.onerror = () => finish(true);
+      armWatchdog(() => synth.speaking ? start() : finish(true), 3500);
+      try { synth.speak(utter); } catch { finish(true); }
     };
-    utter.onstart = start;
-    utter.onboundary = ev => {
-      if (cancelled || settled || !Number.isFinite(ev.charIndex)) return;
-      start();
-      anchor = ev.charIndex;
-      anchorTime = performance.now();
-      emit(anchor, true);
-    };
-    utter.onend = () => finish(false);
-    utter.onerror = () => finish(true);
-    armWatchdog(() => synth.speaking ? start() : finish(true), 3500);
-    try { synth.speak(utter); } catch { finish(true); }
+    attempt(primary);
   };
 
   const speakTurnAt = async (tIdx: number) => {
@@ -1273,12 +1291,12 @@ export function playSceneConversationally(opts: PlaySceneSpeechOptions): () => v
 
     if (clip) {
       prefetchTurn(tIdx + 1);
-      const ok = await playTurnClipWithSync(clip, turn, tIdx);
+      const ok = await playTurnClipWithSync(clip, turn, tIdx).catch(() => false);
       if (ok) return;
     }
 
     // Yalnızca kullanıcı tarayıcı sesi seçtiyse veya WASM engellendiyse tarayıcı sesine düş
-    await speakTurnViaBrowserFallback(turn, tIdx);
+    await speakTurnViaBrowserFallback(turn, tIdx).catch(() => captionsOnly(turn, tIdx));
   };
 
   speakTurnAt(0);
